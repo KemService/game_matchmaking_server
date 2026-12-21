@@ -18,7 +18,7 @@ Phase 2 (Ready Check, party, dodge penalty, metrics, Kubernetes) không thuộc 
 |---|---|---|---|
 | 00 | [00-khoi-tao-repo.md](00-khoi-tao-repo.md) | — | Hoàn thành |
 | 01 | [01-package-dung-chung.md](01-package-dung-chung.md) | 00 | Hoàn thành |
-| 02 | [02-postgresql-redis.md](02-postgresql-redis.md) | 01 | Chưa làm |
+| 02 | [02-postgresql-redis.md](02-postgresql-redis.md) | 01 | Hoàn thành |
 | 03 | [03-admin-api.md](03-admin-api.md) | 02 | Chưa làm |
 | 04 | [04-admin-web.md](04-admin-web.md) | 03 | Chưa làm |
 | 05 | [05-mmf.md](05-mmf.md) | 02 | Chưa làm |

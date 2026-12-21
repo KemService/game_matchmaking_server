@@ -1,6 +1,6 @@
 # Bước 02 — PostgreSQL và Redis
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 01.
 
@@ -73,13 +73,13 @@ Mỗi lần cấu hình đổi, tăng `mm:cfg:version`.
 
 ## Điều kiện hoàn thành
 
-- [ ] `migrations/001_init.sql` khớp đặc tả và chạy lại an toàn.
-- [ ] Repository thao tác được 5 bảng.
-- [ ] Key Redis đúng tên đặc tả.
-- [ ] Khóa user, rate limit và cooldown có test.
-- [ ] Validate `modes_json` trả lỗi có vị trí trường.
-- [ ] Cache cấu hình nhận sự kiện thay đổi và tự resync định kỳ.
-- [ ] `go build ./...` thành công.
+- [x] `migrations/001_init.sql` khớp đặc tả và chạy lại an toàn.
+- [x] Repository thao tác được 5 bảng.
+- [x] Key Redis đúng tên đặc tả.
+- [x] Khóa user, rate limit và cooldown có test.
+- [x] Validate `modes_json` trả lỗi có vị trí trường.
+- [x] Cache cấu hình nhận sự kiện thay đổi và tự resync định kỳ.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
