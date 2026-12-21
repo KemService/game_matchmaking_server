@@ -12,8 +12,7 @@ vet:
 	go vet ./...
 
 proto:
-	@echo "make proto thuoc buoc sau: scripts/gen-proto.sh chua duoc tao."
-	@exit 1
+	bash scripts/gen-proto.sh
 
 lint:
 	go vet ./...

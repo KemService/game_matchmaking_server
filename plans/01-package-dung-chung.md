@@ -1,6 +1,6 @@
 # Bước 01 — Package dùng chung
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 00.
 
@@ -76,12 +76,12 @@ Open Match 2 không chép proto vào repo ở bước này. Các bước sau imp
 
 ## Điều kiện hoàn thành
 
-- [ ] Cấu hình đọc đúng mặc định và từ chối biến bắt buộc bị thiếu.
-- [ ] Log là JSON và tôn trọng `LOG_LEVEL`.
-- [ ] Định danh đúng định dạng ở API_CONTRACTS mục 0.
-- [ ] Lỗi HTTP có envelope thống nhất.
-- [ ] `internal/userauthpb` biên dịch được và chứa client/server của `UserAuthService`.
-- [ ] `go build ./...` thành công.
+- [x] Cấu hình đọc đúng mặc định và từ chối biến bắt buộc bị thiếu.
+- [x] Log là JSON và tôn trọng `LOG_LEVEL`.
+- [x] Định danh đúng định dạng ở API_CONTRACTS mục 0.
+- [x] Lỗi HTTP có envelope thống nhất.
+- [x] `internal/userauthpb` biên dịch được và chứa client/server của `UserAuthService`.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
