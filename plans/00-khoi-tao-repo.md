@@ -1,6 +1,6 @@
 # Bước 00 — Khởi tạo repo
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** không có.
 
@@ -46,12 +46,12 @@ Thêm khi bước dùng tới, hoặc thêm sẵn ở bước này nếu muốn 
 
 ## Điều kiện hoàn thành
 
-- [ ] `go.mod` có đúng module path và phiên bản Go >= 1.24.
-- [ ] Năm thư mục trong `cmd/` biên dịch được.
-- [ ] `.gitignore` bỏ qua `.env`, binary Go và `node_modules`.
-- [ ] `.dockerignore` không loại `migrations/`.
-- [ ] `go build ./...` thành công.
-- [ ] `LICENSE` vẫn là Apache-2.0.
+- [x] `go.mod` có đúng module path và phiên bản Go >= 1.24.
+- [x] Năm thư mục trong `cmd/` biên dịch được.
+- [x] `.gitignore` bỏ qua `.env`, binary Go và `node_modules`.
+- [x] `.dockerignore` không loại `migrations/`.
+- [x] `go build ./...` thành công.
+- [x] `LICENSE` vẫn là Apache-2.0.
 
 ## Kiểm tra
 

@@ -26,8 +26,33 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
+# env file and local secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+secrets/
+
+# Database dumps
+*.dump
+*.backup
+*.sql.gz
+*.dump.sql
+*.bak
+dump/
+dumps/
+
+# Build artifacts and dependencies
+bin/
+dist/
+node_modules/
+web/admin/dist/
+*.log
 
 # Editor/IDE
 # .idea/

@@ -1,0 +1,50 @@
+# Version control
+.git
+.gitignore
+
+# Local secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+secrets/
+
+# Dependencies and frontend build output
+node_modules
+**/node_modules
+web/admin/dist
+dist
+
+# Documentation and plans
+docs
+plans
+AGENTS.md
+README.md
+
+# Tests
+**/*_test.go
+test
+
+# Binaries and local build output
+bin
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Logs and database dumps
+*.log
+*.dump
+*.backup
+*.sql.gz
+*.dump.sql
+*.bak
+
+# Keep migrations/ and Go source in the build context.
