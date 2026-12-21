@@ -1,0 +1,36 @@
+// Contract giữa game_matchmaking_server (frontend) và user_service.
+// user_service là bên triển khai server; frontend là client gọi VerifyPlayer.
+
+syntax = "proto3";
+
+package kem.user.v1;
+
+option go_package = "github.com/KemNetServices/game_matchmaking_server/internal/userauthpb;userauthpb";
+option csharp_namespace = "Kem.User.V1";
+
+// UserAuthService xác thực người chơi trước khi đưa vào hàng đợi tìm trận.
+service UserAuthService {
+  // VerifyPlayer kiểm tra access token của người chơi cho một game cụ thể
+  // và trả về danh tính, trạng thái ban, MMR cùng các thuộc tính bổ sung.
+  rpc VerifyPlayer(VerifyPlayerRequest) returns (VerifyPlayerResponse);
+}
+
+message VerifyPlayerRequest {
+  // Access token do client gửi lên trong message find_match.
+  string access_token = 1;
+  // Game mà người chơi muốn tìm trận.
+  string game_id = 2;
+}
+
+message VerifyPlayerResponse {
+  // false nếu token không hợp lệ hoặc hết hạn.
+  bool valid = 1;
+  // Định danh người chơi (nguồn tin cậy duy nhất; không lấy từ client).
+  string user_id = 2;
+  // true nếu tài khoản bị khóa; frontend trả lỗi USER_BANNED.
+  bool is_banned = 3;
+  // Điểm MMR dùng để ghép trận.
+  double mmr = 4;
+  // Thuộc tính bổ sung, ví dụ: rank, role, penalty_until.
+  map<string, string> attributes = 5;
+}
