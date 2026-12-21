@@ -1,6 +1,6 @@
 # Bước 03 — admin-api
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 02.
 
@@ -119,14 +119,14 @@ Phân trang: `page` bắt đầu từ 1, `page_size` mặc định 20, tối đa
 
 ## Điều kiện hoàn thành
 
-- [ ] Seed không ghi đè mật khẩu đã đổi.
-- [ ] Login, cookie, CSRF, logout và đổi mật khẩu đúng contract.
-- [ ] CRUD game cập nhật Redis ngay.
-- [ ] Registration Key chỉ hiện một lần và chỉ lưu hash.
-- [ ] Chuyển trạng thái máy chủ và tự đăng ký trả đúng mã lỗi.
-- [ ] Audit không chứa secret.
-- [ ] Cờ `-healthcheck` thoát đúng mã.
-- [ ] `go build ./...` thành công.
+- [x] Seed không ghi đè mật khẩu đã đổi.
+- [x] Login, cookie, CSRF, logout và đổi mật khẩu đúng contract.
+- [x] CRUD game cập nhật Redis ngay.
+- [x] Registration Key chỉ hiện một lần và chỉ lưu hash.
+- [x] Chuyển trạng thái máy chủ và tự đăng ký trả đúng mã lỗi.
+- [x] Audit không chứa secret.
+- [x] Cờ `-healthcheck` thoát đúng mã.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
