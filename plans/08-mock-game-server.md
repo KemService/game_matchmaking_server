@@ -1,6 +1,6 @@
 # Bước 08 — mock-game-server
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 01. API đăng ký của bước 03 cần có để thử tự đăng ký, nhưng logic mock server có thể viết độc lập.
 
@@ -117,13 +117,13 @@ Nhận `SIGTERM` hoặc `SIGINT`:
 
 ## Điều kiện hoàn thành
 
-- [ ] Tự đăng ký đúng quy tắc thử lại và không có heartbeat.
-- [ ] Health và allocate yêu cầu secret.
-- [ ] Allocate idempotent theo `match_id`.
-- [ ] `/join` trả đủ các mã lỗi token.
-- [ ] Log và `/rooms` không in token đầy đủ.
-- [ ] Tắt êm gọi deregister khi được cấu hình.
-- [ ] `go build ./...` thành công.
+- [x] Tự đăng ký đúng quy tắc thử lại và không có heartbeat.
+- [x] Health và allocate yêu cầu secret.
+- [x] Allocate idempotent theo `match_id`.
+- [x] `/join` trả đủ các mã lỗi token.
+- [x] Log và `/rooms` không in token đầy đủ.
+- [x] Tắt êm gọi deregister khi được cấu hình.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
