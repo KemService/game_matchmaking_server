@@ -198,37 +198,6 @@ services:
     networks: [backend]
     restart: unless-stopped
 
-  mock-game-server:
-    <<: *go-service
-    profiles: ["dev"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: mock-game-server
-    ports:
-      - "127.0.0.1:${MOCK_GS_CONTROL_PORT:-9000}:9000"
-      - "127.0.0.1:${MOCK_GS_CLIENT_PORT:-7777}:7777"
-    environment:
-      SERVER_ID: ${MOCK_GS_SERVER_ID:-mock-gs-01}
-      GAME_ID: ${MOCK_GS_GAME_ID:-game_demo_1v1}
-      REGION: ${MOCK_GS_REGION:-ap-southeast}
-      CLIENT_HOST: ${MOCK_GS_CLIENT_HOST:-127.0.0.1}
-      CLIENT_PORT: ${MOCK_GS_CLIENT_PORT:-7777}
-      CONTROL_LISTEN_ADDR: ":9000"
-      CONTROL_URL: ${MOCK_GS_CONTROL_URL:-http://mock-game-server:9000}
-      MAX_ROOMS: ${MOCK_GS_MAX_ROOMS:-50}
-      GAME_SERVER_SECRET: ${GAME_SERVER_SECRET}
-      MATCHMAKING_REGISTER_URL: http://admin-api:8082
-      MM_REGISTRATION_KEY: ${MOCK_GS_REGISTRATION_KEY:-}
-      REGISTER_RETRY_MAX: ${MOCK_GS_REGISTER_RETRY_MAX:-30}
-      DEREGISTER_ON_SHUTDOWN: "true"
-      MOCK_GS_CLIENT_LISTEN_ADDR: ":7777"
-    depends_on:
-      admin-api:
-        condition: service_healthy
-    networks: [backend]
-    restart: unless-stopped
-
 networks:
   backend:
     driver: bridge

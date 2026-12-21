@@ -65,21 +65,6 @@ type Config struct {
 	ServerOfflineFailureThreshold int
 	JoinTokenTTLSec               int
 	NoServerRequeueGraceSec       int
-
-	ServerID                string
-	GameID                  string
-	Region                  string
-	ClientHost              string
-	ClientPort              int
-	ControlListenAddr       string
-	ControlURL              string
-	MaxRooms                int
-	MatchmakingRegisterURL  string
-	MMRegistrationKey       string
-	RegisterRetryMax        int
-	DeregisterOnShutdown    bool
-	MockGSClientListenAddr  string
-	MockGSForceHealthStatus string
 }
 
 type loader struct {
@@ -260,28 +245,6 @@ func (l *loader) common() {
 	c.ServerOfflineFailureThreshold = l.positiveInt("SERVER_OFFLINE_FAILURE_THRESHOLD", 3)
 	c.JoinTokenTTLSec = l.positiveInt("JOIN_TOKEN_TTL_SEC", 60)
 	c.NoServerRequeueGraceSec = l.nonNegativeInt("NO_SERVER_REQUEUE_GRACE_SEC", 15)
-
-	c.ServerID = l.str("SERVER_ID", "mock-gs-01")
-	c.GameID = l.str("GAME_ID", "game_demo_1v1")
-	c.Region = l.str("REGION", "ap-southeast")
-	c.ClientHost = l.str("CLIENT_HOST", "127.0.0.1")
-	c.ClientPort = l.port("CLIENT_PORT", 7777)
-	c.ControlListenAddr = l.str("CONTROL_LISTEN_ADDR", ":9000")
-	c.ControlURL = l.str("CONTROL_URL", "http://mock-game-server:9000")
-	c.MaxRooms = l.positiveInt("MAX_ROOMS", 50)
-	c.MatchmakingRegisterURL = l.str("MATCHMAKING_REGISTER_URL", "http://admin-api:8082")
-	if _, ok := lookup("MATCHMAKING_REGISTER_URL"); ok && strings.TrimSpace(os.Getenv("MATCHMAKING_REGISTER_URL")) == "" {
-		// Rỗng nghĩa là không tự đăng ký.
-		c.MatchmakingRegisterURL = ""
-	}
-	c.MMRegistrationKey = l.secret("MM_REGISTRATION_KEY")
-	c.RegisterRetryMax = l.nonNegativeInt("REGISTER_RETRY_MAX", 30)
-	c.DeregisterOnShutdown = l.boolVal("DEREGISTER_ON_SHUTDOWN", true)
-	c.MockGSClientListenAddr = l.str("MOCK_GS_CLIENT_LISTEN_ADDR", ":7777")
-	c.MockGSForceHealthStatus = l.str("MOCK_GS_FORCE_HEALTH_STATUS", "")
-	if c.MockGSForceHealthStatus != "" && c.MockGSForceHealthStatus != "overloaded" && c.MockGSForceHealthStatus != "draining" {
-		l.fail("MOCK_GS_FORCE_HEALTH_STATUS must be overloaded or draining")
-	}
 }
 
 func (l *loader) cidrs(name string) []string {
@@ -365,13 +328,6 @@ func LoadDirector() (*Config, error) {
 	l := load()
 	l.requireRedis()
 	l.requireDatabase()
-	l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
-	return l.result()
-}
-
-// LoadMockGameServer đọc cấu hình của mock-game-server.
-func LoadMockGameServer() (*Config, error) {
-	l := load()
 	l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
 	return l.result()
 }

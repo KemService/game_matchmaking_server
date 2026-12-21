@@ -1,6 +1,6 @@
 # game_matchmaking_server
 
-Matchmaking Server dùng chung cho nhiều game, dựa trên Open Match 2. Repo gồm các dịch vụ Go `frontend`, `admin-api`, `mmf`, `director`, `mock-game-server` và trang web Admin.
+Matchmaking Server dùng chung cho nhiều game, dựa trên Open Match 2. Repo gồm các dịch vụ Go `frontend`, `admin-api`, `mmf`, `director` và trang web Admin.
 
 Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
 
@@ -10,13 +10,12 @@ Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
 - Hợp đồng API: [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md)
 - Cơ sở dữ liệu và cấu hình: [docs/DATABASE_AND_CONFIG.md](docs/DATABASE_AND_CONFIG.md)
 - Lộ trình triển khai: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)
-- Kế hoạch theo từng bước: [plans/README.md](plans/README.md)
 - Mẫu biến môi trường: [.env.example](.env.example)
 
 ## Yêu cầu
 
 - Docker và Docker Compose v2
-- Go 1.26 hoặc mới hơn (chỉ cần khi build hoặc chạy test ngoài Docker)
+- Go 1.26 hoặc mới hơn (chỉ cần khi build ngoài Docker)
 - Node.js 24 (chỉ cần khi build trang Admin ngoài Docker)
 - `make` để dùng các lệnh chung trong `Makefile` (tùy chọn)
 
@@ -40,16 +39,10 @@ Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
 
    Lệnh này chạy 8 container: `postgres`, `redis`, `om-core`, `admin-api`, `admin-web`, `mmf`, `director`, `frontend`.
 
-4. Chạy kèm Game Logic Server giả lập để thử nghiệm:
+4. Dừng cụm:
 
    ```sh
-   docker compose --profile dev up -d
-   ```
-
-5. Dừng cụm:
-
-   ```sh
-   docker compose --profile dev down
+   docker compose down
    ```
 
    Thêm `-v` nếu muốn xóa cả dữ liệu PostgreSQL và Redis.
@@ -78,23 +71,6 @@ docker compose ps
   ```
 
 - Khi dùng hệ thống tài khoản thật, đặt `AUTH_MODE=grpc` và `USER_SERVICE_ADDR`.
-
-### Chạy mock-game-server với tự đăng ký
-
-`mock-game-server` chỉ tự đăng ký khi có Registration Key.
-
-1. Đăng nhập trang Admin, tạo game `game_demo_1v1` với mode `duel` (ví dụ `modes_json` trong [docs/DATABASE_AND_CONFIG.md](docs/DATABASE_AND_CONFIG.md)).
-2. Trong tab Registration Keys của game, tạo key với `auto_approve=true` và sao chép key. Key chỉ hiển thị một lần.
-3. Điền key vào `MOCK_GS_REGISTRATION_KEY` trong `.env`.
-4. Tạo lại container mock:
-
-   ```sh
-   docker compose --profile dev up -d --force-recreate mock-game-server
-   ```
-
-5. Máy chủ `mock-gs-01` xuất hiện ở trang Máy chủ game với `source=auto` và `status=enabled`.
-
-Cổng của mock server trên host: control `127.0.0.1:9000`, client giả lập `127.0.0.1:7777` (`POST /join` để kiểm tra `join_token`).
 
 ## Tích hợp Game Logic Server
 
@@ -167,12 +143,11 @@ Chi tiết đầy đủ nằm trong [docs/API_CONTRACTS.md](docs/API_CONTRACTS.m
 
 Ngoài tự đăng ký, Admin có thể thêm máy chủ thủ công trên trang Máy chủ game (`source=manual`).
 
-## Kiểm thử
+## Kiểm tra build
 
 ```sh
 go build ./...
 go vet ./...
-go test ./...
 ```
 
 Build trang Admin:
@@ -183,37 +158,14 @@ npm ci
 npm run build
 ```
 
-### Nghiệm thu E2E
-
-Bộ test trong `test/e2e` (build tag `e2e`) kiểm tra checklist E2E-01 đến E2E-39 của Phase 1 trên cụm Docker Compose thật.
-
-Linux, macOS hoặc Git Bash:
-
-```sh
-sh scripts/e2e.sh
-```
-
-Windows PowerShell:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1
-```
-
-Hoặc dùng `make e2e`.
-
-Script tạo file cấu hình tạm từ `.env.example` với mật khẩu sinh ngẫu nhiên, khởi động cụm với profile `dev` trong Compose project riêng `game_matchmaking_server_e2e`, chờ các service healthy, chạy `go test -tags=e2e ./test/e2e/...`, in kết quả từng mục, ghi log vào `e2e-results.log`, rồi dừng cụm và xóa volume của project E2E. File `.env` và dữ liệu của cụm chạy thông thường không bị thay đổi. Các cổng 8080, 8081, 9000 và 7777 phải còn trống khi chạy E2E.
-
 ## Lệnh build
 
 ```sh
 go build ./...
 make build
-make test
 make vet
 make up
-make dev
 make down
-make e2e
 ```
 
 ## Ghi chú triển khai
@@ -225,7 +177,6 @@ make e2e
 - `director` gửi địa chỉ MMF cho `om-core` với `host` dạng `http://mmf`. `om-core` phân tích địa chỉ bằng `url.Parse("<host>:<port>")`; nếu `host` chỉ là `mmf` như mô tả trong `docs/DESIGN.md` mục 13, `mmf` bị hiểu là scheme và `om-core` báo `Failed to connect to MMF`. Dạng có `http://` khớp với ví dụ trong tài liệu API của Open Match 2 và giữ kết nối gRPC không TLS.
 - `mmf` dừng đọc stream request khi đã nhận đủ `num_chunks` chunk. `om-core` không đóng phía gửi của stream sau khi gửi hết chunk, nên nếu MMF chờ EOF thì lời gọi `InvokeMatchmakingFunctions` bị treo tới khi hết thời gian chờ.
 - Trong `.env.example`, chú thích của `USER_SERVICE_ADDR` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` được đặt ở dòng phía trên. Docker Compose giữ lại chú thích cùng dòng khi giá trị để trống, khiến `admin-api` nhận giá trị CIDR không hợp lệ và dừng khi khởi động.
-- `mock-game-server` dọn phòng và token hết hạn trong RAM mỗi 10 giây. Việc này chỉ diễn ra nội bộ, không gọi tới matchmaking server.
 
 ## Giấy phép
 

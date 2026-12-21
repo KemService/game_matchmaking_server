@@ -13,7 +13,7 @@ COPY migrations ./migrations
 
 ENV CGO_ENABLED=0 GOOS=linux
 
-RUN for svc in frontend admin-api mmf director mock-game-server; do \
+RUN for svc in frontend admin-api mmf director; do \
       go build -trimpath -ldflags="-s -w" -o /out/${svc} ./cmd/${svc}; \
     done
 
@@ -41,9 +41,3 @@ COPY --from=build /out/director /app/director
 USER nonroot:nonroot
 EXPOSE 9103
 ENTRYPOINT ["/app/director"]
-
-FROM gcr.io/distroless/static-debian12:nonroot AS mock-game-server
-COPY --from=build /out/mock-game-server /app/mock-game-server
-USER nonroot:nonroot
-EXPOSE 9000 7777
-ENTRYPOINT ["/app/mock-game-server"]
