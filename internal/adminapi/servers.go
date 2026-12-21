@@ -79,7 +79,7 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 	return out, nil
 }
 
-// validStatusTransition kiểm tra chuyển trạng thái bằng PATCH theo DESIGN.md mục 7.5.
+// validStatusTransition kiểm tra chuyển trạng thái bằng PATCH theo docs/admin.md.
 func validStatusTransition(from, to string) bool {
 	if to == "pending" || to == "offline" {
 		return false

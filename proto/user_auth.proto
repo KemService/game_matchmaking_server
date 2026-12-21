@@ -1,5 +1,6 @@
 // Contract giữa game_matchmaking_server (frontend) và user_service.
 // user_service là bên triển khai server; frontend là client gọi VerifyPlayer.
+// Mỗi lời gọi VerifyPlayer gửi GAME_SERVER_SECRET trong metadata x-game-server-secret.
 
 syntax = "proto3";
 

@@ -89,7 +89,7 @@ var allowedModeFields = func() map[string]struct{} {
 	return m
 }()
 
-// ParseModes giải mã và kiểm tra modes_json theo JSON Schema ở DATABASE_AND_CONFIG.md mục 2.1
+// ParseModes giải mã và kiểm tra modes_json theo các ràng buộc trong docs/admin.md
 // cùng các ràng buộc bổ sung. ticketStateTTLSec là giá trị TICKET_STATE_TTL_SEC.
 func ParseModes(data []byte, ticketStateTTLSec int) ([]Mode, error) {
 	data = bytes.TrimSpace(data)

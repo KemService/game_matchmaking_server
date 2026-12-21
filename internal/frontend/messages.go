@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 )
 
-// Mã lỗi WebSocket theo API_CONTRACTS.md mục 1.4.
+// Mã lỗi WebSocket theo docs/game-client.md.
 const (
 	CodeInvalidPayload = "INVALID_PAYLOAD"
 	CodeInvalidToken   = "INVALID_TOKEN"

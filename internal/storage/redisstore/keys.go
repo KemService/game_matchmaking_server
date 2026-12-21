@@ -1,4 +1,4 @@
-// Package redisstore truy cập Redis theo keyspace ở DATABASE_AND_CONFIG.md mục 3.
+// Package redisstore truy cập Redis theo các khóa có tiền tố mm: được mô tả trong docs/configuration.md.
 package redisstore
 
 import (

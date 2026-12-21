@@ -1,9 +1,5 @@
 # AGENTS.md
 
-## Nguồn chuẩn
-- Bám đúng đặc tả trong `docs/` (`DESIGN.md`, `API_CONTRACTS.md`, `DATABASE_AND_CONFIG.md`, `IMPLEMENTATION_PLAN.md`), `proto/user_auth.proto` và `.env.example`.
-- Không tự đổi tên trường JSON, endpoint, mã lỗi, tên bảng SQL hay biến môi trường.
-
 ## Bảo mật & Git (Bắt buộc)
 - **Tuyệt đối không commit hoặc đưa ra ngoài** file `.env`, secret, mật khẩu, private key, file dump DB hay build artifact (`bin/`, `dist/`, `node_modules/`). Đảm bảo `.gitignore` chặn đủ ngay từ đầu.
 - **Không hardcode** secret, IP, domain hay logic riêng của một game; mọi cấu hình đi qua biến môi trường (khai báo mẫu trong `.env.example`).

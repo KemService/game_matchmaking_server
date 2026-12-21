@@ -1,4 +1,4 @@
-// Package config đọc cấu hình từ biến môi trường theo DATABASE_AND_CONFIG.md mục 4.
+// Package config đọc cấu hình từ biến môi trường theo docs/configuration.md.
 package config
 
 import (
@@ -302,6 +302,7 @@ func LoadFrontend() (*Config, error) {
 	l.requireRedis()
 	l.requireDatabase()
 	if l.cfg.AuthMode == "enabled" {
+		l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
 		switch l.cfg.UserServiceProtocol {
 		case "grpc":
 			l.required("USER_SERVICE_ADDR", l.cfg.UserServiceAddr)

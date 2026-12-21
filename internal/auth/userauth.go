@@ -17,8 +17,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/userauthpb"
 )
 
@@ -83,11 +85,13 @@ type GrpcUserAuthClient struct {
 	conn    *grpc.ClientConn
 	api     userauthpb.UserAuthServiceClient
 	timeout time.Duration
+	secret  string
 }
 
 // NewGrpcUserAuthClient kết nối tới USER_SERVICE_ADDR.
 // useTLS=false dùng plaintext; useTLS=true dùng TLS hệ thống.
-func NewGrpcUserAuthClient(addr string, useTLS bool, timeout time.Duration) (*GrpcUserAuthClient, error) {
+// secret là GAME_SERVER_SECRET, gửi trong metadata x-game-server-secret.
+func NewGrpcUserAuthClient(addr string, useTLS bool, timeout time.Duration, secret string) (*GrpcUserAuthClient, error) {
 	if addr == "" {
 		return nil, errors.New("USER_SERVICE_ADDR is required")
 	}
@@ -106,6 +110,7 @@ func NewGrpcUserAuthClient(addr string, useTLS bool, timeout time.Duration) (*Gr
 		conn:    conn,
 		api:     userauthpb.NewUserAuthServiceClient(conn),
 		timeout: timeout,
+		secret:  secret,
 	}, nil
 }
 
@@ -118,6 +123,7 @@ func (c *GrpcUserAuthClient) Close() error {
 func (c *GrpcUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, strings.ToLower(servers.SecretHeader), c.secret)
 	resp, err := c.api.VerifyPlayer(ctx, &userauthpb.VerifyPlayerRequest{
 		AccessToken: accessToken,
 		GameCode:    gameCode,
@@ -141,10 +147,12 @@ type HTTPUserAuthClient struct {
 	endpoint string
 	client   *http.Client
 	timeout  time.Duration
+	secret   string
 }
 
 // NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL.
-func NewHTTPUserAuthClient(baseURL string, timeout time.Duration) (*HTTPUserAuthClient, error) {
+// secret là GAME_SERVER_SECRET, gửi trong header X-Game-Server-Secret.
+func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string) (*HTTPUserAuthClient, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
 		return nil, errors.New("USER_SERVICE_URL is required")
@@ -163,6 +171,7 @@ func NewHTTPUserAuthClient(baseURL string, timeout time.Duration) (*HTTPUserAuth
 	return &HTTPUserAuthClient{
 		endpoint: endpoint,
 		timeout:  timeout,
+		secret:   secret,
 		client: &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -198,6 +207,7 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set(servers.SecretHeader, c.secret)
 
 	resp, err := c.client.Do(req)
 	if err != nil {

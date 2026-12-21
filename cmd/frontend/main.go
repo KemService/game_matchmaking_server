@@ -43,13 +43,13 @@ func newAuthClient(cfg *config.Config) (auth.UserAuthClient, func(), error) {
 	}
 	timeout := time.Duration(cfg.UserServiceTimeoutMS) * time.Millisecond
 	if cfg.UserServiceProtocol == "http" {
-		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, timeout)
+		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, timeout, cfg.GameServerSecret)
 		if err != nil {
 			return nil, nil, err
 		}
 		return client, func() {}, nil
 	}
-	client, err := auth.NewGrpcUserAuthClient(cfg.UserServiceAddr, cfg.UserServiceTLS, timeout)
+	client, err := auth.NewGrpcUserAuthClient(cfg.UserServiceAddr, cfg.UserServiceTLS, timeout, cfg.GameServerSecret)
 	if err != nil {
 		return nil, nil, err
 	}
