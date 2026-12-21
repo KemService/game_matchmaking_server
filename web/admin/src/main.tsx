@@ -2,13 +2,17 @@ import { StrictMode, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api } from './api/client'
 import type { AdminUser } from './api/types'
+import { CurrentUserContext } from './auth'
 import { Layout } from './components/Layout'
+import { AdminUsers } from './pages/AdminUsers'
 import { AuditLogs } from './pages/AuditLogs'
 import { ChangePassword } from './pages/ChangePassword'
 import { GameDetail } from './pages/GameDetail'
 import { Games } from './pages/Games'
 import { Login } from './pages/Login'
 import { Overview } from './pages/Overview'
+import { PendingApproval } from './pages/PendingApproval'
+import { Register } from './pages/Register'
 import { Servers } from './pages/Servers'
 import { navigate, useLocation } from './router'
 import './styles.css'
@@ -31,6 +35,8 @@ function routeContent(path: string) {
   }
   if (path === '/servers') return <Servers />
   if (path === '/audit-logs') return <AuditLogs />
+  if (path === '/admin-users') return <AdminUsers pendingOnly={false} />
+  if (path === '/admin-users/pending') return <AdminUsers pendingOnly />
   if (path === '/account/password') return <ChangePassword />
   return (
     <div>
@@ -49,12 +55,13 @@ function App() {
   const path = location.split('?')[0].replace(/\/+$/, '') || '/'
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
   const [checkKey, setCheckKey] = useState(0)
+  const isPublic = path === '/login' || path === '/register'
 
   const refreshUser = useCallback(() => setCheckKey((k) => k + 1), [])
 
   useEffect(() => {
     let cancelled = false
-    if (path === '/login') {
+    if (isPublic) {
       setAuth({ status: 'anonymous' })
       return
     }
@@ -71,10 +78,13 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [path, checkKey])
+  }, [path, checkKey, isPublic])
 
   if (path === '/login') {
     return <Login onLoggedIn={refreshUser} />
+  }
+  if (path === '/register') {
+    return <Register onRegistered={refreshUser} />
   }
   if (auth.status === 'loading') {
     return <div className="center-page muted">Đang tải…</div>
@@ -82,10 +92,20 @@ function App() {
   if (auth.status === 'anonymous') {
     return <div className="center-page muted">Đang chuyển tới trang đăng nhập…</div>
   }
+  if (auth.user.status === 'pending') {
+    return (
+      <PendingApproval
+        user={auth.user}
+        onLoggedOut={() => setAuth({ status: 'anonymous' })}
+      />
+    )
+  }
   return (
-    <Layout user={auth.user} path={path}>
-      {routeContent(path)}
-    </Layout>
+    <CurrentUserContext.Provider value={auth.user}>
+      <Layout user={auth.user} path={path}>
+        {routeContent(path)}
+      </Layout>
+    </CurrentUserContext.Provider>
   )
 }
 

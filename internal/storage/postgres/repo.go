@@ -49,14 +49,36 @@ type AdminUser struct {
 	PasswordHash string
 	Role         string
 	IsActive     bool
+	Status       string
+	CanRead      bool
+	CanWrite     bool
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	LastLoginAt  *time.Time
 }
 
+// Trạng thái tài khoản admin.
+const (
+	AdminStatusPending  = "pending"
+	AdminStatusActive   = "active"
+	AdminStatusDisabled = "disabled"
+
+	AdminRoleSuperAdmin = "super_admin"
+	AdminRoleOperator   = "operator"
+)
+
+// ErrInvalidStatusTransition được trả về khi thao tác không hợp lệ với trạng thái hiện tại.
+var ErrInvalidStatusTransition = errors.New("postgres: invalid status transition")
+
+// IsRoot cho biết tài khoản có vai trò super_admin.
+func (u *AdminUser) IsRoot() bool {
+	return u.Role == AdminRoleSuperAdmin
+}
+
 // Game là một dòng của bảng games.
 type Game struct {
 	GameID      string          `json:"game_id"`
+	GameCode    string          `json:"game_code"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Status      string          `json:"status"`
@@ -89,10 +111,8 @@ type GameServer struct {
 	GameID            string
 	Region            string
 	Source            string
-	ClientHost        string
-	ClientPort        int
-	ControlURL        string
-	MaxRooms          int
+	HealthURL         string
+	AcceptURL         string
 	Status            string
 	Metadata          json.RawMessage
 	RegistrationKeyID *string
@@ -153,11 +173,12 @@ func escapeLike(s string) string {
 // admin_users
 // ---------------------------------------------------------------------------
 
-const adminUserColumns = `id::text, username, password_hash, role, is_active, created_at, updated_at, last_login_at`
+const adminUserColumns = `id::text, username, password_hash, role, is_active, status, can_read, can_write, created_at, updated_at, last_login_at`
 
 func scanAdminUser(row pgx.Row) (*AdminUser, error) {
 	var u AdminUser
-	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.IsActive, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.IsActive, &u.Status, &u.CanRead, &u.CanWrite,
+		&u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
 		return nil, mapError(err)
 	}
 	return &u, nil
@@ -179,9 +200,125 @@ func (r *Repo) CreateAdminUser(ctx context.Context, username, passwordHash, role
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
 	return scanAdminUser(r.db.Pool.QueryRow(ctx, `
-INSERT INTO admin_users (username, password_hash, role)
-VALUES ($1, $2, $3)
+INSERT INTO admin_users (username, password_hash, role, can_read, can_write, status)
+VALUES ($1, $2, $3, TRUE, $3 = 'super_admin', 'active')
 RETURNING `+adminUserColumns, username, passwordHash, role))
+}
+
+// CreatePendingAdminUser tạo tài khoản đăng ký công khai với role operator và trạng thái pending.
+func (r *Repo) CreatePendingAdminUser(ctx context.Context, username, passwordHash string) (*AdminUser, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return scanAdminUser(r.db.Pool.QueryRow(ctx, `
+INSERT INTO admin_users (username, password_hash, role, can_read, can_write, status)
+VALUES ($1, $2, 'operator', TRUE, FALSE, 'pending')
+RETURNING `+adminUserColumns, username, passwordHash))
+}
+
+// ListAdminUsers liệt kê tài khoản admin theo trạng thái, mới tạo gần nhất trước.
+// pending=false trả về các tài khoản không ở trạng thái pending.
+func (r *Repo) ListAdminUsers(ctx context.Context, status string, excludePending bool, page Page) ([]AdminUser, int64, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	_, size, offset := page.normalize()
+	where := `WHERE ($1 = '' OR status = $1) AND (NOT $2::boolean OR status <> 'pending')`
+
+	var total int64
+	if err := r.db.Pool.QueryRow(ctx, `SELECT count(*) FROM admin_users `+where, status, excludePending).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count admin users list: %w", mapError(err))
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+SELECT `+adminUserColumns+` FROM admin_users `+where+`
+ORDER BY (role = 'super_admin') DESC, created_at DESC, username
+LIMIT $3 OFFSET $4`, status, excludePending, size, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list admin users: %w", mapError(err))
+	}
+	defer rows.Close()
+	items := make([]AdminUser, 0)
+	for rows.Next() {
+		u, err := scanAdminUser(rows)
+		if err != nil {
+			return nil, 0, fmt.Errorf("scan admin user: %w", err)
+		}
+		items = append(items, *u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("list admin users: %w", err)
+	}
+	return items, total, nil
+}
+
+func (r *Repo) updateAdminUser(ctx context.Context, op, id, query, fromStatus string, extra ...any) (*AdminUser, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	args := append([]any{id, fromStatus}, extra...)
+	user, err := scanAdminUser(r.db.Pool.QueryRow(ctx, query, args...))
+	if errors.Is(err, ErrNotFound) {
+		if _, getErr := r.GetAdminUserByID(ctx, id); errors.Is(getErr, ErrNotFound) {
+			return nil, ErrNotFound
+		} else if getErr != nil {
+			return nil, getErr
+		}
+		return nil, ErrInvalidStatusTransition
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", op, err)
+	}
+	return user, nil
+}
+
+// ApproveAdminUser chuyển tài khoản pending sang active, chỉ có quyền read.
+func (r *Repo) ApproveAdminUser(ctx context.Context, id string) (*AdminUser, error) {
+	return r.updateAdminUser(ctx, "approve admin user", id, `
+UPDATE admin_users
+SET status = 'active', can_read = TRUE, can_write = FALSE, updated_at = now()
+WHERE id = $1::uuid AND status = $2 AND role = 'operator'
+RETURNING `+adminUserColumns, AdminStatusPending)
+}
+
+// DeletePendingAdminUser xóa tài khoản đang chờ duyệt khi bị từ chối.
+func (r *Repo) DeletePendingAdminUser(ctx context.Context, id string) (*AdminUser, error) {
+	return r.updateAdminUser(ctx, "delete pending admin user", id, `
+DELETE FROM admin_users
+WHERE id = $1::uuid AND status = $2 AND role = 'operator'
+RETURNING `+adminUserColumns, AdminStatusPending)
+}
+
+// UpdateAdminPermissions đổi quyền read/write của tài khoản operator.
+func (r *Repo) UpdateAdminPermissions(ctx context.Context, id string, canRead, canWrite bool) (*AdminUser, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	user, err := scanAdminUser(r.db.Pool.QueryRow(ctx, `
+UPDATE admin_users
+SET can_read = $2, can_write = $3, updated_at = now()
+WHERE id = $1::uuid AND role = 'operator' AND status <> 'pending'
+RETURNING `+adminUserColumns, id, canRead, canWrite))
+	if errors.Is(err, ErrNotFound) {
+		if _, getErr := r.GetAdminUserByID(ctx, id); errors.Is(getErr, ErrNotFound) {
+			return nil, ErrNotFound
+		} else if getErr != nil {
+			return nil, getErr
+		}
+		return nil, ErrInvalidStatusTransition
+	}
+	if err != nil {
+		return nil, fmt.Errorf("update admin permissions: %w", err)
+	}
+	return user, nil
+}
+
+// SetAdminUserDisabled chuyển tài khoản operator giữa active và disabled.
+func (r *Repo) SetAdminUserDisabled(ctx context.Context, id string, disabled bool) (*AdminUser, error) {
+	from, to := AdminStatusActive, AdminStatusDisabled
+	if !disabled {
+		from, to = AdminStatusDisabled, AdminStatusActive
+	}
+	return r.updateAdminUser(ctx, "update admin user status", id, `
+UPDATE admin_users
+SET status = $3, updated_at = now()
+WHERE id = $1::uuid AND status = $2 AND role = 'operator'
+RETURNING `+adminUserColumns, from, to)
 }
 
 // GetAdminUserByUsername tìm tài khoản theo username, không phân biệt hoa thường.
@@ -234,12 +371,12 @@ func (r *Repo) UpdateAdminLastLogin(ctx context.Context, id string, at time.Time
 // games
 // ---------------------------------------------------------------------------
 
-const gameColumns = `game_id, name, description, status, modes_json, created_at, updated_at`
+const gameColumns = `game_id, game_code, name, description, status, modes_json, created_at, updated_at`
 
 func scanGame(row pgx.Row) (*Game, error) {
 	var g Game
 	var modes []byte
-	if err := row.Scan(&g.GameID, &g.Name, &g.Description, &g.Status, &modes, &g.CreatedAt, &g.UpdatedAt); err != nil {
+	if err := row.Scan(&g.GameID, &g.GameCode, &g.Name, &g.Description, &g.Status, &modes, &g.CreatedAt, &g.UpdatedAt); err != nil {
 		return nil, mapError(err)
 	}
 	g.Modes = json.RawMessage(modes)
@@ -255,9 +392,9 @@ func (r *Repo) CreateGame(ctx context.Context, g Game) (*Game, error) {
 		modes = json.RawMessage(`[]`)
 	}
 	created, err := scanGame(r.db.Pool.QueryRow(ctx, `
-INSERT INTO games (game_id, name, description, status, modes_json)
-VALUES ($1, $2, $3, $4, $5::jsonb)
-RETURNING `+gameColumns, g.GameID, g.Name, g.Description, g.Status, []byte(modes)))
+INSERT INTO games (game_id, game_code, name, description, status, modes_json)
+VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes)))
 	if err != nil {
 		return nil, fmt.Errorf("create game: %w", err)
 	}
@@ -285,9 +422,9 @@ func (r *Repo) UpdateGame(ctx context.Context, g Game) (*Game, error) {
 	}
 	updated, err := scanGame(r.db.Pool.QueryRow(ctx, `
 UPDATE games
-SET name = $2, description = $3, status = $4, modes_json = $5::jsonb, updated_at = now()
+SET game_code = $2, name = $3, description = $4, status = $5, modes_json = $6::jsonb, updated_at = now()
 WHERE game_id = $1
-RETURNING `+gameColumns, g.GameID, g.Name, g.Description, g.Status, []byte(modes)))
+RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes)))
 	if err != nil {
 		return nil, fmt.Errorf("update game: %w", err)
 	}
@@ -504,14 +641,14 @@ func (r *Repo) TouchRegistrationKey(ctx context.Context, id string, at time.Time
 // game_servers
 // ---------------------------------------------------------------------------
 
-const gameServerColumns = `server_id, game_id, region, source, client_host, client_port, control_url, max_rooms,
+const gameServerColumns = `server_id, game_id, region, source, health_url, accept_url,
        status, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at`
 
 func scanGameServer(row pgx.Row) (*GameServer, error) {
 	var s GameServer
 	var metadata []byte
-	if err := row.Scan(&s.ServerID, &s.GameID, &s.Region, &s.Source, &s.ClientHost, &s.ClientPort, &s.ControlURL,
-		&s.MaxRooms, &s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt); err != nil {
+	if err := row.Scan(&s.ServerID, &s.GameID, &s.Region, &s.Source, &s.HealthURL, &s.AcceptURL,
+		&s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, mapError(err)
 	}
 	s.Metadata = json.RawMessage(metadata)
@@ -527,16 +664,50 @@ func (r *Repo) CreateGameServer(ctx context.Context, s GameServer) (*GameServer,
 		metadata = json.RawMessage(`{}`)
 	}
 	created, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
-INSERT INTO game_servers (server_id, game_id, region, source, client_host, client_port, control_url,
-                          max_rooms, status, metadata_json, registration_key_id, last_registered_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::uuid, $12)
+INSERT INTO game_servers (server_id, game_id, region, source, health_url, accept_url,
+                          status, metadata_json, registration_key_id, last_registered_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10)
 RETURNING `+gameServerColumns,
-		s.ServerID, s.GameID, s.Region, s.Source, s.ClientHost, s.ClientPort, s.ControlURL,
-		s.MaxRooms, s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt))
+		s.ServerID, s.GameID, s.Region, s.Source, s.HealthURL, s.AcceptURL,
+		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt))
 	if err != nil {
 		return nil, fmt.Errorf("create game server: %w", err)
 	}
 	return created, nil
+}
+
+// FindGameServerByAPIURL tìm máy chủ khác (server_id khác excludeServerID)
+// đang dùng health_url hoặc accept_url trùng sau khi chuẩn hóa.
+// column chỉ nhận "health_url" hoặc "accept_url". Không tìm thấy thì trả ErrNotFound.
+func (r *Repo) FindGameServerByAPIURL(ctx context.Context, column, apiURL, excludeServerID string) (*GameServer, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	if column != "health_url" && column != "accept_url" {
+		return nil, fmt.Errorf("unsupported URL column %q", column)
+	}
+	return scanGameServer(r.db.Pool.QueryRow(ctx,
+		`SELECT `+gameServerColumns+` FROM game_servers
+WHERE lower(rtrim(btrim(`+column+`), '/')) = lower(rtrim(btrim($1::text), '/')) AND server_id <> $2
+LIMIT 1`, apiURL, excludeServerID))
+}
+
+// APIURLConflictField trả về tên trường URL bị trùng nếu lỗi là vi phạm unique index của health_url hoặc accept_url.
+func APIURLConflictField(err error) (string, bool) {
+	if !errors.Is(err, ErrConflict) {
+		return "", false
+	}
+	if strings.Contains(err.Error(), "game_servers_health_url_normalized_uq") {
+		return "health_url", true
+	}
+	if strings.Contains(err.Error(), "game_servers_accept_url_normalized_uq") {
+		return "accept_url", true
+	}
+	return "", false
+}
+
+// IsPrimaryKeyConflict cho biết lỗi có phải vi phạm khóa chính của bảng đã cho hay không.
+func IsPrimaryKeyConflict(err error, table string) bool {
+	return errors.Is(err, ErrConflict) && strings.Contains(err.Error(), table+"_pkey")
 }
 
 // GetGameServer lấy máy chủ theo server_id.
@@ -558,12 +729,12 @@ func (r *Repo) UpdateGameServer(ctx context.Context, s GameServer) (*GameServer,
 	}
 	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
 UPDATE game_servers
-SET region = $2, client_host = $3, client_port = $4, control_url = $5, max_rooms = $6,
-    status = $7, metadata_json = $8::jsonb, registration_key_id = $9::uuid,
-    last_registered_at = $10, updated_at = now()
+SET region = $2, health_url = $3, accept_url = $4,
+    status = $5, metadata_json = $6::jsonb, registration_key_id = $7::uuid,
+    last_registered_at = $8, updated_at = now()
 WHERE server_id = $1
 RETURNING `+gameServerColumns,
-		s.ServerID, s.Region, s.ClientHost, s.ClientPort, s.ControlURL, s.MaxRooms,
+		s.ServerID, s.Region, s.HealthURL, s.AcceptURL,
 		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt))
 	if err != nil {
 		return nil, fmt.Errorf("update game server: %w", err)

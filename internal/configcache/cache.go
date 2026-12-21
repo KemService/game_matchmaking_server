@@ -27,6 +27,7 @@ type Source interface {
 // Game là cấu hình game trong cache.
 type Game struct {
 	GameID    string       `json:"game_id"`
+	GameCode  string       `json:"game_code"`
 	Name      string       `json:"name"`
 	Status    string       `json:"status"`
 	Modes     []games.Mode `json:"modes"`
@@ -172,6 +173,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			for _, g := range dbGames {
 				cfg := redisstore.GameConfig{
 					GameID:    g.GameID,
+					GameCode:  g.GameCode,
 					Name:      g.Name,
 					Status:    g.Status,
 					Modes:     g.Modes,
@@ -190,15 +192,13 @@ func (c *Cache) Reload(ctx context.Context) error {
 			}
 			for _, s := range dbServers {
 				redisServers = append(redisServers, redisstore.ServerConfig{
-					ServerID:   s.ServerID,
-					GameID:     s.GameID,
-					Region:     s.Region,
-					Source:     s.Source,
-					ClientHost: s.ClientHost,
-					ClientPort: s.ClientPort,
-					ControlURL: s.ControlURL,
-					MaxRooms:   s.MaxRooms,
-					Status:     s.Status,
+					ServerID:  s.ServerID,
+					GameID:    s.GameID,
+					Region:    s.Region,
+					Source:    s.Source,
+					HealthURL: s.HealthURL,
+					AcceptURL: s.AcceptURL,
+					Status:    s.Status,
 				})
 			}
 			if err := c.redis.RestoreServers(ctx, redisServers); err != nil {
@@ -215,8 +215,13 @@ func (c *Cache) Reload(ctx context.Context) error {
 				return fmt.Errorf("decode modes of game %s: %w", g.GameID, err)
 			}
 		}
+		gameCode := g.GameCode
+		if gameCode == "" {
+			gameCode = g.GameID
+		}
 		gameMap[g.GameID] = Game{
 			GameID:    g.GameID,
+			GameCode:  gameCode,
 			Name:      g.Name,
 			Status:    g.Status,
 			Modes:     modes,

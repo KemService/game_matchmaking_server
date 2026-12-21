@@ -1,12 +1,15 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
-	"regexp"
-	"strconv"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -20,75 +23,59 @@ import (
 )
 
 var (
-	// ErrInvalidToken tương ứng gRPC status Unauthenticated từ user_service.
+	// ErrInvalidToken tương ứng token không hợp lệ từ user_service.
 	ErrInvalidToken = errors.New("auth: invalid token")
-	// ErrAuthUnavailable tương ứng lỗi gRPC khác hoặc timeout khi gọi user_service.
+	// ErrAuthUnavailable tương ứng lỗi hoặc timeout khi gọi user_service.
 	ErrAuthUnavailable = errors.New("auth: user service unavailable")
 )
 
-var userIDPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+// maxAuthResponseBytes giới hạn kích thước body phản hồi HTTP của user_service.
+const maxAuthResponseBytes = 64 << 10
+
+// HTTPAuthPath là đường dẫn HTTP API xác thực trên user_service.
+const HTTPAuthPath = "/internal/users/authenticate"
 
 // PlayerInfo là kết quả xác thực người chơi.
 type PlayerInfo struct {
-	Valid      bool
-	UserID     string
-	IsBanned   bool
-	MMR        float64
-	Attributes map[string]string
+	Valid    bool
+	UserID   string
+	IsBanned bool
+	// UserData là JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200}.
+	UserData json.RawMessage
 }
 
-// UserAuthClient xác thực access token của người chơi cho một game.
+// UserAuthClient xác thực access token của người chơi cho một game và lấy user_data.
 type UserAuthClient interface {
-	VerifyPlayer(ctx context.Context, accessToken, gameID string) (PlayerInfo, error)
+	VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error)
 }
 
-// MockUserAuthClient phân tích token mock, không gọi mạng.
-type MockUserAuthClient struct {
-	defaultMMR float64
+// NormalizeUserData trả về user_data nếu là JSON object; ngược lại trả object rỗng.
+func NormalizeUserData(raw []byte) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return json.RawMessage(`{}`)
+	}
+	return json.RawMessage(append([]byte(nil), trimmed...))
 }
 
-// NewMockUserAuthClient tạo client mock. defaultMMR tương ứng MOCK_AUTH_DEFAULT_MMR.
-func NewMockUserAuthClient(defaultMMR float64) *MockUserAuthClient {
-	return &MockUserAuthClient{defaultMMR: defaultMMR}
-}
-
-// VerifyPlayer phân tích các dạng token mock theo API_CONTRACTS.md mục 2.1.
-func (m *MockUserAuthClient) VerifyPlayer(_ context.Context, accessToken, _ string) (PlayerInfo, error) {
-	invalid := PlayerInfo{}
-	if !strings.HasPrefix(accessToken, "mock:") {
-		return invalid, nil
+// MMRFromUserData đọc mmr từ user_data. Thiếu mmr hoặc mmr không phải số hữu hạn thì trả 0.
+func MMRFromUserData(userData []byte) float64 {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(userData, &obj); err != nil {
+		return 0
 	}
-	rest := strings.TrimPrefix(accessToken, "mock:")
-	if rest == "invalid" {
-		return invalid, nil
+	raw, ok := obj["mmr"]
+	if !ok {
+		return 0
 	}
-
-	parts := strings.Split(rest, ":")
-	banned := false
-	// mock:banned:<user_id>[:<mmr>]. Riêng "mock:banned" là user_id "banned".
-	if parts[0] == "banned" && len(parts) >= 2 {
-		banned = true
-		parts = parts[1:]
+	var mmr float64
+	if err := json.Unmarshal(raw, &mmr); err != nil {
+		return 0
 	}
-	if len(parts) < 1 || len(parts) > 2 {
-		return invalid, nil
+	if math.IsNaN(mmr) || math.IsInf(mmr, 0) {
+		return 0
 	}
-	userID := parts[0]
-	if !userIDPattern.MatchString(userID) {
-		return invalid, nil
-	}
-	mmr := m.defaultMMR
-	if banned {
-		mmr = 0
-	}
-	if len(parts) == 2 {
-		parsed, err := strconv.ParseFloat(parts[1], 64)
-		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
-			return invalid, nil
-		}
-		mmr = parsed
-	}
-	return PlayerInfo{Valid: true, UserID: userID, IsBanned: banned, MMR: mmr}, nil
+	return mmr
 }
 
 // GrpcUserAuthClient gọi UserAuthService.VerifyPlayer trên user_service.
@@ -128,12 +115,12 @@ func (c *GrpcUserAuthClient) Close() error {
 }
 
 // VerifyPlayer gọi user_service và ánh xạ lỗi gRPC.
-func (c *GrpcUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameID string) (PlayerInfo, error) {
+func (c *GrpcUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	resp, err := c.api.VerifyPlayer(ctx, &userauthpb.VerifyPlayerRequest{
 		AccessToken: accessToken,
-		GameId:      gameID,
+		GameCode:    gameCode,
 	})
 	if err != nil {
 		if status.Code(err) == codes.Unauthenticated {
@@ -142,10 +129,115 @@ func (c *GrpcUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 		return PlayerInfo{}, fmt.Errorf("%w: %s", ErrAuthUnavailable, status.Code(err))
 	}
 	return PlayerInfo{
-		Valid:      resp.GetValid(),
-		UserID:     resp.GetUserId(),
-		IsBanned:   resp.GetIsBanned(),
-		MMR:        resp.GetMmr(),
-		Attributes: resp.GetAttributes(),
+		Valid:    resp.GetValid(),
+		UserID:   resp.GetUserId(),
+		IsBanned: resp.GetIsBanned(),
+		UserData: NormalizeUserData([]byte(resp.GetUserData())),
+	}, nil
+}
+
+// HTTPUserAuthClient gọi POST /internal/users/authenticate trên user_service.
+type HTTPUserAuthClient struct {
+	endpoint string
+	client   *http.Client
+	timeout  time.Duration
+}
+
+// NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL.
+func NewHTTPUserAuthClient(baseURL string, timeout time.Duration) (*HTTPUserAuthClient, error) {
+	baseURL = strings.TrimSpace(baseURL)
+	if baseURL == "" {
+		return nil, errors.New("USER_SERVICE_URL is required")
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("USER_SERVICE_URL must be an http or https URL")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, errors.New("USER_SERVICE_URL must not contain userinfo, query or fragment")
+	}
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	endpoint := strings.TrimRight(u.String(), "/") + HTTPAuthPath
+	return &HTTPUserAuthClient{
+		endpoint: endpoint,
+		timeout:  timeout,
+		client: &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}, nil
+}
+
+type httpAuthRequest struct {
+	AccessToken string `json:"access_token"`
+	GameCode    string `json:"game_code"`
+}
+
+type httpAuthResponse struct {
+	Valid    bool            `json:"valid"`
+	UserID   string          `json:"user_id"`
+	IsBanned bool            `json:"is_banned"`
+	UserData json.RawMessage `json:"user_data"`
+}
+
+// VerifyPlayer gọi HTTP API xác thực của user_service.
+func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	body, err := json.Marshal(httpAuthRequest{AccessToken: accessToken, GameCode: gameCode})
+	if err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: build request", ErrAuthUnavailable)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: request failed", ErrAuthUnavailable)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusUnauthorized {
+		return PlayerInfo{}, ErrInvalidToken
+	}
+	if resp.StatusCode != http.StatusOK {
+		return PlayerInfo{}, fmt.Errorf("%w: http status %d", ErrAuthUnavailable, resp.StatusCode)
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAuthResponseBytes+1))
+	if err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: read response", ErrAuthUnavailable)
+	}
+	if len(data) > maxAuthResponseBytes {
+		return PlayerInfo{}, fmt.Errorf("%w: response too large", ErrAuthUnavailable)
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return PlayerInfo{}, fmt.Errorf("%w: invalid response json", ErrAuthUnavailable)
+	}
+	var out httpAuthResponse
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: invalid response json", ErrAuthUnavailable)
+	}
+	userData := out.UserData
+	if len(bytes.TrimSpace(userData)) > 0 {
+		ud := bytes.TrimSpace(userData)
+		if !bytes.Equal(ud, []byte("null")) && ud[0] != '{' {
+			return PlayerInfo{}, fmt.Errorf("%w: user_data is not an object", ErrAuthUnavailable)
+		}
+	}
+	return PlayerInfo{
+		Valid:    out.Valid,
+		UserID:   out.UserID,
+		IsBanned: out.IsBanned,
+		UserData: NormalizeUserData(userData),
 	}, nil
 }

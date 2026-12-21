@@ -28,8 +28,8 @@ type VerifyPlayerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Access token do client gửi lên trong message find_match.
 	AccessToken string `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
-	// Game mà người chơi muốn tìm trận.
-	GameId        string `protobuf:"bytes,2,opt,name=game_id,json=gameId,proto3" json:"game_id,omitempty"`
+	// game_code của game mà người chơi muốn tìm trận.
+	GameCode      string `protobuf:"bytes,2,opt,name=game_code,json=gameCode,proto3" json:"game_code,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -71,9 +71,9 @@ func (x *VerifyPlayerRequest) GetAccessToken() string {
 	return ""
 }
 
-func (x *VerifyPlayerRequest) GetGameId() string {
+func (x *VerifyPlayerRequest) GetGameCode() string {
 	if x != nil {
-		return x.GameId
+		return x.GameCode
 	}
 	return ""
 }
@@ -84,12 +84,11 @@ type VerifyPlayerResponse struct {
 	Valid bool `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
 	// Định danh người chơi (nguồn tin cậy duy nhất; không lấy từ client).
 	UserId string `protobuf:"bytes,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	// true nếu tài khoản bị khóa; frontend trả lỗi USER_BANNED.
+	// true nếu tài khoản bị khóa; frontend trả lỗi USER_BANNED và đóng kết nối.
 	IsBanned bool `protobuf:"varint,3,opt,name=is_banned,json=isBanned,proto3" json:"is_banned,omitempty"`
-	// Điểm MMR dùng để ghép trận.
-	Mmr float64 `protobuf:"fixed64,4,opt,name=mmr,proto3" json:"mmr,omitempty"`
-	// Thuộc tính bổ sung, ví dụ: rank, role, penalty_until.
-	Attributes    map[string]string `protobuf:"bytes,5,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Chuỗi JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200, "rank": "gold"}.
+	// MMF đọc mmr từ user_data.
+	UserData      string `protobuf:"bytes,4,opt,name=user_data,json=userData,proto3" json:"user_data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -145,39 +144,26 @@ func (x *VerifyPlayerResponse) GetIsBanned() bool {
 	return false
 }
 
-func (x *VerifyPlayerResponse) GetMmr() float64 {
+func (x *VerifyPlayerResponse) GetUserData() string {
 	if x != nil {
-		return x.Mmr
+		return x.UserData
 	}
-	return 0
-}
-
-func (x *VerifyPlayerResponse) GetAttributes() map[string]string {
-	if x != nil {
-		return x.Attributes
-	}
-	return nil
+	return ""
 }
 
 var File_proto_user_auth_proto protoreflect.FileDescriptor
 
 const file_proto_user_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x15proto/user_auth.proto\x12\vkem.user.v1\"Q\n" +
+	"\x15proto/user_auth.proto\x12\vkem.user.v1\"U\n" +
 	"\x13VerifyPlayerRequest\x12!\n" +
-	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x17\n" +
-	"\agame_id\x18\x02 \x01(\tR\x06gameId\"\x86\x02\n" +
+	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12\x1b\n" +
+	"\tgame_code\x18\x02 \x01(\tR\bgameCode\"\x7f\n" +
 	"\x14VerifyPlayerResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
-	"\tis_banned\x18\x03 \x01(\bR\bisBanned\x12\x10\n" +
-	"\x03mmr\x18\x04 \x01(\x01R\x03mmr\x12Q\n" +
-	"\n" +
-	"attributes\x18\x05 \x03(\v21.kem.user.v1.VerifyPlayerResponse.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
-	"\x0fAttributesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012f\n" +
+	"\tis_banned\x18\x03 \x01(\bR\bisBanned\x12\x1b\n" +
+	"\tuser_data\x18\x04 \x01(\tR\buserData2f\n" +
 	"\x0fUserAuthService\x12S\n" +
 	"\fVerifyPlayer\x12 .kem.user.v1.VerifyPlayerRequest\x1a!.kem.user.v1.VerifyPlayerResponseB`ZPgithub.com/KemNetServices/game_matchmaking_server/internal/userauthpb;userauthpb\xaa\x02\vKem.User.V1b\x06proto3"
 
@@ -193,21 +179,19 @@ func file_proto_user_auth_proto_rawDescGZIP() []byte {
 	return file_proto_user_auth_proto_rawDescData
 }
 
-var file_proto_user_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_proto_user_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_proto_user_auth_proto_goTypes = []any{
 	(*VerifyPlayerRequest)(nil),  // 0: kem.user.v1.VerifyPlayerRequest
 	(*VerifyPlayerResponse)(nil), // 1: kem.user.v1.VerifyPlayerResponse
-	nil,                          // 2: kem.user.v1.VerifyPlayerResponse.AttributesEntry
 }
 var file_proto_user_auth_proto_depIdxs = []int32{
-	2, // 0: kem.user.v1.VerifyPlayerResponse.attributes:type_name -> kem.user.v1.VerifyPlayerResponse.AttributesEntry
-	0, // 1: kem.user.v1.UserAuthService.VerifyPlayer:input_type -> kem.user.v1.VerifyPlayerRequest
-	1, // 2: kem.user.v1.UserAuthService.VerifyPlayer:output_type -> kem.user.v1.VerifyPlayerResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0, // 0: kem.user.v1.UserAuthService.VerifyPlayer:input_type -> kem.user.v1.VerifyPlayerRequest
+	1, // 1: kem.user.v1.UserAuthService.VerifyPlayer:output_type -> kem.user.v1.VerifyPlayerResponse
+	1, // [1:2] is the sub-list for method output_type
+	0, // [0:1] is the sub-list for method input_type
+	0, // [0:0] is the sub-list for extension type_name
+	0, // [0:0] is the sub-list for extension extendee
+	0, // [0:0] is the sub-list for field type_name
 }
 
 func init() { file_proto_user_auth_proto_init() }
@@ -221,7 +205,7 @@ func file_proto_user_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_user_auth_proto_rawDesc), len(file_proto_user_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

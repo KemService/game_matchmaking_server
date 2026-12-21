@@ -38,18 +38,26 @@ func main() {
 }
 
 func newAuthClient(cfg *config.Config) (auth.UserAuthClient, func(), error) {
-	if cfg.AuthMode == "grpc" {
-		client, err := auth.NewGrpcUserAuthClient(
-			cfg.UserServiceAddr,
-			cfg.UserServiceTLS,
-			time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond,
-		)
+	if cfg.AuthMode != "enabled" {
+		return nil, func() {}, nil
+	}
+	timeout := time.Duration(cfg.UserServiceTimeoutMS) * time.Millisecond
+	if cfg.UserServiceProtocol == "http" {
+		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, timeout)
 		if err != nil {
 			return nil, nil, err
 		}
-		return client, func() { _ = client.Close() }, nil
+		return client, func() {}, nil
 	}
-	return auth.NewMockUserAuthClient(cfg.MockAuthDefaultMMR), func() {}, nil
+	client, err := auth.NewGrpcUserAuthClient(cfg.UserServiceAddr, cfg.UserServiceTLS, timeout)
+	if err != nil {
+		return nil, nil, err
+	}
+	return client, func() {
+		if err := client.Close(); err != nil {
+			fmt.Fprintln(os.Stderr, "frontend: close user_service connection:", err)
+		}
+	}, nil
 }
 
 func run() error {
@@ -116,6 +124,7 @@ func run() error {
 	frontendID := frontend.NewFrontendID()
 	svc := frontend.NewServer(rdb, tickets.NewStore(rdb, ticketTTL), cache, om, authClient, frontend.Options{
 		FrontendID:          frontendID,
+		AuthEnabled:         cfg.AuthMode == "enabled",
 		DefaultRegion:       cfg.DefaultRegion,
 		RateLimitIPPerMin:   cfg.RateLimitIPPerMin,
 		RateLimitUserPerMin: cfg.RateLimitUserPerMin,

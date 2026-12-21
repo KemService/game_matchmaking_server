@@ -77,7 +77,66 @@ type ctxKey int
 const (
 	sessionKey ctxKey = iota
 	tokenKey
+	userKey
 )
+
+func userFrom(ctx context.Context) *postgres.AdminUser {
+	u, _ := ctx.Value(userKey).(*postgres.AdminUser)
+	return u
+}
+
+type accessLevel int
+
+const (
+	accessPending accessLevel = iota // tài khoản pending cũng được gọi
+	accessRead
+	accessWrite
+	accessRoot
+)
+
+func forbidden(w http.ResponseWriter, message string) {
+	writeError(w, http.StatusForbidden, "FORBIDDEN", message, nil)
+}
+
+// hasAccess kiểm tra tài khoản có đủ quyền cho level hay không.
+func hasAccess(user *postgres.AdminUser, level accessLevel) (bool, string) {
+	if level == accessPending {
+		return true, ""
+	}
+	if user.Status != postgres.AdminStatusActive {
+		return false, "account is pending approval"
+	}
+	switch level {
+	case accessRead:
+		if !user.CanRead && !user.IsRoot() {
+			return false, "read permission required"
+		}
+	case accessWrite:
+		if !user.CanWrite && !user.IsRoot() {
+			return false, "write permission required"
+		}
+	case accessRoot:
+		if !user.IsRoot() {
+			return false, "root permission required"
+		}
+	}
+	return true, ""
+}
+
+func (a *API) requireAccess(level accessLevel, next http.HandlerFunc) http.HandlerFunc {
+	return a.requireSession(func(w http.ResponseWriter, r *http.Request) {
+		user := userFrom(r.Context())
+		if user == nil {
+			writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required", nil)
+			return
+		}
+		if ok, message := hasAccess(user, level); !ok {
+			forbidden(w, message)
+			return
+		}
+		next(w, r)
+	})
+}
 
 type adminSession = redisstore.AdminSession
 
@@ -99,30 +158,38 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", a.handleReadyz)
 
 	mux.HandleFunc("POST /api/admin/auth/login", a.handleLogin)
+	mux.HandleFunc("POST /api/admin/auth/register", a.handleRegisterAdmin)
 	mux.HandleFunc("POST /api/admin/auth/logout", a.handleLogout)
-	mux.HandleFunc("GET /api/admin/auth/me", a.requireSession(a.handleMe))
-	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireSession(a.handleChangePassword))
+	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
+	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
-	mux.HandleFunc("GET /api/admin/games", a.requireSession(a.handleListGames))
-	mux.HandleFunc("POST /api/admin/games", a.requireSession(a.handleCreateGame))
-	mux.HandleFunc("GET /api/admin/games/{game_id}", a.requireSession(a.handleGetGame))
-	mux.HandleFunc("PUT /api/admin/games/{game_id}", a.requireSession(a.handleUpdateGame))
-	mux.HandleFunc("DELETE /api/admin/games/{game_id}", a.requireSession(a.handleDeleteGame))
+	mux.HandleFunc("GET /api/admin/games", a.requireAccess(accessRead, a.handleListGames))
+	mux.HandleFunc("POST /api/admin/games", a.requireAccess(accessWrite, a.handleCreateGame))
+	mux.HandleFunc("GET /api/admin/games/{game_id}", a.requireAccess(accessRead, a.handleGetGame))
+	mux.HandleFunc("PUT /api/admin/games/{game_id}", a.requireAccess(accessWrite, a.handleUpdateGame))
+	mux.HandleFunc("DELETE /api/admin/games/{game_id}", a.requireAccess(accessWrite, a.handleDeleteGame))
 
-	mux.HandleFunc("GET /api/admin/games/{game_id}/registration-keys", a.requireSession(a.handleListKeys))
-	mux.HandleFunc("POST /api/admin/games/{game_id}/registration-keys", a.requireSession(a.handleCreateKey))
-	mux.HandleFunc("DELETE /api/admin/registration-keys/{key_id}", a.requireSession(a.handleRevokeKey))
+	mux.HandleFunc("GET /api/admin/games/{game_id}/registration-keys", a.requireAccess(accessRead, a.handleListKeys))
+	mux.HandleFunc("POST /api/admin/games/{game_id}/registration-keys", a.requireAccess(accessWrite, a.handleCreateKey))
+	mux.HandleFunc("DELETE /api/admin/registration-keys/{key_id}", a.requireAccess(accessWrite, a.handleRevokeKey))
 
-	mux.HandleFunc("GET /api/admin/servers", a.requireSession(a.handleListServers))
-	mux.HandleFunc("POST /api/admin/servers", a.requireSession(a.handleCreateServer))
-	mux.HandleFunc("GET /api/admin/servers/{server_id}", a.requireSession(a.handleGetServer))
-	mux.HandleFunc("PATCH /api/admin/servers/{server_id}", a.requireSession(a.handlePatchServer))
-	mux.HandleFunc("POST /api/admin/servers/{server_id}/approve", a.requireSession(a.handleApproveServer))
-	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireSession(a.handlePingServer))
-	mux.HandleFunc("DELETE /api/admin/servers/{server_id}", a.requireSession(a.handleDeleteServer))
+	mux.HandleFunc("GET /api/admin/servers", a.requireAccess(accessRead, a.handleListServers))
+	mux.HandleFunc("POST /api/admin/servers", a.requireAccess(accessWrite, a.handleCreateServer))
+	mux.HandleFunc("GET /api/admin/servers/{server_id}", a.requireAccess(accessRead, a.handleGetServer))
+	mux.HandleFunc("PATCH /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handlePatchServer))
+	mux.HandleFunc("POST /api/admin/servers/{server_id}/approve", a.requireAccess(accessWrite, a.handleApproveServer))
+	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireAccess(accessWrite, a.handlePingServer))
+	mux.HandleFunc("DELETE /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handleDeleteServer))
 
-	mux.HandleFunc("GET /api/admin/overview", a.requireSession(a.handleOverview))
-	mux.HandleFunc("GET /api/admin/audit-logs", a.requireSession(a.handleAuditLogs))
+	mux.HandleFunc("GET /api/admin/overview", a.requireAccess(accessRead, a.handleOverview))
+	mux.HandleFunc("GET /api/admin/audit-logs", a.requireAccess(accessRead, a.handleAuditLogs))
+
+	mux.HandleFunc("GET /api/admin/users", a.requireAccess(accessRoot, a.handleListAdminUsers))
+	mux.HandleFunc("POST /api/admin/users/{id}/approve", a.requireAccess(accessRoot, a.handleApproveAdminUser))
+	mux.HandleFunc("POST /api/admin/users/{id}/reject", a.requireAccess(accessRoot, a.handleRejectAdminUser))
+	mux.HandleFunc("PATCH /api/admin/users/{id}/permissions", a.requireAccess(accessRoot, a.handleUpdateAdminPermissions))
+	mux.HandleFunc("POST /api/admin/users/{id}/disable", a.requireAccess(accessRoot, a.handleDisableAdminUser))
+	mux.HandleFunc("POST /api/admin/users/{id}/enable", a.requireAccess(accessRoot, a.handleEnableAdminUser))
 
 	mux.HandleFunc("POST /api/internal/servers/register", a.handleRegister)
 	mux.HandleFunc("POST /api/internal/servers/deregister", a.handleDeregister)
@@ -169,7 +236,7 @@ func (a *API) requireSession(next http.HandlerFunc) http.HandlerFunc {
 			a.internalError(w, r, "load admin user", err)
 			return
 		}
-		if !user.IsActive {
+		if user.Status == postgres.AdminStatusDisabled || (user.Status != postgres.AdminStatusPending && !user.IsActive) {
 			if delErr := a.sessions.Delete(r.Context(), token); delErr != nil {
 				a.logger.Warn("delete session of inactive admin failed", "error", delErr.Error())
 			}
@@ -179,6 +246,7 @@ func (a *API) requireSession(next http.HandlerFunc) http.HandlerFunc {
 		a.sessions.SetCookie(w, token)
 		ctx := context.WithValue(r.Context(), sessionKey, session)
 		ctx = context.WithValue(ctx, tokenKey, token)
+		ctx = context.WithValue(ctx, userKey, user)
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -379,6 +447,7 @@ func marshalDiff(diff any) json.RawMessage {
 func gameConfig(g postgres.Game) redisstore.GameConfig {
 	return redisstore.GameConfig{
 		GameID:    g.GameID,
+		GameCode:  g.GameCode,
 		Name:      g.Name,
 		Status:    g.Status,
 		Modes:     g.Modes,
@@ -388,15 +457,13 @@ func gameConfig(g postgres.Game) redisstore.GameConfig {
 
 func serverConfig(s postgres.GameServer) redisstore.ServerConfig {
 	return redisstore.ServerConfig{
-		ServerID:   s.ServerID,
-		GameID:     s.GameID,
-		Region:     s.Region,
-		Source:     s.Source,
-		ClientHost: s.ClientHost,
-		ClientPort: s.ClientPort,
-		ControlURL: s.ControlURL,
-		MaxRooms:   s.MaxRooms,
-		Status:     s.Status,
+		ServerID:  s.ServerID,
+		GameID:    s.GameID,
+		Region:    s.Region,
+		Source:    s.Source,
+		HealthURL: s.HealthURL,
+		AcceptURL: s.AcceptURL,
+		Status:    s.Status,
 	}
 }
 

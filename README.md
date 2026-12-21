@@ -59,49 +59,60 @@ docker compose ps
 
 - Địa chỉ: `http://127.0.0.1:8081`. Cổng này chỉ bind vào `127.0.0.1`; khi triển khai thật, đặt reverse proxy có TLS hoặc VPN phía trước.
 - Tài khoản đăng nhập đầu tiên lấy từ `ADMIN_INIT_USER` và `ADMIN_INIT_PASSWORD`. Tài khoản chỉ được tạo khi bảng `admin_users` còn trống, nên đổi `ADMIN_INIT_PASSWORD` về sau không ghi đè mật khẩu đã đổi trên trang Admin.
+- Tài khoản đầu tiên là root (`super_admin`), có quyền read và write. Người khác đăng ký tài khoản admin tại `http://127.0.0.1:8081/register`. Tài khoản mới ở trạng thái chờ duyệt và chỉ thấy thông báo "Tài khoản của bạn đang chờ duyệt" cho tới khi root duyệt.
+- Root quản lý tài khoản tại trang "Danh sách tài khoản" và "Tài khoản chờ duyệt": duyệt, từ chối (xóa tài khoản chờ duyệt), phân quyền Read hoặc Read + Write, disable và bật lại tài khoản admin. Tài khoản chỉ có Read xem được dữ liệu và không thay đổi được dữ liệu.
 
 ### WebSocket cho Game Client
 
 - Địa chỉ: `ws://127.0.0.1:8080/ws/matchmaking`.
-- Khi `AUTH_MODE=mock`, token người chơi có dạng `mock:<user_id>:<mmr>`, ví dụ `mock:u_101:1000`. Token `mock:invalid` bị từ chối với `INVALID_TOKEN`, token `mock:banned:<user_id>` bị từ chối với `USER_BANNED`.
-- Ví dụ message tìm trận:
+- `AUTH_MODE=disabled` (mặc định): không xác thực. Client gửi `user_data` trong `find_match`, và server tự sinh `user_id` cho mỗi kết nối.
 
   ```json
-  {"type":"find_match","token":"mock:u_101:1000","game_id":"game_demo_1v1","mode":"duel","region":"ap-southeast"}
+  {"type":"find_match","game_id":"game_demo_1v1","mode":"duel","region":"ap-southeast","user_data":{"mmr":1000}}
   ```
 
-- Khi dùng hệ thống tài khoản thật, đặt `AUTH_MODE=grpc` và `USER_SERVICE_ADDR`.
+- `AUTH_MODE=enabled`: xác thực với `user_service`. `find_match` đầu tiên của kết nối gửi `token`; các lần sau không cần gửi lại. Token không hợp lệ hoặc tài khoản bị ban thì server trả `INVALID_TOKEN` hoặc `USER_BANNED` và đóng kết nối.
+
+  ```json
+  {"type":"find_match","token":"<user_access_token>","game_id":"game_demo_1v1","mode":"duel","region":"ap-southeast"}
+  ```
+
+- `USER_SERVICE_PROTOCOL` chọn cách gọi `user_service`: `grpc` gọi `VerifyPlayer` tại `USER_SERVICE_ADDR`; `http` gọi `POST <USER_SERVICE_URL>/internal/users/authenticate`. Cả hai nhận `access_token` và `game_code` của game, rồi trả `valid`, `user_id`, `is_banned` và `user_data`.
 
 ## Tích hợp Game Logic Server
 
-Game Logic Server tự cung cấp hai endpoint trên `control_url`, trong mạng nội bộ. Mọi request tới hai endpoint này phải có header `X-Game-Server-Secret: <GAME_SERVER_SECRET>`; sai hoặc thiếu secret thì trả `401`.
+Game Logic Server tự cung cấp hai endpoint trong mạng nội bộ. `health_url` là URL đầy đủ của `GET /internal/health`; `accept_url` là URL đầy đủ của `POST /internal/rooms/accept`. Mọi request tới hai endpoint này phải có header `X-Game-Server-Secret: <GAME_SERVER_SECRET>`; sai hoặc thiếu secret thì trả `401`.
 
 ### `GET /internal/health`
 
-Trả `200` với JSON:
+Chỉ kiểm tra máy chủ còn sống. Khi còn sống, trả `200` với JSON:
 
 ```json
-{
-  "server_id": "mock-gs-01",
-  "game_id": "game_demo_1v1",
-  "status": "ready",
-  "current_rooms": 1,
-  "max_rooms": 50,
-  "cpu_percent": 0.5
-}
+{"alive": true}
 ```
 
-`server_id` phải trùng với `server_id` đã đăng ký. Chỉ `status` bằng `"ready"` mới được chọn để cấp phòng.
+Không trả lời, timeout, lỗi kết nối, HTTP khác `200`, JSON không hợp lệ hoặc `alive` khác `true` thì máy chủ bị coi là không còn sống.
 
-### `POST /internal/rooms/allocate`
+### `POST /internal/rooms/accept`
 
-Request gồm `match_id`, `game_id`, `mode`, `region`, `players[{user_id, team, join_token, is_bot}]` và `token_ttl_seconds`. Game Logic Server tạo phòng, lưu mỗi `join_token` trong RAM cùng thời hạn, và trả:
+Hỏi Game Logic Server có nhận lobby hay không. Request gồm `match_id`, `game_id`, `mode`, `region`, `player_count` và `players[{user_id, team, join_token, is_bot}]`. Request không chứa `token_ttl_seconds`. Khi chấp nhận, Game Logic Server tạo phòng, tự chọn thời hạn và lưu mỗi `join_token` trong RAM theo thời hạn đó, rồi trả:
 
 ```json
-{"accepted": true, "client_host": "127.0.0.1", "client_port": 7777}
+{"accepted": true, "client_host": "127.0.0.1", "client_port": 7777, "token_ttl_seconds": 60}
 ```
 
-Khi đầy phòng, trả `409` với `{"accepted": false, "reason": "server_full"}`. Gọi lại cùng `match_id` phải trả kết quả như lần đầu. Khi người chơi vào phòng, kiểm tra `join_token` còn tồn tại, chưa hết hạn, chưa dùng và khớp `user_id` nếu có, rồi đánh dấu đã dùng.
+`client_host` và `client_port` là bắt buộc khi chấp nhận, và được gửi cho client dưới dạng `server_host` và `server_port` trong `match_found`. `token_ttl_seconds` là tùy chọn; thiếu hoặc không hợp lệ nghĩa là `join_token` không giới hạn thời hạn, khi đó `expires_at` của `match_found` là `null`.
+
+Khi từ chối, Game Logic Server không tạo phòng và không lưu `join_token`, và trả `accepted: false` kèm `error_code` và `reason`:
+
+```json
+{"accepted": false, "error_code": "SERVER_FULL", "reason": "server_full"}
+```
+
+- `SERVER_FULL` hoặc `DRAINING`: director thử máy chủ tiếp theo, không đặt cooldown và không tăng bộ đếm lỗi.
+- `INTERNAL_ERROR`, thiếu `error_code`, hoặc mã không thuộc danh sách: coi máy chủ đã chết, đặt cooldown và tăng bộ đếm lỗi liên tiếp.
+
+Gọi lại cùng `match_id` phải trả kết quả như lần đầu, gồm cùng `client_host`, `client_port` và `token_ttl_seconds`. Khi người chơi vào phòng, kiểm tra `join_token` còn tồn tại, chưa hết hạn, chưa dùng và khớp `user_id` nếu có, rồi đánh dấu đã dùng.
 
 ### Tự đăng ký: `POST /api/internal/servers/register`
 
@@ -116,14 +127,16 @@ Content-Type: application/json
   "server_id": "gs-sg-01",
   "game_id": "game_demo_1v1",
   "region": "ap-southeast",
-  "client_host": "203.0.113.10",
-  "client_port": 7777,
-  "control_url": "http://gs-sg-01:9000",
-  "max_rooms": 50
+  "health_url": "http://gs-sg-01:9000/internal/health",
+  "accept_url": "http://gs-sg-01:9000/internal/rooms/accept"
 }
 ```
 
-`admin-api` gọi ngược `GET <control_url>/internal/health` một lần để xác nhận máy chủ truy cập được. Tạo mới trả `201`; đăng ký lại cùng `server_id` trả `200`.
+`admin-api` gọi ngược `GET <health_url>` một lần để xác nhận máy chủ còn sống. Tạo mới trả `201`; đăng ký lại cùng `server_id` trả `200`.
+
+Mỗi `health_url` chỉ được thuộc một máy chủ, và mỗi `accept_url` chỉ được thuộc một máy chủ, trên toàn bộ danh sách máy chủ. Hai URL cùng loại chỉ khác dấu `/` cuối hoặc chữ hoa/thường được coi là trùng. Tạo thủ công, sửa hoặc tự đăng ký với URL đã thuộc máy chủ khác trả `409 CONFLICT` với `details.field` là `health_url` hoặc `accept_url`. Đăng ký lại cùng `server_id` với URL của chính nó vẫn thành công.
+
+Khi Admin tạo game, server tự sinh `game_id` dạng `game_` + ULID viết thường. Khi Admin thêm máy chủ thủ công, server tự sinh `server_id` dạng `srv_` + ULID viết thường. Hai ID này không sửa được. Máy chủ tự đăng ký vẫn gửi `server_id` của chính nó để đăng ký lại nhận ra cùng máy chủ.
 
 ### Hủy đăng ký khi tắt êm: `POST /api/internal/servers/deregister`
 
@@ -137,7 +150,7 @@ Content-Type: application/json
 
 Máy chủ `auto` chuyển sang `offline`.
 
-Game Logic Server không gửi heartbeat hay gia hạn định kỳ. Hệ thống phát hiện máy chủ chết bằng cách kiểm tra `GET /internal/health` khi cần cấp phòng: máy chủ lỗi bị cooldown, và máy chủ `auto` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần chuyển sang `offline`.
+Game Logic Server không gửi heartbeat hay gia hạn định kỳ. Hệ thống phát hiện máy chủ chết bằng cách kiểm tra `GET /internal/health` và kết quả của `POST /internal/rooms/accept` khi cần cấp phòng: máy chủ lỗi bị cooldown, và máy chủ `auto` hoặc `manual` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần chuyển sang `offline`. Máy chủ đang `offline` trở lại `enabled` khi Admin bấm Ping và máy chủ còn sống, hoặc khi Admin đổi trạng thái sang `enabled`. Máy chủ `auto` còn trở lại khi tự đăng ký lại.
 
 Chi tiết đầy đủ nằm trong [docs/API_CONTRACTS.md](docs/API_CONTRACTS.md), mục 3 và 4.
 

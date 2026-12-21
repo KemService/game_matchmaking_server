@@ -5,6 +5,7 @@ import { ConfirmDialog, ErrorMessage, StatusBadge, SuccessMessage, formatTime } 
 import { GameForm } from '../components/GameForm'
 import { RegistrationKeys } from '../components/RegistrationKeys'
 import { ServersPanel } from '../components/ServersPanel'
+import { useCanWrite } from '../auth'
 import { Link, navigate, useLocation } from '../router'
 
 type Tab = 'config' | 'keys' | 'servers'
@@ -16,6 +17,7 @@ const tabs: { id: Tab; label: string }[] = [
 ]
 
 export function GameDetail({ gameId }: { gameId: string }) {
+  const canWrite = useCanWrite()
   const location = useLocation()
   const queryTab = new URLSearchParams(location.split('?')[1] ?? '').get('tab')
   const tab: Tab = queryTab === 'keys' || queryTab === 'servers' ? queryTab : 'config'
@@ -88,16 +90,18 @@ export function GameDetail({ gameId }: { gameId: string }) {
         {game && (
           <div className="actions">
             <span className="muted small">Cập nhật {formatTime(game.updated_at)}</span>
-            <button
-              type="button"
-              className="btn btn-danger-outline"
-              onClick={() => {
-                setDeleteError('')
-                setDeleting(true)
-              }}
-            >
-              Xóa game
-            </button>
+            {canWrite && (
+              <button
+                type="button"
+                className="btn btn-danger-outline"
+                onClick={() => {
+                  setDeleteError('')
+                  setDeleting(true)
+                }}
+              >
+                Xóa game
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -120,10 +124,12 @@ export function GameDetail({ gameId }: { gameId: string }) {
         <section className="card">
           <SuccessMessage message={saved} />
           <GameForm
+            readOnly={!canWrite}
             key={`${game.game_id}-${formVersion}`}
             creating={false}
             initial={{
               game_id: game.game_id,
+              game_code: game.game_code ?? '',
               name: game.name,
               description: game.description ?? '',
               status: game.status,

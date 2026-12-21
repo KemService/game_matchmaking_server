@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
@@ -18,10 +21,8 @@ type gameServerResponse struct {
 	GameID              string          `json:"game_id"`
 	Region              string          `json:"region"`
 	Source              string          `json:"source"`
-	ClientHost          string          `json:"client_host"`
-	ClientPort          int             `json:"client_port"`
-	ControlURL          string          `json:"control_url"`
-	MaxRooms            int             `json:"max_rooms"`
+	HealthURL           string          `json:"health_url"`
+	AcceptURL           string          `json:"accept_url"`
 	Status              string          `json:"status"`
 	Metadata            json.RawMessage `json:"metadata"`
 	RegistrationKeyID   *string         `json:"registration_key_id"`
@@ -44,10 +45,8 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 		GameID:            s.GameID,
 		Region:            s.Region,
 		Source:            s.Source,
-		ClientHost:        s.ClientHost,
-		ClientPort:        s.ClientPort,
-		ControlURL:        s.ControlURL,
-		MaxRooms:          s.MaxRooms,
+		HealthURL:         s.HealthURL,
+		AcceptURL:         s.AcceptURL,
 		Status:            s.Status,
 		Metadata:          metadata,
 		RegistrationKeyID: s.RegistrationKeyID,
@@ -103,35 +102,15 @@ func validStatusTransition(from, to string) bool {
 }
 
 type serverFields struct {
-	Region     string
-	ClientHost string
-	ClientPort int
-	ControlURL string
-	MaxRooms   int
-	Metadata   json.RawMessage
-}
-
-func readIntField(raw json.RawMessage) (int, bool) {
-	var n json.Number
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return 0, false
-	}
-	n, ok := v.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	i, err := n.Int64()
-	if err != nil || i > 1<<31-1 || i < -(1<<31) {
-		return 0, false
-	}
-	return int(i), true
+	Region    string
+	HealthURL string
+	AcceptURL string
+	Metadata  json.RawMessage
 }
 
 // applyServerFields đọc và kiểm tra các trường thông tin máy chủ có trong body.
-// required=true yêu cầu client_host, client_port, control_url và max_rooms.
+// required=true yêu cầu health_url và accept_url.
+// client_host, client_port và max_rooms nếu có trong body được bỏ qua.
 func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f *serverFields, required bool, invalidCode string, defaultRegion string) bool {
 	fail := func(field, msg string) bool {
 		if invalidCode == "INVALID_PAYLOAD" {
@@ -156,22 +135,6 @@ func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f 
 		*dst = s
 		return true
 	}
-	checkInt := func(name string, dst *int, must bool, valid func(int) bool, msg string) bool {
-		raw, present := obj[name]
-		if !present || isNull(raw) {
-			if must {
-				return fail(name, name+" is required")
-			}
-			return true
-		}
-		n, ok := readIntField(raw)
-		if !ok || !valid(n) {
-			return fail(name, msg)
-		}
-		*dst = n
-		return true
-	}
-
 	if raw, present := obj["region"]; !present || isNull(raw) || string(bytes.TrimSpace(raw)) == `""` {
 		if required && f.Region == "" {
 			f.Region = defaultRegion
@@ -179,30 +142,77 @@ func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f 
 	} else if !checkString("region", &f.Region, false, regionPattern.MatchString, "region must match ^[a-z0-9][a-z0-9-]{0,63}$") {
 		return false
 	}
-	if !checkString("client_host", &f.ClientHost, required, func(s string) bool {
-		n := runeLen(s)
-		return n >= 1 && n <= 255
-	}, "client_host length must be between 1 and 255") {
-		return false
-	}
-	if !checkInt("client_port", &f.ClientPort, required, func(n int) bool { return n >= 1 && n <= 65535 }, "client_port must be between 1 and 65535") {
-		return false
-	}
-	if !checkString("control_url", &f.ControlURL, required, func(s string) bool {
-		_, err := servers.ValidateControlURL(s)
+	if !checkString("health_url", &f.HealthURL, required, func(s string) bool {
+		_, err := servers.ValidateHealthURL(s)
 		return err == nil
-	}, "control_url must be http:// or https:// without userinfo, query, fragment or path") {
+	}, "health_url must be a full http:// or https:// URL ending with /internal/health, without userinfo, query or fragment") {
 		return false
 	}
-	if !checkInt("max_rooms", &f.MaxRooms, required, func(n int) bool { return n >= 1 }, "max_rooms must be >= 1") {
+	if !checkString("accept_url", &f.AcceptURL, required, func(s string) bool {
+		_, err := servers.ValidateAcceptURL(s)
+		return err == nil
+	}, "accept_url must be a full http:// or https:// URL ending with /internal/rooms/accept, without userinfo, query or fragment") {
 		return false
 	}
+	f.HealthURL = strings.TrimSpace(f.HealthURL)
+	f.AcceptURL = strings.TrimSpace(f.AcceptURL)
 	if raw, present := obj["metadata"]; present && !isNull(raw) {
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 			return fail("metadata", "metadata must be a JSON object")
 		}
 		f.Metadata = json.RawMessage(trimmed)
+	}
+	return true
+}
+
+func writeAPIURLConflict(w http.ResponseWriter, field string) {
+	writeError(w, http.StatusConflict, "CONFLICT", field+" is already used by another server", map[string]string{"field": field})
+}
+
+// writeAPIURLConflictFromError ghi 409 nếu err là vi phạm unique index của health_url hoặc accept_url.
+func writeAPIURLConflictFromError(w http.ResponseWriter, err error) bool {
+	field, ok := postgres.APIURLConflictField(err)
+	if ok {
+		writeAPIURLConflict(w, field)
+	}
+	return ok
+}
+
+// apiURLTaken kiểm tra health_url và accept_url đã thuộc một máy chủ khác excludeServerID hay chưa.
+// Trả true khi đã ghi phản hồi lỗi.
+func (a *API) apiURLTaken(w http.ResponseWriter, r *http.Request, healthURL, acceptURL, excludeServerID string) bool {
+	for _, item := range []struct{ field, value string }{
+		{"health_url", healthURL},
+		{"accept_url", acceptURL},
+	} {
+		_, err := a.repo.FindGameServerByAPIURL(r.Context(), item.field, item.value, excludeServerID)
+		if err == nil {
+			writeAPIURLConflict(w, item.field)
+			return true
+		}
+		if !errors.Is(err, postgres.ErrNotFound) {
+			a.internalError(w, r, "check "+item.field+" uniqueness", err)
+			return true
+		}
+	}
+	return false
+}
+
+// checkAPIURLCIDRs kiểm tra host của hai URL thuộc CIDR cho phép.
+func (a *API) checkAPIURLCIDRs(w http.ResponseWriter, r *http.Request, healthURL, acceptURL, invalidCode string) bool {
+	for _, item := range []struct{ field, value, path string }{
+		{"health_url", healthURL, servers.HealthPath},
+		{"accept_url", acceptURL, servers.AcceptPath},
+	} {
+		if err := servers.CheckAPIURL(r.Context(), item.field, item.value, item.path, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
+			if invalidCode == "INVALID_PAYLOAD" {
+				writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error(), map[string]string{"field": item.field})
+			} else {
+				validationError(w, item.field, err.Error())
+			}
+			return false
+		}
 	}
 	return true
 }
@@ -287,9 +297,8 @@ func (a *API) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	serverID, present, valid := readStringField(obj, "server_id")
-	if !present || isNull(obj["server_id"]) || !valid || !serverIDPattern.MatchString(serverID) {
-		validationError(w, "server_id", "server_id must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+	if _, present := obj["server_id"]; present {
+		validationError(w, "server_id", "server_id is generated by the server and must not be provided")
 		return
 	}
 	gameID, present, valid := readStringField(obj, "game_id")
@@ -320,28 +329,50 @@ func (a *API) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "get game", err)
 		return
 	}
-	if err := servers.CheckControlURL(ctx, fields.ControlURL, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
-		validationError(w, "control_url", err.Error())
+	if !a.checkAPIURLCIDRs(w, r, fields.HealthURL, fields.AcceptURL, "VALIDATION_ERROR") {
 		return
 	}
-	created, err := a.repo.CreateGameServer(ctx, postgres.GameServer{
-		ServerID:   serverID,
-		GameID:     gameID,
-		Region:     fields.Region,
-		Source:     "manual",
-		ClientHost: fields.ClientHost,
-		ClientPort: fields.ClientPort,
-		ControlURL: fields.ControlURL,
-		MaxRooms:   fields.MaxRooms,
-		Status:     status,
-		Metadata:   fields.Metadata,
-	})
-	if err != nil {
+	if a.apiURLTaken(w, r, fields.HealthURL, fields.AcceptURL, "") {
+		return
+	}
+
+	var created *postgres.GameServer
+	for attempt := 0; attempt < 5; attempt++ {
+		serverID, genErr := ids.NewServerID()
+		if genErr != nil {
+			a.internalError(w, r, "generate server_id", genErr)
+			return
+		}
+		var err error
+		created, err = a.repo.CreateGameServer(ctx, postgres.GameServer{
+			ServerID:  serverID,
+			GameID:    gameID,
+			Region:    fields.Region,
+			Source:    "manual",
+			HealthURL: fields.HealthURL,
+			AcceptURL: fields.AcceptURL,
+			Status:    status,
+			Metadata:  fields.Metadata,
+		})
+		if err == nil {
+			break
+		}
+		if writeAPIURLConflictFromError(w, err) {
+			return
+		}
+		if postgres.IsPrimaryKeyConflict(err, "game_servers") {
+			created = nil
+			continue
+		}
 		if errors.Is(err, postgres.ErrConflict) {
-			writeError(w, http.StatusConflict, "CONFLICT", "server_id already exists or game does not exist", map[string]string{"field": "server_id"})
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "game not found", nil)
 			return
 		}
 		a.internalError(w, r, "create server", err)
+		return
+	}
+	if created == nil {
+		a.internalError(w, r, "create server", errors.New("could not generate a unique server_id"))
 		return
 	}
 	if err := a.syncServers(ctx, created.ServerID); err != nil {
@@ -393,21 +424,17 @@ func (a *API) handlePatchServer(w http.ResponseWriter, r *http.Request) {
 
 	updated := *current
 	fields := serverFields{
-		Region:     current.Region,
-		ClientHost: current.ClientHost,
-		ClientPort: current.ClientPort,
-		ControlURL: current.ControlURL,
-		MaxRooms:   current.MaxRooms,
-		Metadata:   current.Metadata,
+		Region:    current.Region,
+		HealthURL: current.HealthURL,
+		AcceptURL: current.AcceptURL,
+		Metadata:  current.Metadata,
 	}
 	if !applyServerFields(w, obj, &fields, false, "VALIDATION_ERROR", a.cfg.DefaultRegion) {
 		return
 	}
 	updated.Region = fields.Region
-	updated.ClientHost = fields.ClientHost
-	updated.ClientPort = fields.ClientPort
-	updated.ControlURL = fields.ControlURL
-	updated.MaxRooms = fields.MaxRooms
+	updated.HealthURL = fields.HealthURL
+	updated.AcceptURL = fields.AcceptURL
 	updated.Metadata = fields.Metadata
 
 	if raw, present := obj["status"]; present {
@@ -431,14 +458,21 @@ func (a *API) handlePatchServer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	if _, changed := obj["control_url"]; changed {
-		if err := servers.CheckControlURL(ctx, updated.ControlURL, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
-			validationError(w, "control_url", err.Error())
+	_, healthChanged := obj["health_url"]
+	_, acceptChanged := obj["accept_url"]
+	if healthChanged || acceptChanged {
+		if !a.checkAPIURLCIDRs(w, r, updated.HealthURL, updated.AcceptURL, "VALIDATION_ERROR") {
+			return
+		}
+		if a.apiURLTaken(w, r, updated.HealthURL, updated.AcceptURL, current.ServerID) {
 			return
 		}
 	}
 	saved, err := a.repo.UpdateGameServer(ctx, updated)
 	if err != nil {
+		if writeAPIURLConflictFromError(w, err) {
+			return
+		}
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "server not found", nil)
 			return
@@ -499,7 +533,7 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	health := a.health.Check(ctx, current.ControlURL, current.ServerID, current.GameID)
+	health := a.health.Check(ctx, current.HealthURL)
 	data, err := json.Marshal(health)
 	if err != nil {
 		a.internalError(w, r, "encode health result", err)
@@ -519,7 +553,7 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 			a.internalError(w, r, "reset failures", err)
 			return
 		}
-		if current.Source == "auto" && current.Status == "offline" {
+		if current.Status == "offline" {
 			saved, err = a.repo.UpdateGameServerStatus(ctx, current.ServerID, "enabled")
 			if err != nil {
 				a.internalError(w, r, "enable offline server", err)

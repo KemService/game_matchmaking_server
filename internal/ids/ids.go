@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/oklog/ulid/v2"
 )
@@ -22,6 +23,33 @@ func newULID() (string, error) {
 		return "", fmt.Errorf("generate ulid: %w", err)
 	}
 	return id.String(), nil
+}
+
+// NewGameID trả về game_id dạng "game_" + ULID viết thường.
+func NewGameID() (string, error) {
+	id, err := newULID()
+	if err != nil {
+		return "", err
+	}
+	return "game_" + strings.ToLower(id), nil
+}
+
+// NewServerID trả về server_id dạng "srv_" + ULID viết thường.
+func NewServerID() (string, error) {
+	id, err := newULID()
+	if err != nil {
+		return "", err
+	}
+	return "srv_" + strings.ToLower(id), nil
+}
+
+// NewAnonymousUserID trả về user_id dạng "anon_" + ULID viết thường cho kết nối khi AUTH_MODE=disabled.
+func NewAnonymousUserID() (string, error) {
+	id, err := newULID()
+	if err != nil {
+		return "", err
+	}
+	return "anon_" + strings.ToLower(id), nil
 }
 
 // NewTicketID trả về ticket_id công khai dạng "tkt_" + ULID.

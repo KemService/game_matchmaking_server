@@ -10,9 +10,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
@@ -23,13 +26,17 @@ import (
 const (
 	reasonHealthTimeout = "health_timeout"
 	reasonHealthFailed  = "health_failed"
-	reasonOverloaded    = "overloaded"
-	reasonAllocateFail  = "allocate_failed"
+	reasonAcceptFail    = "accept_failed"
+	reasonAcceptReject  = "accept_rejected"
 
-	maxAllocateBody = 64 << 10
+	maxAcceptBody = 64 << 10
+
+	ErrorCodeServerFull    = "SERVER_FULL"
+	ErrorCodeDraining      = "DRAINING"
+	ErrorCodeInternalError = "INTERNAL_ERROR"
 )
 
-// AllocatePlayer là một người chơi trong request allocate.
+// AllocatePlayer là một người chơi trong request accept.
 type AllocatePlayer struct {
 	UserID    string `json:"user_id"`
 	Team      int    `json:"team"`
@@ -37,31 +44,46 @@ type AllocatePlayer struct {
 	IsBot     bool   `json:"is_bot"`
 }
 
-// AllocateRequest là body của POST /internal/rooms/allocate.
+// AllocateRequest là body của POST /internal/rooms/accept.
 type AllocateRequest struct {
-	MatchID         string           `json:"match_id"`
-	GameID          string           `json:"game_id"`
-	Mode            string           `json:"mode"`
-	Region          string           `json:"region"`
-	Players         []AllocatePlayer `json:"players"`
-	TokenTTLSeconds int              `json:"token_ttl_seconds"`
+	MatchID     string           `json:"match_id"`
+	GameID      string           `json:"game_id"`
+	Mode        string           `json:"mode"`
+	Region      string           `json:"region"`
+	PlayerCount int              `json:"player_count"`
+	Players     []AllocatePlayer `json:"players"`
 }
 
-type allocateResponse struct {
-	Accepted   *bool  `json:"accepted"`
-	Reason     string `json:"reason"`
-	ClientHost string `json:"client_host"`
-	ClientPort int    `json:"client_port"`
-	ServerHost string `json:"server_host"`
-	ServerPort int    `json:"server_port"`
+type acceptResponse struct {
+	Accepted        json.RawMessage `json:"accepted"`
+	ErrorCode       json.RawMessage `json:"error_code"`
+	Reason          json.RawMessage `json:"reason"`
+	ClientHost      json.RawMessage `json:"client_host"`
+	ClientPort      json.RawMessage `json:"client_port"`
+	TokenTTLSeconds json.RawMessage `json:"token_ttl_seconds"`
 }
 
-// Allocation là máy chủ đã cấp phòng thành công và địa chỉ client nhận được.
+// Allocation là máy chủ đã nhận lobby và địa chỉ client nhận được.
 type Allocation struct {
 	Server redisstore.ServerConfig
 	Host   string
 	Port   int
+	// TokenTTLSeconds là thời hạn join_token do game server trả về.
+	// nil nghĩa là join_token không giới hạn thời hạn.
+	TokenTTLSeconds *int64
+	// AcceptedAt là thời điểm nhận phản hồi chấp nhận lobby.
+	AcceptedAt time.Time
 }
+
+// acceptOutcome phân loại kết quả của một lời gọi accept.
+type acceptOutcome int
+
+const (
+	acceptAccepted   acceptOutcome = iota
+	acceptSkipped                  // từ chối SERVER_FULL hoặc DRAINING: không phạt máy chủ
+	acceptDead                     // coi máy chủ đã chết
+	acceptBadAddress               // chấp nhận nhưng thiếu hoặc sai địa chỉ client
+)
 
 // ServerStore cập nhật trạng thái máy chủ trong PostgreSQL và ghi audit.
 type ServerStore interface {
@@ -71,7 +93,7 @@ type ServerStore interface {
 	InsertAuditLog(ctx context.Context, entry postgres.AuditLog) (int64, error)
 }
 
-// Allocator chọn Game Logic Server và gọi allocate.
+// Allocator chọn Game Logic Server và hỏi máy chủ có nhận lobby hay không.
 type Allocator struct {
 	redis            *redisstore.Store
 	cache            *configcache.Cache
@@ -79,14 +101,14 @@ type Allocator struct {
 	health           *servers.Checker
 	secret           string
 	cidrs            []string
-	allocateTimeout  time.Duration
+	acceptTimeout    time.Duration
 	cooldown         time.Duration
 	offlineThreshold int64
 	logger           *slog.Logger
 }
 
 // NewAllocator tạo bộ chọn máy chủ.
-func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, health *servers.Checker, secret string, cidrs []string, allocateTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
+func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, health *servers.Checker, secret string, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -97,22 +119,21 @@ func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerSt
 		health:           health,
 		secret:           secret,
 		cidrs:            cidrs,
-		allocateTimeout:  allocateTimeout,
+		acceptTimeout:    acceptTimeout,
 		cooldown:         cooldown,
 		offlineThreshold: int64(offlineThreshold),
 		logger:           logger,
 	}
 }
 
-// Candidate là máy chủ ứng viên kèm số phòng dùng để sắp xếp.
+// Candidate là máy chủ ứng viên.
 type Candidate struct {
-	Server       redisstore.ServerConfig
-	CurrentRooms int
+	Server redisstore.ServerConfig
 }
 
 // RankCandidates lọc máy chủ enabled cùng game và region, bỏ máy chủ cooldown,
-// rồi sắp theo current_rooms tăng dần. Bằng nhau thì sắp theo server_id.
-func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldown map[string]bool, rooms map[string]int) []Candidate {
+// rồi sắp theo server_id.
+func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldown map[string]bool) []Candidate {
 	out := make([]Candidate, 0, len(all))
 	for _, s := range all {
 		if s.Status != "enabled" || s.GameID != gameID || s.Region != region {
@@ -121,21 +142,18 @@ func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldo
 		if cooldown[s.ServerID] {
 			continue
 		}
-		out = append(out, Candidate{Server: s, CurrentRooms: rooms[s.ServerID]})
+		out = append(out, Candidate{Server: s})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].CurrentRooms != out[j].CurrentRooms {
-			return out[i].CurrentRooms < out[j].CurrentRooms
-		}
 		return out[i].Server.ServerID < out[j].Server.ServerID
 	})
 	return out
 }
 
 // ShouldMarkOffline cho biết lỗi liên tiếp có đưa máy chủ sang offline hay không.
-// Chỉ máy chủ source=auto bị tự chuyển offline.
+// Máy chủ source=auto và source=manual đều tự chuyển offline khi đạt ngưỡng.
 func ShouldMarkOffline(source string, failures, threshold int64) bool {
-	return source == "auto" && threshold > 0 && failures >= threshold
+	return (source == "auto" || source == "manual") && threshold > 0 && failures >= threshold
 }
 
 // HealthFailureReason phân loại lỗi health thành lý do cooldown.
@@ -143,33 +161,17 @@ func HealthFailureReason(res servers.HealthResult) string {
 	if res.Error != nil && strings.Contains(*res.Error, "timed out") {
 		return reasonHealthTimeout
 	}
-	if res.Status != nil && (*res.Status == "overloaded" || *res.Status == "draining") {
-		return reasonOverloaded
-	}
-	if res.CurrentRooms != nil && res.MaxRooms != nil && *res.CurrentRooms >= *res.MaxRooms {
-		return reasonOverloaded
-	}
-	if res.OK && res.Status != nil && *res.Status != "ready" {
-		return reasonOverloaded
-	}
 	return reasonHealthFailed
 }
 
-// HealthUsable cho biết kết quả health đủ điều kiện chọn máy chủ.
+// HealthUsable cho biết máy chủ còn sống.
 func HealthUsable(res servers.HealthResult) bool {
-	if !res.OK || res.Status == nil || *res.Status != "ready" {
-		return false
-	}
-	if res.CurrentRooms == nil || res.MaxRooms == nil {
-		return false
-	}
-	return *res.CurrentRooms < *res.MaxRooms
+	return res.OK
 }
 
 func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Candidate, error) {
 	all := a.cache.Servers()
 	cooldown := make(map[string]bool)
-	rooms := make(map[string]int)
 	for _, s := range all {
 		if s.Status != "enabled" || s.GameID != gameID || s.Region != region {
 			continue
@@ -179,19 +181,8 @@ func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Ca
 			return nil, err
 		}
 		cooldown[s.ServerID] = active
-		data, err := a.redis.GetServerHealth(ctx, s.ServerID)
-		if err != nil {
-			if !errors.Is(err, redisstore.ErrNotFound) {
-				return nil, err
-			}
-			continue
-		}
-		var health servers.HealthResult
-		if err := json.Unmarshal(data, &health); err == nil && health.CurrentRooms != nil {
-			rooms[s.ServerID] = *health.CurrentRooms
-		}
 	}
-	return RankCandidates(all, gameID, region, cooldown, rooms), nil
+	return RankCandidates(all, gameID, region, cooldown), nil
 }
 
 func (a *Allocator) saveHealth(ctx context.Context, serverID string, res servers.HealthResult) {
@@ -235,7 +226,7 @@ func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig
 		}
 		return err
 	}
-	if current.Source != "auto" || current.Status != "enabled" {
+	if current.Status != "enabled" {
 		return nil
 	}
 	updated, err := a.db.UpdateGameServerStatus(ctx, srv.ServerID, "offline")
@@ -299,15 +290,13 @@ func (a *Allocator) listDBServers(ctx context.Context) ([]redisstore.ServerConfi
 	out := make([]redisstore.ServerConfig, 0, len(list))
 	for _, s := range list {
 		out = append(out, redisstore.ServerConfig{
-			ServerID:   s.ServerID,
-			GameID:     s.GameID,
-			Region:     s.Region,
-			Source:     s.Source,
-			ClientHost: s.ClientHost,
-			ClientPort: s.ClientPort,
-			ControlURL: s.ControlURL,
-			MaxRooms:   s.MaxRooms,
-			Status:     s.Status,
+			ServerID:  s.ServerID,
+			GameID:    s.GameID,
+			Region:    s.Region,
+			Source:    s.Source,
+			HealthURL: s.HealthURL,
+			AcceptURL: s.AcceptURL,
+			Status:    s.Status,
 		})
 	}
 	return out, nil
@@ -324,7 +313,7 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 			return nil, ctx.Err()
 		}
 		srv := c.Server
-		health := a.health.Check(ctx, srv.ControlURL, srv.ServerID, srv.GameID)
+		health := a.health.Check(ctx, srv.HealthURL)
 		a.saveHealth(ctx, srv.ServerID, health)
 		if !HealthUsable(health) {
 			a.recordFailure(ctx, srv, HealthFailureReason(health))
@@ -334,44 +323,171 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 			a.logger.Warn("reset server failures failed", "server_id", srv.ServerID, "error", err.Error())
 		}
 
-		resp, err := a.postAllocate(ctx, srv, req)
-		if err != nil {
-			a.logger.Warn("allocate request failed", "server_id", srv.ServerID, "match_id", req.MatchID, "error", err.Error())
-			a.recordFailure(ctx, srv, reasonAllocateFail)
+		result := a.postAccept(ctx, srv, req)
+		switch result.outcome {
+		case acceptAccepted:
+			if err := a.redis.ResetFailures(ctx, srv.ServerID); err != nil {
+				a.logger.Warn("reset server failures failed", "server_id", srv.ServerID, "error", err.Error())
+			}
+			return &Allocation{
+				Server:          srv,
+				Host:            result.host,
+				Port:            result.port,
+				TokenTTLSeconds: result.ttl,
+				AcceptedAt:      result.acceptedAt,
+			}, nil
+		case acceptSkipped:
+			a.logger.Info("accept rejected, trying next server", "server_id", srv.ServerID, "match_id", req.MatchID,
+				"error_code", result.errorCode, "reason", result.reason)
+			continue
+		case acceptBadAddress:
+			a.logger.Warn("accept acceptance has invalid client address", "server_id", srv.ServerID, "match_id", req.MatchID,
+				"error", result.detail)
+			continue
+		default:
+			if result.rejected {
+				a.logger.Warn("accept rejected", "server_id", srv.ServerID, "match_id", req.MatchID,
+					"error_code", result.errorCode, "reason", result.reason, "http_status", result.status)
+				a.recordFailure(ctx, srv, reasonAcceptReject)
+			} else {
+				a.logger.Warn("accept request failed", "server_id", srv.ServerID, "match_id", req.MatchID,
+					"error", result.detail, "http_status", result.status)
+				a.recordFailure(ctx, srv, reasonAcceptFail)
+			}
 			continue
 		}
-		if err := a.redis.ResetFailures(ctx, srv.ServerID); err != nil {
-			a.logger.Warn("reset server failures failed", "server_id", srv.ServerID, "error", err.Error())
-		}
-		host, port := srv.ClientHost, srv.ClientPort
-		switch {
-		case resp.ServerHost != "":
-			host = resp.ServerHost
-		case resp.ClientHost != "":
-			host = resp.ClientHost
-		}
-		switch {
-		case resp.ServerPort > 0:
-			port = resp.ServerPort
-		case resp.ClientPort > 0:
-			port = resp.ClientPort
-		}
-		return &Allocation{Server: srv, Host: host, Port: port}, nil
 	}
 	return nil, nil
 }
 
-func (a *Allocator) postAllocate(ctx context.Context, srv redisstore.ServerConfig, body AllocateRequest) (*allocateResponse, error) {
-	u, err := servers.ValidateControlURL(srv.ControlURL)
-	if err != nil {
-		return nil, err
+type acceptResult struct {
+	outcome    acceptOutcome
+	host       string
+	port       int
+	ttl        *int64
+	acceptedAt time.Time
+	rejected   bool
+	errorCode  string
+	reason     string
+	detail     string
+	status     int
+}
+
+func rawString(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return "", false
 	}
-	ctx, cancel := context.WithTimeout(ctx, a.allocateTimeout)
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+
+func rawInteger(raw json.RawMessage) (int64, bool) {
+	s := string(bytes.TrimSpace(raw))
+	if !integerPattern.MatchString(s) {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// parseTokenTTL đọc token_ttl_seconds tùy chọn. Giá trị thiếu, null, sai kiểu
+// hoặc nhỏ hơn hoặc bằng 0 nghĩa là join_token không giới hạn thời hạn.
+func parseTokenTTL(raw json.RawMessage) *int64 {
+	n, ok := rawInteger(raw)
+	if !ok || n <= 0 {
+		return nil
+	}
+	return &n
+}
+
+func logField(raw json.RawMessage) string {
+	if s, ok := rawString(raw); ok {
+		return s
+	}
+	return string(bytes.TrimSpace(raw))
+}
+
+// classifyAccept phân loại phản hồi của POST /internal/rooms/accept.
+func classifyAccept(status int, body []byte) acceptResult {
+	res := acceptResult{status: status, outcome: acceptDead}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		res.detail = fmt.Sprintf("accept response is not valid JSON (HTTP %d)", status)
+		return res
+	}
+	var parsed acceptResponse
+	if err := json.Unmarshal(trimmed, &parsed); err != nil {
+		res.detail = fmt.Sprintf("accept response is not valid JSON (HTTP %d)", status)
+		return res
+	}
+	accepted := string(bytes.TrimSpace(parsed.Accepted))
+
+	if accepted == "false" {
+		res.rejected = true
+		res.errorCode = logField(parsed.ErrorCode)
+		res.reason = logField(parsed.Reason)
+		code, ok := rawString(parsed.ErrorCode)
+		if ok && (code == ErrorCodeServerFull || code == ErrorCodeDraining) {
+			res.outcome = acceptSkipped
+			return res
+		}
+		res.outcome = acceptDead
+		res.detail = "accept rejected with error_code " + res.errorCode
+		return res
+	}
+
+	if status != http.StatusOK {
+		res.detail = fmt.Sprintf("accept endpoint returned HTTP %d", status)
+		return res
+	}
+	if accepted != "true" {
+		res.detail = "accept response does not contain accepted: true or accepted: false"
+		return res
+	}
+
+	host, hostOK := rawString(parsed.ClientHost)
+	port, portOK := rawInteger(parsed.ClientPort)
+	if !hostOK || strings.TrimSpace(host) == "" || utf8.RuneCountInString(host) > 255 {
+		res.outcome = acceptBadAddress
+		res.detail = "accept response has missing or invalid client_host"
+		return res
+	}
+	if !portOK || port < 1 || port > 65535 {
+		res.outcome = acceptBadAddress
+		res.detail = "accept response has missing or invalid client_port"
+		return res
+	}
+	res.outcome = acceptAccepted
+	res.host = host
+	res.port = int(port)
+	res.ttl = parseTokenTTL(parsed.TokenTTLSeconds)
+	res.acceptedAt = time.Now()
+	return res
+}
+
+func (a *Allocator) postAccept(ctx context.Context, srv redisstore.ServerConfig, body AllocateRequest) acceptResult {
+	dead := func(detail string) acceptResult {
+		return acceptResult{outcome: acceptDead, detail: detail}
+	}
+	u, err := servers.ValidateAcceptURL(srv.AcceptURL)
+	if err != nil {
+		return dead(err.Error())
+	}
+	ctx, cancel := context.WithTimeout(ctx, a.acceptTimeout)
 	defer cancel()
 
 	addrs, err := servers.ResolveAllowed(ctx, u, a.cidrs)
 	if err != nil {
-		return nil, err
+		return dead(err.Error())
 	}
 	pinned := addrs[0].Unmap().String()
 	port := u.Port()
@@ -383,33 +499,33 @@ func (a *Allocator) postAllocate(ctx context.Context, srv redisstore.ServerConfi
 		}
 	}
 	dialAddr := net.JoinHostPort(pinned, port)
-	dialer := &net.Dialer{Timeout: a.allocateTimeout}
+	dialer := &net.Dialer{Timeout: a.acceptTimeout}
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return dialer.DialContext(ctx, network, dialAddr)
 		},
-		TLSHandshakeTimeout:   a.allocateTimeout,
-		ResponseHeaderTimeout: a.allocateTimeout,
+		TLSHandshakeTimeout:   a.acceptTimeout,
+		ResponseHeaderTimeout: a.acceptTimeout,
 		DisableKeepAlives:     true,
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   a.allocateTimeout,
+		Timeout:   a.acceptTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
 
+	body.PlayerCount = len(body.Players)
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return nil, fmt.Errorf("encode allocate request: %w", err)
+		return dead(fmt.Sprintf("encode accept request: %v", err))
 	}
-	target := strings.TrimRight(srv.ControlURL, "/") + "/internal/rooms/allocate"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSpace(srv.AcceptURL), bytes.NewReader(payload))
 	if err != nil {
-		return nil, fmt.Errorf("create allocate request: %w", err)
+		return dead(fmt.Sprintf("create accept request: %v", err))
 	}
 	httpReq.Header.Set(servers.SecretHeader, a.secret)
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -418,28 +534,17 @@ func (a *Allocator) postAllocate(ctx context.Context, srv redisstore.ServerConfi
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout") {
-			return nil, errors.New("allocate request timed out")
+			return dead("accept request timed out")
 		}
-		return nil, errors.New("allocate request connection failed")
+		return dead("accept request connection failed")
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAllocateBody))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAcceptBody+1))
 	if err != nil {
-		return nil, errors.New("cannot read allocate response")
+		return dead("cannot read accept response")
 	}
-	var parsed allocateResponse
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return nil, fmt.Errorf("allocate response is not valid JSON (HTTP %d)", resp.StatusCode)
+	if len(data) > maxAcceptBody {
+		return dead("accept response is too large")
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("allocate endpoint returned HTTP %d", resp.StatusCode)
-	}
-	if parsed.Accepted == nil || !*parsed.Accepted {
-		reason := parsed.Reason
-		if reason == "" {
-			reason = "rejected"
-		}
-		return nil, fmt.Errorf("allocate rejected: %s", reason)
-	}
-	return &parsed, nil
+	return classifyAccept(resp.StatusCode, data)
 }

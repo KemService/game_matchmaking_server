@@ -28,8 +28,10 @@ type ClientMessage struct {
 	Mode     string
 	Region   string
 	TicketID string
+	UserData json.RawMessage
 
 	hasTicketID bool
+	hasUserData bool
 }
 
 // QueuedMessage là phản hồi queued.
@@ -106,7 +108,20 @@ func parseClientMessage(data []byte) (ClientMessage, map[string]json.RawMessage,
 	var present bool
 	msg.TicketID, present, _ = stringField(fields, "ticket_id")
 	msg.hasTicketID = present && msg.TicketID != ""
+	if raw, present := fields["user_data"]; present {
+		msg.hasUserData = true
+		msg.UserData = raw
+	}
 	return msg, fields, true
+}
+
+// userDataObject trả về user_data khi nó là JSON object.
+func userDataObject(raw json.RawMessage) (json.RawMessage, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return nil, false
+	}
+	return json.RawMessage(trimmed), true
 }
 
 func fieldsAreStrings(fields map[string]json.RawMessage, names ...string) bool {

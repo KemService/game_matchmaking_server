@@ -112,7 +112,7 @@ func run() error {
 	health := servers.NewChecker(cfg.GameServerSecret, time.Duration(cfg.HealthcheckTimeoutMS)*time.Millisecond, cfg.RegistrationAllowedControlCIDRs)
 	allocator := director.NewAllocator(
 		rdb, cache, repo, health, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs,
-		time.Duration(cfg.AllocateTimeoutMS)*time.Millisecond,
+		time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond,
 		time.Duration(cfg.ServerCooldownSec)*time.Second,
 		cfg.ServerOfflineFailureThreshold,
 		logger,
@@ -121,7 +121,6 @@ func run() error {
 	d := director.New(rdb, ticketStore, cache, om, allocator, director.Options{
 		DirectorID:       id,
 		Interval:         time.Duration(cfg.DirectorIntervalMS) * time.Millisecond,
-		JoinTokenTTL:     cfg.JoinTokenTTLSec,
 		NoServerGraceSec: int64(cfg.NoServerRequeueGraceSec),
 	}, logger)
 

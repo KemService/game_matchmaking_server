@@ -1,7 +1,8 @@
-// Package servers kiểm tra health của Game Logic Server và quy tắc control_url.
+// Package servers kiểm tra health của Game Logic Server và quy tắc của health_url, accept_url.
 package servers
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -24,31 +25,33 @@ const (
 	maxHealthBody = 64 << 10
 )
 
-var controlURLPattern = regexp.MustCompile(`^https?://[^/?#@]+/?$`)
+const (
+	HealthPath = "/internal/health"
+	AcceptPath = "/internal/rooms/accept"
+)
 
-// ErrControlURLNotAllowed được trả về khi host của control_url nằm ngoài các CIDR cho phép.
-var ErrControlURLNotAllowed = errors.New("control_url host is not in REGISTRATION_ALLOWED_CONTROL_CIDRS")
+var apiURLPattern = regexp.MustCompile(`^https?://[^/?#@]+(/[^?#]*)?$`)
 
-// HealthResult là kết quả kiểm tra health, khớp kiểu HealthResult của API.
+// ErrURLNotAllowed được trả về khi host của URL nằm ngoài các CIDR cho phép.
+var ErrURLNotAllowed = errors.New("URL host is not in REGISTRATION_ALLOWED_CONTROL_CIDRS")
+
+// HealthResult là kết quả kiểm tra còn sống, khớp kiểu HealthResult của API.
 type HealthResult struct {
-	OK           bool      `json:"ok"`
-	CheckedAt    time.Time `json:"checked_at"`
-	LatencyMS    int64     `json:"latency_ms"`
-	HTTPStatus   *int      `json:"http_status"`
-	Status       *string   `json:"status"`
-	CurrentRooms *int      `json:"current_rooms"`
-	MaxRooms     *int      `json:"max_rooms"`
-	CPUPercent   *float64  `json:"cpu_percent"`
-	Error        *string   `json:"error"`
+	OK         bool      `json:"ok"`
+	CheckedAt  time.Time `json:"checked_at"`
+	LatencyMS  int64     `json:"latency_ms"`
+	HTTPStatus *int      `json:"http_status"`
+	Error      *string   `json:"error"`
 }
 
 type healthResponse struct {
-	ServerID     *string  `json:"server_id"`
-	GameID       *string  `json:"game_id"`
-	Status       *string  `json:"status"`
-	CurrentRooms *int     `json:"current_rooms"`
-	MaxRooms     *int     `json:"max_rooms"`
-	CPUPercent   *float64 `json:"cpu_percent"`
+	Alive json.RawMessage `json:"alive"`
+}
+
+// NormalizeAPIURL chuẩn hóa health_url hoặc accept_url để so sánh trùng lặp:
+// bỏ dấu "/" cuối và chuyển toàn bộ chuỗi về chữ thường.
+func NormalizeAPIURL(raw string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "/"))
 }
 
 // SecretEqual so sánh secret bằng thời gian hằng định, dùng khi service đóng vai trò phía nhận.
@@ -56,29 +59,41 @@ func SecretEqual(got, want string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-// ValidateControlURL kiểm tra control_url chỉ dùng http hoặc https,
-// không có userinfo, query, fragment, và path rỗng hoặc "/".
-func ValidateControlURL(raw string) (*url.URL, error) {
-	if !controlURLPattern.MatchString(raw) {
-		return nil, errors.New("control_url must be http:// or https:// without userinfo, query, fragment or path")
+// ValidateAPIURL kiểm tra URL đầy đủ của một API: chỉ dùng http hoặc https,
+// không có userinfo, query, fragment, và đường dẫn phải kết thúc bằng expectedPath.
+func ValidateAPIURL(field, raw, expectedPath string) (*url.URL, error) {
+	invalid := field + " must be a full http:// or https:// URL ending with " + expectedPath + ", without userinfo, query or fragment"
+	if !apiURLPattern.MatchString(raw) {
+		return nil, errors.New(invalid)
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, errors.New("control_url is not a valid URL")
+		return nil, errors.New(field + " is not a valid URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, errors.New("control_url must use http or https")
+		return nil, errors.New(invalid)
 	}
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
-		return nil, errors.New("control_url must not contain userinfo, query or fragment")
-	}
-	if u.Path != "" && u.Path != "/" {
-		return nil, errors.New("control_url must not contain a path")
+		return nil, errors.New(invalid)
 	}
 	if u.Hostname() == "" {
-		return nil, errors.New("control_url must contain a host")
+		return nil, errors.New(field + " must contain a host")
+	}
+	path := strings.TrimRight(u.Path, "/")
+	if path != expectedPath && !strings.HasSuffix(path, expectedPath) {
+		return nil, errors.New(invalid)
 	}
 	return u, nil
+}
+
+// ValidateHealthURL kiểm tra health_url.
+func ValidateHealthURL(raw string) (*url.URL, error) {
+	return ValidateAPIURL("health_url", raw, HealthPath)
+}
+
+// ValidateAcceptURL kiểm tra accept_url.
+func ValidateAcceptURL(raw string) (*url.URL, error) {
+	return ValidateAPIURL("accept_url", raw, AcceptPath)
 }
 
 func parseCIDRs(cidrs []string) ([]netip.Prefix, error) {
@@ -103,7 +118,7 @@ func allowed(addr netip.Addr, prefixes []netip.Prefix) bool {
 	return false
 }
 
-// ResolveAllowed phân giải host của control_url và kiểm tra mọi địa chỉ thuộc CIDR cho phép.
+// ResolveAllowed phân giải host của URL và kiểm tra mọi địa chỉ thuộc CIDR cho phép.
 // Danh sách CIDR rỗng cho phép mọi địa chỉ.
 func ResolveAllowed(ctx context.Context, u *url.URL, cidrs []string) ([]netip.Addr, error) {
 	host := u.Hostname()
@@ -113,7 +128,7 @@ func ResolveAllowed(ctx context.Context, u *url.URL, cidrs []string) ([]netip.Ad
 	} else {
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
-			return nil, fmt.Errorf("cannot resolve control_url host")
+			return nil, fmt.Errorf("cannot resolve URL host")
 		}
 		addrs = ips
 	}
@@ -126,15 +141,15 @@ func ResolveAllowed(ctx context.Context, u *url.URL, cidrs []string) ([]netip.Ad
 	}
 	for _, addr := range addrs {
 		if !allowed(addr, prefixes) {
-			return nil, ErrControlURLNotAllowed
+			return nil, ErrURLNotAllowed
 		}
 	}
 	return addrs, nil
 }
 
-// CheckControlURL kiểm tra định dạng control_url và CIDR cho phép.
-func CheckControlURL(ctx context.Context, raw string, cidrs []string) error {
-	u, err := ValidateControlURL(raw)
+// CheckAPIURL kiểm tra định dạng URL đầy đủ và CIDR cho phép.
+func CheckAPIURL(ctx context.Context, field, raw, expectedPath string, cidrs []string) error {
+	u, err := ValidateAPIURL(field, raw, expectedPath)
 	if err != nil {
 		return err
 	}
@@ -145,7 +160,7 @@ func CheckControlURL(ctx context.Context, raw string, cidrs []string) error {
 	return err
 }
 
-// Checker gọi GET <control_url>/internal/health.
+// Checker gọi GET health_url.
 type Checker struct {
 	secret  string
 	timeout time.Duration
@@ -159,10 +174,16 @@ func NewChecker(secret string, timeout time.Duration, cidrs []string) *Checker {
 
 func strPtr(s string) *string { return &s }
 
-// Check gọi health endpoint và đối chiếu server_id, cùng game_id nếu response có game_id.
+func isJSONObject(body []byte) bool {
+	trimmed := bytes.TrimSpace(body)
+	return len(trimmed) > 0 && trimmed[0] == '{'
+}
+
+// Check gọi GET health_url để kiểm tra máy chủ còn sống.
+// Thành công khi HTTP 200 và JSON có "alive": true.
 // Kết quả luôn có giá trị; lỗi được ghi trong HealthResult.Error. Client không đi theo redirect.
 // Kết nối dùng đúng địa chỉ IP đã được kiểm tra với CIDR cho phép.
-func (c *Checker) Check(ctx context.Context, controlURL, serverID, gameID string) HealthResult {
+func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	start := time.Now()
 	res := HealthResult{CheckedAt: start.UTC()}
 	fail := func(msg string) HealthResult {
@@ -172,7 +193,7 @@ func (c *Checker) Check(ctx context.Context, controlURL, serverID, gameID string
 		return res
 	}
 
-	u, err := ValidateControlURL(controlURL)
+	u, err := ValidateHealthURL(healthURL)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -214,8 +235,7 @@ func (c *Checker) Check(ctx context.Context, controlURL, serverID, gameID string
 	}
 	defer transport.CloseIdleConnections()
 
-	target := strings.TrimRight(controlURL, "/") + "/internal/health"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(healthURL), nil)
 	if err != nil {
 		return fail("cannot create health request")
 	}
@@ -244,24 +264,11 @@ func (c *Checker) Check(ctx context.Context, controlURL, serverID, gameID string
 	if err := json.Unmarshal(body, &hr); err != nil {
 		return fail("health response is not valid JSON")
 	}
-	res.Status = hr.Status
-	res.CurrentRooms = hr.CurrentRooms
-	res.MaxRooms = hr.MaxRooms
-	res.CPUPercent = hr.CPUPercent
-
-	if hr.ServerID == nil || hr.Status == nil || hr.CurrentRooms == nil || hr.MaxRooms == nil {
-		return fail("health response is missing required fields")
+	if string(bytes.TrimSpace(hr.Alive)) != "true" {
+		return fail("health response does not report alive: true")
 	}
-	switch *hr.Status {
-	case "ready", "overloaded", "draining":
-	default:
-		return fail("health response has an invalid status")
-	}
-	if *hr.ServerID != serverID {
-		return fail("server_id in health response does not match")
-	}
-	if hr.GameID != nil && *hr.GameID != gameID {
-		return fail("game_id in health response does not match")
+	if !json.Valid(body) || !isJSONObject(body) {
+		return fail("health response is not valid JSON")
 	}
 	res.OK = true
 	res.LatencyMS = time.Since(start).Milliseconds()

@@ -50,7 +50,6 @@ type RoomAllocator interface {
 type Options struct {
 	DirectorID       string
 	Interval         time.Duration
-	JoinTokenTTL     int
 	NoServerGraceSec int64
 }
 
@@ -345,11 +344,10 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		return err
 	}
 	req := AllocateRequest{
-		MatchID:         matchID,
-		GameID:          result.GameID,
-		Mode:            result.Mode,
-		Region:          result.Region,
-		TokenTTLSeconds: d.opts.JoinTokenTTL,
+		MatchID: matchID,
+		GameID:  result.GameID,
+		Mode:    result.Mode,
+		Region:  result.Region,
 	}
 	for _, p := range players {
 		req.Players = append(req.Players, AllocatePlayer{
@@ -359,6 +357,7 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 			IsBot:     p.member.IsBot,
 		})
 	}
+	req.PlayerCount = len(req.Players)
 
 	alloc, err := d.allocator.Allocate(ctx, req)
 	if err != nil {
@@ -388,7 +387,7 @@ type matchFound struct {
 	ServerPort int          `json:"server_port"`
 	Team       int          `json:"team"`
 	JoinToken  string       `json:"join_token"`
-	ExpiresAt  int64        `json:"expires_at"`
+	ExpiresAt  *int64       `json:"expires_at"`
 	Players    []playerView `json:"players"`
 }
 
@@ -404,7 +403,15 @@ func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID
 	for _, p := range players {
 		views = append(views, playerView{UserID: p.member.UserID, Team: p.team, IsBot: p.member.IsBot})
 	}
-	expiresAt := d.now().Unix() + int64(d.opts.JoinTokenTTL)
+	var expiresAt *int64
+	if alloc.TokenTTLSeconds != nil {
+		base := alloc.AcceptedAt
+		if base.IsZero() {
+			base = d.now()
+		}
+		v := base.Unix() + *alloc.TokenTTLSeconds
+		expiresAt = &v
+	}
 	var errs []error
 	for _, p := range players {
 		if p.member.IsBot || p.state == nil {

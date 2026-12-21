@@ -113,6 +113,7 @@ func redisErr(op string, err error) error {
 // GameConfig là nội dung JSON của mm:cfg:game:{game_id}.
 type GameConfig struct {
 	GameID    string          `json:"game_id"`
+	GameCode  string          `json:"game_code"`
 	Name      string          `json:"name"`
 	Status    string          `json:"status"`
 	Modes     json.RawMessage `json:"modes"`
@@ -121,15 +122,13 @@ type GameConfig struct {
 
 // ServerConfig là nội dung JSON của mỗi field trong mm:cfg:servers.
 type ServerConfig struct {
-	ServerID   string `json:"server_id"`
-	GameID     string `json:"game_id"`
-	Region     string `json:"region"`
-	Source     string `json:"source"`
-	ClientHost string `json:"client_host"`
-	ClientPort int    `json:"client_port"`
-	ControlURL string `json:"control_url"`
-	MaxRooms   int    `json:"max_rooms"`
-	Status     string `json:"status"`
+	ServerID  string `json:"server_id"`
+	GameID    string `json:"game_id"`
+	Region    string `json:"region"`
+	Source    string `json:"source"`
+	HealthURL string `json:"health_url"`
+	AcceptURL string `json:"accept_url"`
+	Status    string `json:"status"`
 }
 
 // ConfigChangedEvent là payload của mm:events:config.changed.

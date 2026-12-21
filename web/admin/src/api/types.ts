@@ -3,6 +3,9 @@ export interface AdminUser {
   username: string
   role: 'super_admin' | 'operator' | string
   is_active: boolean
+  status: 'pending' | 'active' | 'disabled' | string
+  can_read: boolean
+  can_write: boolean
   created_at: string
   last_login_at: string | null
 }
@@ -27,6 +30,7 @@ export type GameStatus = 'enabled' | 'disabled'
 
 export interface Game {
   game_id: string
+  game_code: string
   name: string
   description: string
   status: GameStatus
@@ -36,7 +40,7 @@ export interface Game {
 }
 
 export interface GameInput {
-  game_id?: string
+  game_code: string
   name: string
   description: string
   status: GameStatus
@@ -65,11 +69,7 @@ export interface HealthResult {
   ok: boolean
   checked_at: string
   latency_ms: number
-  http_status: number
-  status: string
-  current_rooms: number
-  max_rooms: number
-  cpu_percent: number | null
+  http_status: number | null
   error: string | null
 }
 
@@ -81,10 +81,8 @@ export interface GameServer {
   game_id: string
   region: string
   source: ServerSource
-  client_host: string
-  client_port: number
-  control_url: string
-  max_rooms: number
+  health_url: string
+  accept_url: string
   status: ServerStatus
   metadata: Record<string, unknown>
   registration_key_id: string | null
@@ -98,23 +96,18 @@ export interface GameServer {
 }
 
 export interface ServerCreateInput {
-  server_id: string
   game_id: string
   region?: string
-  client_host: string
-  client_port: number
-  control_url: string
-  max_rooms: number
+  health_url: string
+  accept_url: string
   status: 'enabled' | 'disabled'
   metadata: Record<string, unknown>
 }
 
 export interface ServerPatchInput {
   region?: string
-  client_host?: string
-  client_port?: number
-  control_url?: string
-  max_rooms?: number
+  health_url?: string
+  accept_url?: string
   status?: 'enabled' | 'draining' | 'disabled'
   metadata?: Record<string, unknown>
 }

@@ -3,11 +3,13 @@ import { api, errorMessage } from '../api/client'
 import type { Game, GameInput } from '../api/types'
 import { ConfirmDialog, ErrorMessage, Modal, Pagination, StatusBadge, formatTime } from '../components/Feedback'
 import { GameForm, defaultMode } from '../components/GameForm'
+import { useCanWrite } from '../auth'
 import { Link, navigate } from '../router'
 
 const PAGE_SIZE = 20
 
 export function Games() {
+  const canWrite = useCanWrite()
   const [filters, setFilters] = useState({ q: '', status: '' })
   const [applied, setApplied] = useState(filters)
   const [page, setPage] = useState(1)
@@ -75,6 +77,7 @@ export function Games() {
     setError('')
     try {
       await api.updateGame(game.game_id, {
+        game_code: game.game_code,
         name: game.name,
         description: game.description,
         status: game.status === 'enabled' ? 'disabled' : 'enabled',
@@ -128,16 +131,18 @@ export function Games() {
         <button type="submit" className="btn">
           Lọc
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setCreateError('')
-            setCreating(true)
-          }}
-        >
-          + Tạo game
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setCreateError('')
+              setCreating(true)
+            }}
+          >
+            + Tạo game
+          </button>
+        )}
       </form>
 
       <ErrorMessage message={error} />
@@ -147,6 +152,7 @@ export function Games() {
           <thead>
             <tr>
               <th>Game ID</th>
+              <th>Game code</th>
               <th>Tên</th>
               <th>Trạng thái</th>
               <th>Số mode</th>
@@ -157,7 +163,7 @@ export function Games() {
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={6} className="empty">
+                <td colSpan={7} className="empty">
                   {loading ? 'Đang tải…' : 'Chưa có game nào'}
                 </td>
               </tr>
@@ -171,6 +177,7 @@ export function Games() {
                       {game.game_id}
                     </Link>
                   </td>
+                  <td>{game.game_code}</td>
                   <td>{game.name}</td>
                   <td>
                     <StatusBadge status={game.status} />
@@ -180,26 +187,30 @@ export function Games() {
                   <td>
                     <div className="row-actions">
                       <Link to={detail} className="btn btn-small">
-                        Sửa
+                        {canWrite ? 'Sửa' : 'Xem'}
                       </Link>
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        disabled={toggling === game.game_id}
-                        onClick={() => toggle(game)}
-                      >
-                        {game.status === 'enabled' ? 'Tắt' : 'Bật'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger-outline"
-                        onClick={() => {
-                          setDeleteError('')
-                          setDeleting(game)
-                        }}
-                      >
-                        Xóa
-                      </button>
+                      {canWrite && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            disabled={toggling === game.game_id}
+                            onClick={() => toggle(game)}
+                          >
+                            {game.status === 'enabled' ? 'Tắt' : 'Bật'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-small btn-danger-outline"
+                            onClick={() => {
+                              setDeleteError('')
+                              setDeleting(game)
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -214,7 +225,7 @@ export function Games() {
         <Modal title="Tạo game" onClose={() => setCreating(false)} wide>
           <GameForm
             creating
-            initial={{ game_id: '', name: '', description: '', status: 'enabled', modes: [defaultMode()] }}
+            initial={{ game_id: '', game_code: '', name: '', description: '', status: 'enabled', modes: [defaultMode()] }}
             busy={createBusy}
             apiError={createError}
             submitLabel="Tạo game"

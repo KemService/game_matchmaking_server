@@ -8,18 +8,18 @@ package kem.user.v1;
 option go_package = "github.com/KemNetServices/game_matchmaking_server/internal/userauthpb;userauthpb";
 option csharp_namespace = "Kem.User.V1";
 
-// UserAuthService xác thực người chơi trước khi đưa vào hàng đợi tìm trận.
+// UserAuthService xác thực người chơi và trả dữ liệu dùng để tìm trận.
 service UserAuthService {
   // VerifyPlayer kiểm tra access token của người chơi cho một game cụ thể
-  // và trả về danh tính, trạng thái ban, MMR cùng các thuộc tính bổ sung.
+  // và trả về danh tính, trạng thái ban cùng user_data dùng để tìm trận.
   rpc VerifyPlayer(VerifyPlayerRequest) returns (VerifyPlayerResponse);
 }
 
 message VerifyPlayerRequest {
   // Access token do client gửi lên trong message find_match.
   string access_token = 1;
-  // Game mà người chơi muốn tìm trận.
-  string game_id = 2;
+  // game_code của game mà người chơi muốn tìm trận.
+  string game_code = 2;
 }
 
 message VerifyPlayerResponse {
@@ -27,10 +27,9 @@ message VerifyPlayerResponse {
   bool valid = 1;
   // Định danh người chơi (nguồn tin cậy duy nhất; không lấy từ client).
   string user_id = 2;
-  // true nếu tài khoản bị khóa; frontend trả lỗi USER_BANNED.
+  // true nếu tài khoản bị khóa; frontend trả lỗi USER_BANNED và đóng kết nối.
   bool is_banned = 3;
-  // Điểm MMR dùng để ghép trận.
-  double mmr = 4;
-  // Thuộc tính bổ sung, ví dụ: rank, role, penalty_until.
-  map<string, string> attributes = 5;
+  // Chuỗi JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200, "rank": "gold"}.
+  // MMF đọc mmr từ user_data.
+  string user_data = 4;
 }

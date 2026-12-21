@@ -16,16 +16,26 @@ type adminUserResponse struct {
 	Username    string  `json:"username"`
 	Role        string  `json:"role"`
 	IsActive    bool    `json:"is_active"`
+	Status      string  `json:"status"`
+	CanRead     bool    `json:"can_read"`
+	CanWrite    bool    `json:"can_write"`
 	CreatedAt   string  `json:"created_at"`
 	LastLoginAt *string `json:"last_login_at"`
 }
 
 func toAdminUser(u *postgres.AdminUser) adminUserResponse {
+	canRead, canWrite := u.CanRead, u.CanWrite
+	if u.IsRoot() {
+		canRead, canWrite = true, true
+	}
 	return adminUserResponse{
 		ID:          u.ID,
 		Username:    u.Username,
 		Role:        u.Role,
 		IsActive:    u.IsActive,
+		Status:      u.Status,
+		CanRead:     canRead,
+		CanWrite:    canWrite,
 		CreatedAt:   formatTime(u.CreatedAt),
 		LastLoginAt: formatTimePtr(u.LastLoginAt),
 	}
@@ -77,7 +87,7 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		match = false
 	}
 
-	if user == nil || !match || !user.IsActive {
+	if user == nil || !match || (user.Status != postgres.AdminStatusActive && user.Status != postgres.AdminStatusPending) {
 		if _, err := a.redis.IncrementLoginFailure(ctx, usernameLower, ip, time.Duration(a.cfg.AdminLoginWindowSec)*time.Second); err != nil {
 			a.internalError(w, r, "record login failure", err)
 			return

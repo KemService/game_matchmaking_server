@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import { ErrorMessage } from '../components/Feedback'
-import { navigate } from '../router'
+import { Link, navigate } from '../router'
 
 function nextPath(): string {
   const next = new URLSearchParams(window.location.search).get('next')
@@ -60,6 +60,9 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
           {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
         </button>
+        <p className="auth-switch">
+          Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
+        </p>
       </form>
     </div>
   )

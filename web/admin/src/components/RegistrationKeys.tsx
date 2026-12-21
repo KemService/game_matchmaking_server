@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { RegistrationKey } from '../api/types'
+import { useCanWrite } from '../auth'
 import { ConfirmDialog, ErrorMessage, Modal, SuccessMessage, formatTime } from './Feedback'
 
 function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
@@ -47,6 +48,7 @@ function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => 
 }
 
 export function RegistrationKeys({ gameId }: { gameId: string }) {
+  const canWrite = useCanWrite()
   const [items, setItems] = useState<RegistrationKey[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -120,16 +122,18 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
     <section>
       <div className="section-header">
         <h3>Registration Keys</h3>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setCreateError('')
-            setCreating(true)
-          }}
-        >
-          + Tạo key
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setCreateError('')
+              setCreating(true)
+            }}
+          >
+            + Tạo key
+          </button>
+        )}
       </div>
       <ErrorMessage message={error} />
       <div className="table-wrap">
@@ -174,7 +178,7 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
                   )}
                 </td>
                 <td>
-                  {!key.revoked_at && (
+                  {canWrite && !key.revoked_at && (
                     <button
                       type="button"
                       className="btn btn-small btn-danger-outline"

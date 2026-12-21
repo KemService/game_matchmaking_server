@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -21,9 +22,10 @@ import (
 )
 
 const (
-	paramsExtension = "mm.params"
-	metaExtension   = "mm.meta"
-	resultExtension = "mm.result"
+	paramsExtension   = "mm.params"
+	metaExtension     = "mm.meta"
+	resultExtension   = "mm.result"
+	userDataExtension = "mm.user_data"
 )
 
 // Service implement open_match2.MatchMakingFunctionService.
@@ -235,8 +237,17 @@ func convertTicket(t *pb.Ticket) Ticket {
 	out.Mode = args["mode"]
 	out.Region = args["region"]
 	out.UserID = args["user_id"]
-	if mmr, ok := attrs.GetDoubleArgs()["mmr"]; ok {
-		out.MMR = mmr
+	hasUserData := false
+	if raw, ok := t.GetExtensions()[userDataExtension]; ok && raw != nil {
+		if value, err := stringValue(raw); err == nil {
+			hasUserData = true
+			out.MMR = mmrFromUserData(value)
+		}
+	}
+	if !hasUserData {
+		if mmr, ok := attrs.GetDoubleArgs()["mmr"]; ok {
+			out.MMR = mmr
+		}
 	}
 	hasQueuedAt := false
 
@@ -256,7 +267,7 @@ func convertTicket(t *pb.Ticket) Ticket {
 				if out.Region == "" {
 					out.Region = meta.Region
 				}
-				if _, hasMMR := attrs.GetDoubleArgs()["mmr"]; !hasMMR && meta.MMR != nil {
+				if _, hasMMR := attrs.GetDoubleArgs()["mmr"]; !hasUserData && !hasMMR && meta.MMR != nil {
 					out.MMR = *meta.MMR
 				}
 				if meta.QueuedAt != nil {
@@ -280,6 +291,24 @@ func convertTicket(t *pb.Ticket) Ticket {
 		out.QueuedAt = attrs.GetCreationTime().GetSeconds()
 	}
 	return out
+}
+
+// mmrFromUserData đọc mmr từ chuỗi JSON user_data.
+// Thiếu mmr, user_data không phải object hoặc mmr không phải số hữu hạn thì trả 0.
+func mmrFromUserData(userData string) float64 {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(userData), &obj); err != nil {
+		return 0
+	}
+	raw, ok := obj["mmr"]
+	if !ok {
+		return 0
+	}
+	var mmr float64
+	if err := json.Unmarshal(raw, &mmr); err != nil || math.IsNaN(mmr) || math.IsInf(mmr, 0) {
+		return 0
+	}
+	return mmr
 }
 
 func toProtoMatch(m Match, original map[string]*pb.Ticket) (*pb.Match, error) {

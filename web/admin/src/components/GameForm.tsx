@@ -3,8 +3,6 @@ import type { GameInput, GameStatus, Mode } from '../api/types'
 import { ErrorMessage } from './Feedback'
 
 const modeIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
-const gameIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
-
 type NumericModeField =
   | 'team_count'
   | 'players_per_team'
@@ -177,6 +175,7 @@ export function validateModes(drafts: ModeDraft[]): { errors: string[]; modes: M
 
 export interface GameFormValue {
   game_id: string
+  game_code: string
   name: string
   description: string
   status: GameStatus
@@ -191,6 +190,7 @@ export function GameForm({
   submitLabel,
   onSubmit,
   onCancel,
+  readOnly = false,
 }: {
   initial: GameFormValue
   creating: boolean
@@ -199,8 +199,9 @@ export function GameForm({
   submitLabel: string
   onSubmit: (value: GameInput) => void
   onCancel?: () => void
+  readOnly?: boolean
 }) {
-  const [gameID, setGameID] = useState(initial.game_id)
+  const [gameCode, setGameCode] = useState(initial.game_code)
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [status, setStatus] = useState<GameStatus>(initial.status)
@@ -225,10 +226,8 @@ export function GameForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     const errors: string[] = []
-    const id = gameID.trim()
-    if (creating && !gameIDPattern.test(id)) {
-      errors.push('game_id: phải khớp ^[a-z0-9][a-z0-9_-]{1,63}$')
-    }
+    const gameCodeLength = runeLength(gameCode.trim())
+    if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
     const nameLength = runeLength(name.trim())
     if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
     const checked = validateModes(modes)
@@ -237,25 +236,32 @@ export function GameForm({
     if (errors.length > 0) return
 
     const body: GameInput = {
+      game_code: gameCode.trim(),
       name: name.trim(),
       description,
       status,
       modes: checked.modes,
     }
-    if (creating) body.game_id = id
     onSubmit(body)
   }
 
   return (
     <form className="form" onSubmit={submit} noValidate>
+      <fieldset className="form-fields" disabled={readOnly}>
       <div className="grid-2">
-        <label>
-          Game ID
-          <input value={gameID} onChange={(e) => setGameID(e.target.value)} disabled={!creating} placeholder="game_demo_1v1" />
-        </label>
+        {!creating && (
+          <label>
+            Game ID
+            <input value={initial.game_id} readOnly disabled />
+          </label>
+        )}
         <label>
           Tên game
           <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Game code
+          <input value={gameCode} onChange={(e) => setGameCode(e.target.value)} maxLength={255} />
         </label>
         <label>
           Trạng thái
@@ -342,16 +348,19 @@ export function GameForm({
       )}
       <ErrorMessage message={apiError} />
 
-      <div className="actions">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Đang lưu…' : submitLabel}
-        </button>
-        {onCancel && (
-          <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-            Hủy
+      {!readOnly && (
+        <div className="actions">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Đang lưu…' : submitLabel}
           </button>
-        )}
-      </div>
+          {onCancel && (
+            <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+              Hủy
+            </button>
+          )}
+        </div>
+      )}
+      </fieldset>
     </form>
   )
 }

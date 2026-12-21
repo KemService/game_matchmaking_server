@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { Game, GameServer, HealthResult, ServerStatus } from '../api/types'
+import { useCanWrite } from '../auth'
 import { ConfirmDialog, ErrorMessage, Modal, Pagination, StatusBadge, SuccessMessage, formatTime } from './Feedback'
 
 const PAGE_SIZE = 20
@@ -24,13 +25,8 @@ function HealthCell({ health }: { health: HealthResult | null }) {
   if (!health) return <span className="muted">Chưa kiểm tra</span>
   return (
     <div className="health">
-      <span className={health.ok ? 'text-ok' : 'text-error'}>{health.ok ? 'OK' : 'Lỗi'}</span>
-      {health.status && <span> · {health.status}</span>}
-      <div className="muted small">
-        {health.ok ? `Phòng ${health.current_rooms}/${health.max_rooms} · ` : ''}
-        {health.latency_ms} ms
-        {health.ok && health.cpu_percent !== null && health.cpu_percent !== undefined ? ` · CPU ${health.cpu_percent}%` : ''}
-      </div>
+      <span className={health.ok ? 'text-ok' : 'text-error'}>{health.ok ? 'Còn sống' : 'Lỗi'}</span>
+      <div className="muted small">{health.latency_ms} ms</div>
       {health.error && <div className="text-error small">{health.error}</div>}
       <div className="muted small">{formatTime(health.checked_at)}</div>
     </div>
@@ -38,15 +34,105 @@ function HealthCell({ health }: { health: HealthResult | null }) {
 }
 
 interface ServerFormState {
-  server_id: string
   game_id: string
   region: string
-  client_host: string
-  client_port: string
-  control_url: string
-  max_rooms: string
+  health_url: string
+  accept_url: string
   status: 'enabled' | 'disabled'
   metadata: string
+}
+
+const PICKER_PAGE_SIZE = 10
+
+function GamePicker({ onSelect, onClose }: { onSelect: (game: Game) => void; onClose: () => void }) {
+  const [query, setQuery] = useState('')
+  const [applied, setApplied] = useState('')
+  const [page, setPage] = useState(1)
+  const [items, setItems] = useState<Game[]>([])
+  const [total, setTotal] = useState(0)
+  const [pageSize, setPageSize] = useState(PICKER_PAGE_SIZE)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    api
+      .listGames({ q: applied, page, page_size: PICKER_PAGE_SIZE })
+      .then((result) => {
+        if (cancelled) return
+        setItems(result.items ?? [])
+        setTotal(result.total)
+        setPageSize(result.page_size || PICKER_PAGE_SIZE)
+        setError('')
+      })
+      .catch((err) => {
+        if (!cancelled) setError(errorMessage(err))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [applied, page])
+
+  function search(event: FormEvent) {
+    event.preventDefault()
+    setPage(1)
+    setApplied(query.trim())
+  }
+
+  return (
+    <Modal title="Chọn game" onClose={onClose} wide>
+      <form className="filters" onSubmit={search}>
+        <label>
+          Tìm kiếm
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="game_id hoặc tên" autoFocus />
+        </label>
+        <button type="submit" className="btn">
+          Tìm
+        </button>
+      </form>
+      <ErrorMessage message={error} />
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Game ID</th>
+              <th>Tên</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 && (
+              <tr>
+                <td colSpan={4} className="empty">
+                  {loading ? 'Đang tải…' : 'Không có game nào'}
+                </td>
+              </tr>
+            )}
+            {items.map((game) => (
+              <tr key={game.game_id} onClick={() => onSelect(game)} style={{ cursor: 'pointer' }}>
+                <td className="mono">{game.game_id}</td>
+                <td>{game.name}</td>
+                <td>
+                  <StatusBadge status={game.status} />
+                </td>
+                <td>
+                  <button type="button" className="btn btn-small btn-primary" onClick={() => onSelect(game)}>
+                    Chọn
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+    </Modal>
+  )
 }
 
 function ServerForm({
@@ -62,27 +148,37 @@ function ServerForm({
 }) {
   const editing = server !== null
   const [form, setForm] = useState<ServerFormState>({
-    server_id: server?.server_id ?? '',
     game_id: server?.game_id ?? fixedGameID ?? '',
     region: server?.region ?? '',
-    client_host: server?.client_host ?? '',
-    client_port: server ? String(server.client_port) : '7777',
-    control_url: server?.control_url ?? '',
-    max_rooms: server ? String(server.max_rooms) : '50',
+    health_url: server?.health_url ?? '',
+    accept_url: server?.accept_url ?? '',
     status: server?.status === 'disabled' ? 'disabled' : 'enabled',
     metadata: JSON.stringify(server?.metadata ?? {}, null, 2),
   })
-  const [games, setGames] = useState<Game[]>([])
+  const [gameName, setGameName] = useState('')
+  const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const gameLocked = editing || Boolean(fixedGameID)
 
   useEffect(() => {
-    if (editing || fixedGameID) return
+    if (!form.game_id) {
+      setGameName('')
+      return
+    }
+    let cancelled = false
     api
-      .listGames({ page: 1, page_size: 100 })
-      .then((page) => setGames(page.items ?? []))
-      .catch((err) => setError(errorMessage(err)))
-  }, [editing, fixedGameID])
+      .getGame(form.game_id)
+      .then((game) => {
+        if (!cancelled) setGameName(game.name)
+      })
+      .catch(() => {
+        if (!cancelled) setGameName('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [form.game_id])
 
   function set<K extends keyof ServerFormState>(key: K, value: ServerFormState[K]) {
     setForm((current) => ({ ...current, [key]: value }))
@@ -91,11 +187,10 @@ function ServerForm({
   async function submit(event: FormEvent) {
     event.preventDefault()
     setError('')
-    const port = Number(form.client_port)
-    const maxRooms = Number(form.max_rooms)
-    if (!Number.isInteger(port)) return setError('client_port phải là số nguyên')
-    if (!Number.isInteger(maxRooms)) return setError('max_rooms phải là số nguyên')
-
+    if (!editing && !form.game_id) {
+      setError('Hãy chọn game cho máy chủ')
+      return
+    }
     let metadata: Record<string, unknown>
     try {
       const parsed: unknown = JSON.parse(form.metadata.trim() || '{}')
@@ -113,21 +208,16 @@ function ServerForm({
       if (server) {
         await api.patchServer(server.server_id, {
           ...(region ? { region } : {}),
-          client_host: form.client_host.trim(),
-          client_port: port,
-          control_url: form.control_url.trim(),
-          max_rooms: maxRooms,
+          health_url: form.health_url.trim(),
+          accept_url: form.accept_url.trim(),
           metadata,
         })
       } else {
         await api.createServer({
-          server_id: form.server_id.trim(),
           game_id: form.game_id.trim(),
           ...(region ? { region } : {}),
-          client_host: form.client_host.trim(),
-          client_port: port,
-          control_url: form.control_url.trim(),
-          max_rooms: maxRooms,
+          health_url: form.health_url.trim(),
+          accept_url: form.accept_url.trim(),
           status: form.status,
           metadata,
         })
@@ -141,46 +231,52 @@ function ServerForm({
   }
 
   return (
+    <>
     <form className="form" onSubmit={submit} noValidate>
       <div className="grid-2">
-        <label>
-          Server ID
-          <input value={form.server_id} onChange={(e) => set('server_id', e.target.value)} disabled={editing} />
-        </label>
-        <label>
-          Game ID
-          {editing || fixedGameID ? (
-            <input value={form.game_id} disabled />
-          ) : (
-            <input list="server-game-options" value={form.game_id} onChange={(e) => set('game_id', e.target.value)} />
+        {editing && server && (
+          <label>
+            Server ID
+            <input value={server.server_id} readOnly disabled />
+          </label>
+        )}
+        <div>
+          <label>
+            Game
+            <input
+              value={form.game_id ? (gameName ? `${gameName} (${form.game_id})` : form.game_id) : ''}
+              placeholder="Chưa chọn game"
+              readOnly
+              disabled={gameLocked}
+            />
+          </label>
+          {!gameLocked && (
+            <div className="actions">
+              <button type="button" className="btn btn-small" onClick={() => setPicking(true)}>
+                Chọn game
+              </button>
+            </div>
           )}
-          <datalist id="server-game-options">
-            {games.map((g) => (
-              <option key={g.game_id} value={g.game_id}>
-                {g.name}
-              </option>
-            ))}
-          </datalist>
-        </label>
+        </div>
         <label>
           Region
           <input value={form.region} onChange={(e) => set('region', e.target.value)} placeholder="Để trống để dùng region mặc định" />
         </label>
         <label>
-          Client host
-          <input value={form.client_host} onChange={(e) => set('client_host', e.target.value)} />
+          Health URL
+          <input
+            value={form.health_url}
+            onChange={(e) => set('health_url', e.target.value)}
+            placeholder="http://10.0.1.20:9000/internal/health"
+          />
         </label>
         <label>
-          Client port
-          <input type="number" step="1" value={form.client_port} onChange={(e) => set('client_port', e.target.value)} />
-        </label>
-        <label>
-          Control URL
-          <input value={form.control_url} onChange={(e) => set('control_url', e.target.value)} placeholder="http://host:9000" />
-        </label>
-        <label>
-          Số phòng tối đa
-          <input type="number" step="1" value={form.max_rooms} onChange={(e) => set('max_rooms', e.target.value)} />
+          Accept URL
+          <input
+            value={form.accept_url}
+            onChange={(e) => set('accept_url', e.target.value)}
+            placeholder="http://10.0.1.20:9000/internal/rooms/accept"
+          />
         </label>
         {!editing && (
           <label>
@@ -206,6 +302,17 @@ function ServerForm({
         </button>
       </div>
     </form>
+    {picking && (
+      <GamePicker
+        onClose={() => setPicking(false)}
+        onSelect={(game) => {
+          set('game_id', game.game_id)
+          setGameName(game.name)
+          setPicking(false)
+        }}
+      />
+    )}
+    </>
   )
 }
 
@@ -215,6 +322,7 @@ type Pending =
   | { kind: 'status'; server: GameServer; status: 'enabled' | 'draining' | 'disabled' }
 
 export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGameID?: string; showGameFilter?: boolean }) {
+  const canWrite = useCanWrite()
   const [filters, setFilters] = useState({ game_id: fixedGameID ?? '', region: '', status: '', source: '' })
   const [applied, setApplied] = useState(filters)
   const [page, setPage] = useState(1)
@@ -277,7 +385,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
       const result = await api.pingServer(server.server_id)
       setNotice(
         result.health.ok
-          ? `Ping ${server.server_id}: thành công, trạng thái health "${result.health.status}", ${result.health.latency_ms} ms.`
+          ? `Ping ${server.server_id}: thành công, máy chủ còn sống, ${result.health.latency_ms} ms.`
           : `Ping ${server.server_id}: thất bại. ${result.health.error ?? ''}`.trim(),
       )
       reload()
@@ -347,9 +455,11 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
         <button type="submit" className="btn">
           Lọc
         </button>
-        <button type="button" className="btn btn-primary" onClick={() => setFormServer(null)}>
-          + Thêm máy chủ thủ công
-        </button>
+        {canWrite && (
+          <button type="button" className="btn btn-primary" onClick={() => setFormServer(null)}>
+            + Thêm máy chủ thủ công
+          </button>
+        )}
       </form>
 
       <ErrorMessage message={error} />
@@ -363,8 +473,8 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
               <th>Game</th>
               <th>Region</th>
               <th>Nguồn</th>
-              <th>Địa chỉ client</th>
-              <th>Control URL</th>
+              <th>Health URL</th>
+              <th>Accept URL</th>
               <th>Trạng thái</th>
               <th>Cooldown</th>
               <th>Health gần nhất</th>
@@ -385,17 +495,14 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
                 <tr key={server.server_id}>
                   <td>
                     <strong>{server.server_id}</strong>
-                    <div className="muted small">Tối đa {server.max_rooms} phòng</div>
                   </td>
                   <td>{server.game_id}</td>
                   <td>{server.region}</td>
                   <td>
                     <StatusBadge status={server.source} />
                   </td>
-                  <td>
-                    {server.client_host}:{server.client_port}
-                  </td>
-                  <td className="mono small">{server.control_url}</td>
+                  <td className="mono small">{server.health_url}</td>
+                  <td className="mono small">{server.accept_url}</td>
                   <td>
                     <StatusBadge status={server.status} />
                   </td>
@@ -417,10 +524,13 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
                   </td>
                   <td>
                     <div className="row-actions">
+                      {!canWrite && <span className="muted">—</span>}
+                      {canWrite && (
                       <button type="button" className="btn btn-small" onClick={() => setFormServer(server)}>
                         Sửa
                       </button>
-                      {server.status === 'pending' && (
+                      )}
+                      {canWrite && server.status === 'pending' && (
                         <button
                           type="button"
                           className="btn btn-small btn-primary"
@@ -432,7 +542,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
                           Duyệt
                         </button>
                       )}
-                      {next.length > 0 && (
+                      {canWrite && next.length > 0 && (
                         <select
                           className="select-small"
                           value=""
@@ -447,24 +557,28 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
                           ))}
                         </select>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        disabled={pinging === server.server_id}
-                        onClick={() => ping(server)}
-                      >
-                        {pinging === server.server_id ? 'Đang ping…' : 'Ping'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger-outline"
-                        onClick={() => {
-                          setPendingError('')
-                          setPending({ kind: 'delete', server })
-                        }}
-                      >
-                        Xóa
-                      </button>
+                      {canWrite && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-small"
+                            disabled={pinging === server.server_id}
+                            onClick={() => ping(server)}
+                          >
+                            {pinging === server.server_id ? 'Đang ping…' : 'Ping'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-small btn-danger-outline"
+                            onClick={() => {
+                              setPendingError('')
+                              setPending({ kind: 'delete', server })
+                            }}
+                          >
+                            Xóa
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>

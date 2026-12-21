@@ -1,4 +1,6 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useId, type ReactNode } from 'react'
+
+const modalStack: string[] = []
 
 export function ErrorMessage({ message }: { message?: string | null }) {
   if (!message) return null
@@ -29,13 +31,23 @@ export function Modal({
   children: ReactNode
   wide?: boolean
 }) {
+  const modalID = useId()
+
+  useEffect(() => {
+    modalStack.push(modalID)
+    return () => {
+      const index = modalStack.lastIndexOf(modalID)
+      if (index >= 0) modalStack.splice(index, 1)
+    }
+  }, [modalID])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape' && modalStack[modalStack.length - 1] === modalID) onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, modalID])
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -119,6 +131,7 @@ const statusLabels: Record<string, string> = {
   disabled: 'Đã tắt',
   draining: 'Đang rút',
   pending: 'Chờ duyệt',
+  active: 'Đang hoạt động',
   offline: 'Offline',
   manual: 'Thủ công',
   auto: 'Tự đăng ký',

@@ -121,6 +121,8 @@ const enc = encodeURIComponent
 export const api = {
   login: (username: string, password: string) =>
     request<AdminUser>(LOGIN_PATH, { method: 'POST', body: { username, password } }),
+  register: (username: string, password: string) =>
+    request<AdminUser>(`${base}/auth/register`, { method: 'POST', body: { username, password } }),
   logout: () => request<void>(`${base}/auth/logout`, { method: 'POST' }),
   me: () => request<AdminUser>(`${base}/auth/me`),
   changePassword: (current_password: string, new_password: string) =>
@@ -161,6 +163,18 @@ export const api = {
     request<PingResponse>(`${base}/servers/${enc(serverId)}/ping`, { method: 'POST' }),
   deleteServer: (serverId: string) =>
     request<void>(`${base}/servers/${enc(serverId)}`, { method: 'DELETE' }),
+
+  listAdminUsers: (params: { status?: string; page?: number; page_size?: number }) =>
+    request<Page<AdminUser>>(`${base}/users${buildQuery(params)}`),
+  approveAdminUser: (id: string) =>
+    request<AdminUser>(`${base}/users/${enc(id)}/approve`, { method: 'POST' }),
+  rejectAdminUser: (id: string) => request<void>(`${base}/users/${enc(id)}/reject`, { method: 'POST' }),
+  updateAdminPermissions: (id: string, can_read: boolean, can_write: boolean) =>
+    request<AdminUser>(`${base}/users/${enc(id)}/permissions`, { method: 'PATCH', body: { can_read, can_write } }),
+  disableAdminUser: (id: string) =>
+    request<AdminUser>(`${base}/users/${enc(id)}/disable`, { method: 'POST' }),
+  enableAdminUser: (id: string) =>
+    request<AdminUser>(`${base}/users/${enc(id)}/enable`, { method: 'POST' }),
 
   auditLogs: (params: {
     actor_type?: string

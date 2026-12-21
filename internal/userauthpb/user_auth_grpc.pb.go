@@ -29,10 +29,10 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// UserAuthService xác thực người chơi trước khi đưa vào hàng đợi tìm trận.
+// UserAuthService xác thực người chơi và trả dữ liệu dùng để tìm trận.
 type UserAuthServiceClient interface {
 	// VerifyPlayer kiểm tra access token của người chơi cho một game cụ thể
-	// và trả về danh tính, trạng thái ban, MMR cùng các thuộc tính bổ sung.
+	// và trả về danh tính, trạng thái ban cùng user_data dùng để tìm trận.
 	VerifyPlayer(ctx context.Context, in *VerifyPlayerRequest, opts ...grpc.CallOption) (*VerifyPlayerResponse, error)
 }
 
@@ -58,10 +58,10 @@ func (c *userAuthServiceClient) VerifyPlayer(ctx context.Context, in *VerifyPlay
 // All implementations must embed UnimplementedUserAuthServiceServer
 // for forward compatibility.
 //
-// UserAuthService xác thực người chơi trước khi đưa vào hàng đợi tìm trận.
+// UserAuthService xác thực người chơi và trả dữ liệu dùng để tìm trận.
 type UserAuthServiceServer interface {
 	// VerifyPlayer kiểm tra access token của người chơi cho một game cụ thể
-	// và trả về danh tính, trạng thái ban, MMR cùng các thuộc tính bổ sung.
+	// và trả về danh tính, trạng thái ban cùng user_data dùng để tìm trận.
 	VerifyPlayer(context.Context, *VerifyPlayerRequest) (*VerifyPlayerResponse, error)
 	mustEmbedUnimplementedUserAuthServiceServer()
 }

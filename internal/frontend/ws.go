@@ -32,8 +32,9 @@ import (
 )
 
 const (
-	metaExtension = "mm.meta"
-	writeTimeout  = 5 * time.Second
+	metaExtension     = "mm.meta"
+	userDataExtension = "mm.user_data"
+	writeTimeout      = 5 * time.Second
 )
 
 var regionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -48,6 +49,7 @@ type TicketClient interface {
 // Options là cấu hình WebSocket của frontend.
 type Options struct {
 	FrontendID          string
+	AuthEnabled         bool
 	DefaultRegion       string
 	RateLimitIPPerMin   int
 	RateLimitUserPerMin int
@@ -241,6 +243,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		cancel: cancel,
 	}
 	c.lastActivity.Store(time.Now().UnixNano())
+	if !s.opts.AuthEnabled {
+		userID, err := ids.NewAnonymousUserID()
+		if err != nil {
+			s.logger.Error("generate anonymous user id failed", "error", err.Error())
+			_ = ws.Close(websocket.StatusInternalError, "internal server error")
+			cancel()
+			return
+		}
+		c.userID = userID
+	}
 	if !s.register(c) {
 		_ = ws.Close(websocket.StatusServiceRestart, "service restart")
 		cancel()
@@ -262,7 +274,7 @@ type activeTicket struct {
 	gameID     string
 	mode       string
 	region     string
-	attributes map[string]string
+	userData   json.RawMessage
 	matched    bool
 	ended      bool
 	sub        *redis.PubSub
@@ -281,8 +293,33 @@ type conn struct {
 	mu     sync.Mutex
 	ticket *activeTicket
 
+	// authenticated, accessToken và userID chỉ được đọc/ghi trong readLoop,
+	// riêng authenticated còn được idleLoop đọc qua atomicBool.
+	authenticated atomicBool
+	accessToken   string
+	userID        string
+
 	lastActivity atomicTime
 	closing      atomicBool
+}
+
+// requiresAuth cho biết kết nối còn phải xác thực.
+func (c *conn) requiresAuth() bool {
+	return c.server.opts.AuthEnabled && !c.authenticated.Load()
+}
+
+// touchActivity đặt lại idle timeout, trừ khi kết nối chưa được xác thực.
+func (c *conn) touchActivity() {
+	if c.requiresAuth() {
+		return
+	}
+	c.lastActivity.Store(time.Now().UnixNano())
+}
+
+func (c *conn) closeWithError(code, message string) {
+	c.sendError(code, message, nil)
+	_ = c.ws.Close(websocket.StatusPolicyViolation, code)
+	c.cancel()
 }
 
 type atomicTime struct {
@@ -415,17 +452,16 @@ func (c *conn) handleMessage(data []byte) {
 	}
 	switch msg.Type {
 	case "find_match":
-		c.lastActivity.Store(time.Now().UnixNano())
 		c.handleFindMatch(msg, fields)
 	case "cancel_match":
-		c.lastActivity.Store(time.Now().UnixNano())
+		c.touchActivity()
 		if !fieldsAreStrings(fields, "ticket_id") {
 			c.sendError(CodeInvalidPayload, "ticket_id must be a string", nil)
 			return
 		}
 		c.handleCancel(msg)
 	case "ping":
-		c.lastActivity.Store(time.Now().UnixNano())
+		c.touchActivity()
 		if err := c.writeJSON(PongMessage{Type: "pong", ServerTime: time.Now().Unix()}); err != nil {
 			c.server.logger.Debug("write pong failed", "error", err.Error())
 		}
@@ -441,10 +477,39 @@ func opContext() (context.Context, context.CancelFunc) {
 func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
 	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") ||
-		msg.Token == "" || msg.GameID == "" || msg.Mode == "" {
-		c.sendError(CodeInvalidPayload, "find_match requires token, game_id and mode", nil)
+		msg.GameID == "" || msg.Mode == "" {
+		c.sendError(CodeInvalidPayload, "find_match requires game_id and mode", nil)
 		return
 	}
+	s := c.server
+	authEnabled := s.opts.AuthEnabled
+
+	token := ""
+	var clientUserData json.RawMessage
+	if authEnabled {
+		if c.authenticated.Load() {
+			token = c.accessToken
+		} else {
+			if msg.Token == "" {
+				c.sendError(CodeInvalidPayload, "find_match requires token until the connection is authenticated", nil)
+				return
+			}
+			token = msg.Token
+		}
+	} else {
+		if !msg.hasUserData {
+			c.sendError(CodeInvalidPayload, "find_match requires user_data", nil)
+			return
+		}
+		data, ok := userDataObject(msg.UserData)
+		if !ok {
+			c.sendError(CodeInvalidPayload, "user_data must be a JSON object", nil)
+			return
+		}
+		clientUserData = data
+	}
+	c.touchActivity()
+
 	region := msg.Region
 	if region == "" {
 		region = c.server.opts.DefaultRegion
@@ -452,7 +517,6 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 
 	ctx, cancel := opContext()
 	defer cancel()
-	s := c.server
 
 	// 2. Rate limit theo IP.
 	now := time.Now().Unix()
@@ -476,41 +540,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		return
 	}
 
-	// 4. Xác thực.
-	info, err := s.auth.VerifyPlayer(ctx, msg.Token, msg.GameID)
-	switch {
-	case errors.Is(err, auth.ErrInvalidToken):
-		c.sendError(CodeInvalidToken, "invalid access token", nil)
-		return
-	case err != nil:
-		s.logger.Warn("verify player failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
-		return
-	case !info.Valid:
-		c.sendError(CodeInvalidToken, "invalid access token", nil)
-		return
-	case info.IsBanned:
-		c.sendError(CodeUserBanned, "user is banned", nil)
-		return
-	case info.UserID == "":
-		s.logger.Warn("user_service returned valid=true with empty user_id", "game_id", msg.GameID)
-		c.sendError(CodeInternalError, "internal server error", nil)
-		return
-	}
-
-	// 5. Rate limit theo user.
-	_, allowed, err = s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(info.UserID, now), s.opts.RateLimitUserPerMin)
-	if err != nil {
-		s.logger.Error("user rate limit failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
-		return
-	}
-	if !allowed {
-		c.sendError(CodeRateLimited, "too many find_match requests for this user", nil)
-		return
-	}
-
-	// 6. Game.
+	// 4. Game, mode và region. game_code của game được gửi tới user_service.
 	game, found := s.cache.Game(msg.GameID)
 	if !found {
 		c.sendError(CodeGameNotFound, "game not found", nil)
@@ -520,8 +550,6 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		c.sendError(CodeGameDisabled, "game is disabled", nil)
 		return
 	}
-
-	// 7. Mode và region.
 	mode, found := game.FindMode(msg.Mode)
 	if !found || !mode.Enabled {
 		c.sendError(CodeInvalidMode, "mode is not available", nil)
@@ -529,6 +557,58 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 	}
 	if !regionPattern.MatchString(region) {
 		c.sendError(CodeInvalidPayload, "region has an invalid format", nil)
+		return
+	}
+
+	// 5. Xác thực và lấy user_data.
+	info := auth.PlayerInfo{Valid: true, UserID: c.userID, UserData: clientUserData}
+	if authEnabled {
+		if s.auth == nil {
+			s.logger.Error("user_service client is not configured")
+			c.sendError(CodeInternalError, "internal server error", nil)
+			return
+		}
+		gameCode := game.GameCode
+		if gameCode == "" {
+			gameCode = game.GameID
+		}
+		info, err = s.auth.VerifyPlayer(ctx, token, gameCode)
+		switch {
+		case errors.Is(err, auth.ErrInvalidToken):
+			c.closeWithError(CodeInvalidToken, "invalid access token")
+			return
+		case err != nil:
+			s.logger.Warn("verify player failed", "error", err.Error())
+			c.sendError(CodeInternalError, "internal server error", nil)
+			return
+		case !info.Valid:
+			c.closeWithError(CodeInvalidToken, "invalid access token")
+			return
+		case info.IsBanned:
+			c.closeWithError(CodeUserBanned, "user is banned")
+			return
+		case info.UserID == "":
+			s.logger.Warn("user_service returned valid=true with empty user_id", "game_id", msg.GameID)
+			c.sendError(CodeInternalError, "internal server error", nil)
+			return
+		}
+		info.UserData = auth.NormalizeUserData(info.UserData)
+		c.accessToken = token
+		c.userID = info.UserID
+		c.authenticated.Store(true)
+		c.lastActivity.Store(time.Now().UnixNano())
+	}
+	mmr := auth.MMRFromUserData(info.UserData)
+
+	// 6. Rate limit theo user.
+	_, allowed, err = s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(info.UserID, now), s.opts.RateLimitUserPerMin)
+	if err != nil {
+		s.logger.Error("user rate limit failed", "error", err.Error())
+		c.sendError(CodeInternalError, "internal server error", nil)
+		return
+	}
+	if !allowed {
+		c.sendError(CodeRateLimited, "too many find_match requests for this user", nil)
 		return
 	}
 
@@ -553,7 +633,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 
 	// 9. Tạo và kích hoạt ticket.
 	queuedAt := time.Now().Unix()
-	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, info.MMR, queuedAt, s.opts.TicketStateTTL)
+	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, queuedAt, s.opts.TicketStateTTL)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("build ticket failed", "error", err.Error())
@@ -592,7 +672,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		GameID:     msg.GameID,
 		Mode:       msg.Mode,
 		Region:     region,
-		MMR:        info.MMR,
+		MMR:        mmr,
 		QueuedAt:   queuedAt,
 		FrontendID: s.opts.FrontendID,
 		State:      tickets.StateQueued,
@@ -630,7 +710,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		gameID:     msg.GameID,
 		mode:       msg.Mode,
 		region:     region,
-		attributes: info.Attributes,
+		userData:   info.UserData,
 		sub:        sub,
 		subCancel:  subCancel,
 	}
@@ -660,7 +740,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 	go c.listenResults(subCtx, t)
 }
 
-func buildOMTicket(userID, gameID, mode, region string, mmr float64, queuedAt int64, ttl time.Duration) (*pb.Ticket, error) {
+func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, queuedAt int64, ttl time.Duration) (*pb.Ticket, error) {
 	meta, err := json.Marshal(struct {
 		UserID   string  `json:"user_id"`
 		GameID   string  `json:"game_id"`
@@ -676,6 +756,10 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, queuedAt in
 	if err != nil {
 		return nil, fmt.Errorf("encode mm.meta extension: %w", err)
 	}
+	userDataExt, err := anypb.New(&wrapperspb.StringValue{Value: string(auth.NormalizeUserData(userData))})
+	if err != nil {
+		return nil, fmt.Errorf("encode mm.user_data extension: %w", err)
+	}
 	return &pb.Ticket{
 		ExpirationTime: timestamppb.New(time.Unix(queuedAt, 0).Add(ttl)),
 		Attributes: &pb.Ticket_FilterableData{
@@ -689,7 +773,7 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, queuedAt in
 			DoubleArgs:   map[string]float64{"mmr": mmr},
 			CreationTime: timestamppb.New(time.Unix(queuedAt, 0)),
 		},
-		Extensions: map[string]*anypb.Any{metaExtension: ext},
+		Extensions: map[string]*anypb.Any{metaExtension: ext, userDataExtension: userDataExt},
 	}, nil
 }
 

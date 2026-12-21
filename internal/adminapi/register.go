@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 )
@@ -122,8 +121,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !applyServerFields(w, obj, &fields, true, "INVALID_PAYLOAD", a.cfg.DefaultRegion) {
 		return
 	}
-	if err := servers.CheckControlURL(ctx, fields.ControlURL, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
-		payloadErr("control_url", err.Error())
+	if !a.checkAPIURLCIDRs(w, r, fields.HealthURL, fields.AcceptURL, "INVALID_PAYLOAD") {
 		return
 	}
 
@@ -148,7 +146,11 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	health := a.health.Check(ctx, fields.ControlURL, serverID, gameID)
+	if a.apiURLTaken(w, r, fields.HealthURL, fields.AcceptURL, serverID) {
+		return
+	}
+
+	health := a.health.Check(ctx, fields.HealthURL)
 	if !health.OK {
 		reason := "health check failed"
 		if health.Error != nil {
@@ -169,10 +171,8 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		GameID:            gameID,
 		Region:            fields.Region,
 		Source:            "auto",
-		ClientHost:        fields.ClientHost,
-		ClientPort:        fields.ClientPort,
-		ControlURL:        fields.ControlURL,
-		MaxRooms:          fields.MaxRooms,
+		HealthURL:         fields.HealthURL,
+		AcceptURL:         fields.AcceptURL,
 		Status:            status,
 		Metadata:          fields.Metadata,
 		RegistrationKeyID: &keyID,
@@ -185,6 +185,9 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if existing == nil {
 		saved, err = a.repo.CreateGameServer(ctx, record)
 		if err != nil {
+			if writeAPIURLConflictFromError(w, err) {
+				return
+			}
 			if errors.Is(err, postgres.ErrConflict) {
 				writeError(w, http.StatusConflict, "SERVER_ID_CONFLICT", "server_id is already used by another server", nil)
 				return
@@ -200,6 +203,9 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		saved, err = a.repo.UpdateGameServer(ctx, record)
 		if err != nil {
+			if writeAPIURLConflictFromError(w, err) {
+				return
+			}
 			a.internalError(w, r, "update server", err)
 			return
 		}

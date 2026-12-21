@@ -43,7 +43,7 @@
 Mục tiêu:
 
 - **Đa game trên một cụm:** phục vụ đồng thời nhiều game, phân biệt bằng `game_id`; mỗi game có nhiều chế độ chơi (`mode`) và nhiều khu vực (`region`).
-- **Tự host, cấu hình qua `.env`:** người dùng (kể cả bên ngoài KemNetServices) clone repo Public về, copy `.env.example` → `.env`, chỉnh thông số và chạy `docker compose up -d` là có cả cụm chạy được, kèm `AUTH_MODE=mock` để thử ngay khi chưa có `user_service`.
+- **Tự host, cấu hình qua `.env`:** người dùng (kể cả bên ngoài KemNetServices) clone repo Public về, copy `.env.example` → `.env`, chỉnh thông số và chạy `docker compose up -d` là có cả cụm chạy được, kèm `AUTH_MODE=disabled` để thử ngay khi chưa có `user_service`.
 - **Trang web Admin:** quản trị viên đăng nhập, quản lý danh sách game/mode, Registration Key và danh sách máy chủ Game Logic Server.
 - **Đăng ký máy chủ game linh hoạt:** Admin thêm thủ công **hoặc** máy chủ game tự đăng ký một lần khi khởi động.
 - **An toàn khi vào phòng:** mỗi người chơi nhận một `join_token` dùng một lần, hạn 60 giây, Game Logic Server kiểm tra ngay trong RAM.
@@ -63,10 +63,10 @@ Ngoài phạm vi của repo này: logic gameplay, giao thức Client ↔ Game Lo
 | Client ↔ Frontend | **WebSocket** (`WSS /ws/matchmaking`, JSON text frame). Server đẩy `match_found` ngay khi có phòng; phát hiện client rớt mạng qua việc đóng kết nối để hủy ticket. |
 | Client ↔ Game Logic Server | Không thuộc phạm vi matchmaking; game tự chọn UDP/TCP/WebSocket. |
 | Lõi ghép trận | Open Match 2 `om-core` (stateless, lưu ticket trong Redis). |
-| Xác thực người chơi | `frontend` gọi **trực tiếp** gRPC `UserAuthService.VerifyPlayer` sang `user_service`; có `MockUserAuthClient` khi `AUTH_MODE=mock`. |
+| Xác thực người chơi | Khi `AUTH_MODE=enabled`, `frontend` gọi **trực tiếp** `user_service` qua gRPC `UserAuthService.VerifyPlayer` hoặc HTTP `POST /internal/users/authenticate`, chọn bằng `USER_SERVICE_PROTOCOL`, để xác thực và lấy `user_data`. Khi `AUTH_MODE=disabled`, không xác thực và `user_data` lấy từ client. |
 | Lưu trữ | PostgreSQL = nguồn dữ liệu gốc cho cấu hình (Admin, game, key, máy chủ game, audit). Redis = cache cấu hình, Pub/Sub, khóa, session, cooldown, ticket của Open Match 2. |
-| Đăng ký máy chủ game | Song song: `source=manual` (Admin thêm trên web) và `source=auto` (máy chủ game tự đăng ký **1 lần** lúc khởi động bằng Registration Key theo từng game + kiểm tra ngược `GET <control_url>/internal/health`). **Không có gia hạn định kỳ / heartbeat định kỳ từ máy chủ game.** |
-| Phát hiện máy chủ game chết | Director kiểm tra `GET /internal/health` **theo yêu cầu** (khi chọn máy chủ cho một lobby, timeout 1–2s). Máy chủ lỗi/quá tải bị đưa vào cooldown trên Redis 15–30s; máy chủ `auto` lỗi liên tiếp `N` lần (mặc định 3) bị đánh dấu `offline`. |
+| Đăng ký máy chủ game | Song song: `source=manual` (Admin thêm trên web) và `source=auto` (máy chủ game tự đăng ký **1 lần** lúc khởi động bằng Registration Key theo từng game + kiểm tra ngược `GET <health_url>`). **Không có gia hạn định kỳ / heartbeat định kỳ từ máy chủ game.** |
+| Phát hiện máy chủ game chết | Director kiểm tra `GET /internal/health` **theo yêu cầu** (khi chọn máy chủ cho một lobby, timeout 1–2s). Máy chủ không còn sống hoặc lỗi khi nhận lobby bị đưa vào cooldown trên Redis 15–30s; máy chủ `auto` hoặc `manual` lỗi liên tiếp `N` lần (mặc định 3) bị đánh dấu `offline`. |
 | Vào phòng | `join_token` dùng một lần, TTL 60s, Director sinh và giao trước cho Game Logic Server; Game Logic Server kiểm tra trong RAM. |
 | Giao kết quả cho client | Director publish kết quả lên Redis Pub/Sub; `frontend` đang giữ kết nối WebSocket của người chơi sẽ đẩy `match_found` (hoặc `error`) về client. |
 
@@ -86,7 +86,7 @@ flowchart LR
         adminapi["admin-api (Go)<br/>REST /api/admin/* + /api/internal/*"]
     end
 
-    usersvc["user_service<br/>(bên ngoài, gRPC)<br/>MockUserAuthClient khi AUTH_MODE=mock"]
+    usersvc["user_service<br/>(bên ngoài, gRPC hoặc HTTP)<br/>Không gọi khi AUTH_MODE=disabled"]
 
     subgraph core["Mạng nội bộ"]
         omcore["om-core<br/>(Open Match 2, gRPC :50581)"]
@@ -96,7 +96,7 @@ flowchart LR
         postgres[("postgres<br/>admin_users, games,<br/>registration_keys, game_servers,<br/>audit_logs")]
     end
 
-    gs["Game Logic Server(s)<br/>(do từng game cung cấp)<br/>/internal/health, /internal/rooms/allocate"]
+    gs["Game Logic Server(s)<br/>(do từng game cung cấp)<br/>/internal/health, /internal/rooms/accept"]
 
     client -- "WSS" --> lb
     browser -- "HTTPS" --> lb
@@ -104,7 +104,7 @@ flowchart LR
     lb -- "admin.example.com" --> adminweb
     adminweb -- "proxy /api/admin/*" --> adminapi
 
-    frontend -- "VerifyPlayer (gRPC)" --> usersvc
+    frontend -- "VerifyPlayer (gRPC) hoặc /internal/users/authenticate (HTTP)" --> usersvc
     frontend -- "CreateTicket / ActivateTickets / DeactivateTickets" --> omcore
     frontend -- "khóa ticket, đọc cache game, subscribe kết quả" --> redis
 
@@ -114,7 +114,7 @@ flowchart LR
     mmf -- "đọc cấu hình mode" --> redis
     director -- "lock, cache máy chủ, cooldown, publish kết quả" --> redis
     director -- "đọc lại cấu hình khi cache miss" --> postgres
-    director -- "GET /internal/health, POST /internal/rooms/allocate" --> gs
+    director -- "GET /internal/health, POST /internal/rooms/accept" --> gs
 
     adminapi -- "CRUD + Audit Log" --> postgres
     adminapi -- "session, cache, publish config.changed" --> redis
@@ -142,9 +142,9 @@ Giải thích:
 | `admin-api` | Go | REST API quản trị `/api/admin/*` (đăng nhập, CRUD game, Registration Key, máy chủ game, overview, audit log) + API nội bộ `/api/internal/servers/*` cho máy chủ game tự đăng ký. Chạy migration khi khởi động, seed tài khoản `super_admin` đầu tiên. | 8082 (HTTP) | Không (chỉ qua `admin-web`) | Stateless (session ở Redis) | 1–2 instance |
 | `admin-web` | Nginx + React/TS/Vite | Phục vụ SPA quản trị và proxy `/api/admin/*`, `/api/internal/*` sang `admin-api:8082`. | 80 | `127.0.0.1:8081` | Stateless | Nhân bản tùy ý |
 | `mmf` | Go | gRPC `open_match2.MatchMakingFunctionService`; áp dụng luật ghép theo `game_id`/`mode` lấy từ cache Redis. | 50502 (gRPC), 9102 (HTTP `/healthz`, `/readyz`) | Không | Stateless | Nhân bản |
-| `director` | Go | Định kỳ gọi `InvokeMatchmakingFunctions` cho từng `(game_id, mode, region)`, chọn Game Logic Server (kèm kiểm tra health theo yêu cầu), sinh `join_token`, gọi `allocate`, publish kết quả. Theo dõi ticket quá `max_wait_sec`. | 9103 (HTTP `/healthz`, `/readyz`) | Không | Stateless (khóa chu kỳ trên Redis) | 1–N instance |
+| `director` | Go | Định kỳ gọi `InvokeMatchmakingFunctions` cho từng `(game_id, mode, region)`, chọn Game Logic Server (kèm kiểm tra health theo yêu cầu), sinh `join_token`, gọi `POST /internal/rooms/accept` để máy chủ nhận lobby và tạo phòng, publish kết quả. Theo dõi ticket quá `max_wait_sec`. | 9103 (HTTP `/healthz`, `/readyz`) | Không | Stateless (khóa chu kỳ trên Redis) | 1–N instance |
 | `frontend` | Go | WebSocket cho Game Client: rate limit, xác thực qua `user_service`, tạo/kích hoạt/hủy ticket, nhận kết quả từ Redis Pub/Sub và đẩy về client. | 8080 (HTTP/WSS) | `8080` | Stateless | Theo số kết nối |
-| `mock-game-server` *(tùy chọn, profile `dev`)* | Go | Game Logic Server giả lập cho dev/E2E: tự đăng ký khi bật, phục vụ `/internal/health`, `/internal/rooms/allocate`, kiểm tra `join_token` trong RAM, `POST /join` cho test, `deregister` khi `SIGTERM`. | 9000 (control), 7777 (client giả lập) | `127.0.0.1:9000`, `127.0.0.1:7777` | Trong RAM | Nhiều instance với `SERVER_ID` khác nhau |
+| `mock-game-server` *(tùy chọn, profile `dev`)* | Go | Game Logic Server giả lập cho dev/E2E: tự đăng ký khi bật, phục vụ `/internal/health`, `/internal/rooms/accept`, kiểm tra `join_token` trong RAM, `POST /join` cho test, `deregister` khi `SIGTERM`. | 9000 (control), 7777 (client giả lập) | `127.0.0.1:9000`, `127.0.0.1:7777` | Trong RAM | Nhiều instance với `SERVER_ID` khác nhau |
 
 ---
 
@@ -164,12 +164,12 @@ sequenceDiagram
 
     C->>FE: WSS connect + {"type":"find_match", token, game_id, mode, region}
     FE->>FE: Rate limit theo IP
-    FE->>US: VerifyPlayer(access_token, game_id)
-    US-->>FE: valid, user_id, is_banned, mmr
     FE->>R: Đọc cache cấu hình game (game enabled? mode hợp lệ?)
+    FE->>US: AUTH_MODE=enabled: VerifyPlayer hoặc HTTP authenticate (access_token, game_code)
+    US-->>FE: valid, user_id, is_banned, user_data
     FE->>FE: Rate limit theo user_id
     FE->>R: SET mm:user_ticket:{game_id}:{user_id} NX (khóa 1 ticket/user)
-    FE->>OM: CreateTicket(attributes: game_id, mode, region, user_id, mmr)
+    FE->>OM: CreateTicket(attributes: game_id, mode, region, user_id, mmr; extension mm.user_data)
     FE->>OM: ActivateTickets([ticket_id])
     FE->>R: Lưu mm:ticket:{ticket_id}, ZADD mm:tickets:waiting
     FE-->>C: {"type":"queued", ticket_id, ...}
@@ -183,13 +183,13 @@ sequenceDiagram
         OM-->>D: Stream Match
     end
 
-    D->>R: Lấy danh sách máy chủ enabled của (game_id, region), bỏ máy chủ đang cooldown
-    D->>GS: GET /internal/health (timeout 1–2s)
-    GS-->>D: status=ready, current_rooms, max_rooms
+    D->>R: Lấy danh sách máy chủ enabled của (game_id, region), bỏ máy chủ đang cooldown, sắp theo server_id
     D->>D: Sinh match_id + join_token riêng cho từng người chơi
-    D->>GS: POST /internal/rooms/allocate (match_id, players[{user_id, team, join_token}], token_ttl_seconds=60)
-    GS->>GS: Tạo phòng, lưu join_token trong RAM (TTL 60s)
-    GS-->>D: accepted=true, client_host, client_port
+    D->>GS: GET /internal/health (timeout 1–2s)
+    GS-->>D: {"alive": true}
+    D->>GS: POST /internal/rooms/accept (match_id, player_count, players[{user_id, team, join_token, is_bot}])
+    GS->>GS: Tạo phòng, lưu join_token trong RAM theo thời hạn do game server chọn
+    GS-->>D: accepted=true, client_host, client_port, token_ttl_seconds (tùy chọn)
     D->>R: PUBLISH mm:match:result:{ticket_id} (match_found + thông tin phòng)
 
     R-->>FE: Nhận kết quả (FE đang subscribe ticket này)
@@ -226,8 +226,9 @@ Các nhánh phụ (chi tiết ở `API_CONTRACTS.md`):
 |---|---|---|
 | `attributes.tags` | — | `game:<game_id>`, `mode:<mode>`, `region:<region>` |
 | `attributes.string_args` | `game_id`, `mode`, `region`, `user_id` | chuỗi tương ứng |
-| `attributes.double_args` | `mmr` | MMR do `user_service` trả về |
+| `attributes.double_args` | `mmr` | MMR đọc từ `user_data` |
 | `extensions` | `mm.meta` | `google.protobuf.StringValue` chứa JSON `{"user_id","game_id","mode","region","mmr","queued_at"}` (`queued_at` = Unix seconds) |
+| `extensions` | `mm.user_data` | `google.protobuf.StringValue` chứa chuỗi JSON `user_data`. MMF đọc `mmr` từ đây. |
 
 `director` tạo profile cho từng `(game_id, mode, region)` với một pool `all` có 3 `tag_present_filters`: `game:<game_id>`, `mode:<mode>`, `region:<region>`.
 
@@ -271,7 +272,7 @@ Quy tắc:
 | Ai tạo | Admin trên trang web (`POST /api/admin/servers`) | Chính Game Logic Server, gọi **1 lần khi khởi động** `POST /api/internal/servers/register` |
 | Xác thực | Session Admin | `Authorization: Bearer <Registration Key>` của game |
 | Trạng thái ban đầu | `enabled` (hoặc trạng thái Admin chọn) | `enabled` nếu key `auto_approve=true`, ngược lại `pending` |
-| Ai đổi trạng thái | Chỉ Admin (`enabled`/`draining`/`disabled`) | Admin, hoặc hệ thống tự chuyển `offline` (deregister hoặc lỗi liên tiếp) |
+| Ai đổi trạng thái | Admin (`enabled`/`draining`/`disabled`), hoặc hệ thống tự chuyển `offline` khi lỗi liên tiếp | Admin, hoặc hệ thống tự chuyển `offline` (deregister hoặc lỗi liên tiếp) |
 | Khi nào biến mất khỏi danh sách | Chỉ khi Admin xóa | Admin xóa; hoặc tự đăng ký lại khi khởi động lại (cùng `server_id`) sẽ đưa về `enabled`/`pending` |
 
 ### 7.2. Registration Key
@@ -294,14 +295,14 @@ sequenceDiagram
     participant R as Redis
 
     Note over GS: Khởi động, đọc MM_REGISTRATION_KEY, SERVER_ID, GAME_ID, REGION...
-    GS->>API: POST /api/internal/servers/register<br/>Authorization: Bearer mm_reg_...<br/>{server_id, game_id, region, client_host, client_port, control_url, max_rooms}
+    GS->>API: POST /api/internal/servers/register<br/>Authorization: Bearer mm_reg_...<br/>{server_id, game_id, region, health_url, accept_url}
     API->>API: Rate limit theo IP
     API->>PG: Tra registration_keys theo SHA-256(key)
     API->>API: Kiểm tra key chưa thu hồi, đúng game_id, đúng region (nếu key giới hạn)
     API->>PG: Kiểm tra game tồn tại, kiểm tra server_id không thuộc bản ghi manual
-    API->>GS: GET <control_url>/internal/health (X-Game-Server-Secret, timeout HEALTHCHECK_TIMEOUT_MS)
-    GS-->>API: 200 {server_id, game_id, status, current_rooms, max_rooms}
-    API->>API: Đối chiếu server_id (và game_id nếu có) trong health response
+    API->>PG: Kiểm tra health_url và accept_url chưa thuộc máy chủ khác
+    API->>GS: GET health_url (X-Game-Server-Secret, timeout HEALTHCHECK_TIMEOUT_MS)
+    GS-->>API: 200 {"alive": true}
     API->>PG: UPSERT game_servers (source=auto, status = enabled nếu auto_approve, ngược lại pending)
     API->>PG: INSERT audit_logs (actor_type=game_server, action=server.auto_register)
     API->>R: Cập nhật cache mm:cfg:servers + PUBLISH mm:events:config.changed
@@ -315,19 +316,25 @@ sequenceDiagram
     end
 ```
 
-Kiểm tra ngược (callback health check) chỉ thực hiện **một lần** lúc đăng ký. Nó xác nhận `control_url` thực sự truy cập được từ mạng nội bộ, trả đúng định dạng và đúng `server_id`. Nếu thất bại → `422 SERVER_HEALTHCHECK_FAILED`, không lưu gì.
+Kiểm tra ngược (callback health check) chỉ thực hiện **một lần** lúc đăng ký. Nó xác nhận `health_url` thực sự truy cập được từ mạng nội bộ và máy chủ còn sống (`alive: true`). Nếu thất bại → `422 SERVER_HEALTHCHECK_FAILED`, không lưu gì.
+
+Mỗi `health_url` chỉ được thuộc một máy chủ, và mỗi `accept_url` chỉ được thuộc một máy chủ. Ràng buộc này áp dụng khi Admin tạo máy chủ thủ công, khi Admin sửa URL, và khi máy chủ tự đăng ký, trên toàn bộ bảng `game_servers`. Hai URL cùng loại chỉ khác dấu `/` cuối hoặc chữ hoa/thường được coi là trùng. Trùng → `409 CONFLICT` với `details.field` là `health_url` hoặc `accept_url`. Ràng buộc này ngăn hai bản ghi cùng trỏ tới một địa chỉ; nó không xác nhận dịch vụ tại địa chỉ đó tự nhận mình là `server_id` đã khai báo.
 
 ### 7.4. Không có gia hạn định kỳ — cách hệ thống biết máy chủ đã chết
 
 Game Logic Server **không** gửi heartbeat hay gia hạn lease định kỳ. Thay vào đó:
 
 1. **Tắt êm (tùy chọn):** khi nhận `SIGTERM`, máy chủ `auto` gọi `deregister` → `status=offline`.
-2. **Kiểm tra theo yêu cầu:** mỗi khi cần cấp phòng cho một lobby, `director` gọi `GET /internal/health` (timeout `HEALTHCHECK_TIMEOUT_MS`, mặc định 1500ms) tới các máy chủ ứng viên theo thứ tự ưu tiên (ít phòng hơn trước).
-   - Thành công và `status="ready"` và `current_rooms < max_rooms` → chọn máy chủ này, reset bộ đếm lỗi liên tiếp về 0.
-   - Timeout, lỗi mạng, HTTP khác 200, JSON sai, `status` khác `"ready"`, hoặc `current_rooms >= max_rooms` (quá tải) → tính là **một lần lỗi**.
+2. **Kiểm tra theo yêu cầu:** mỗi khi cần cấp phòng cho một lobby, `director` gọi `GET /internal/health` (timeout `HEALTHCHECK_TIMEOUT_MS`, mặc định 1500ms) tới các máy chủ ứng viên theo thứ tự `server_id`.
+   - Còn sống (HTTP 200 với `alive: true`) → reset bộ đếm lỗi liên tiếp về 0, rồi gọi `POST /internal/rooms/accept` với dữ liệu lobby, `player_count` và `join_token`.
+   - Không trả lời, timeout, lỗi mạng, HTTP khác 200, JSON sai hoặc `alive` khác `true` → tính là **một lần lỗi**.
+   - `POST /internal/rooms/accept` chấp nhận (`accepted: true`, có `client_host` và `client_port` hợp lệ) → chọn máy chủ này và gửi `match_found` với địa chỉ đó.
+   - `POST /internal/rooms/accept` từ chối với `error_code` là `SERVER_FULL` hoặc `DRAINING` → thử máy chủ tiếp theo, không đặt cooldown và không tăng bộ đếm lỗi.
+   - `POST /internal/rooms/accept` từ chối với `INTERNAL_ERROR`, thiếu `error_code` hoặc mã không hợp lệ; yêu cầu này không được trả lời, timeout, lỗi kết nối, HTTP lỗi không có `accepted: false`, hoặc JSON không hợp lệ → coi máy chủ đã chết và tính là **một lần lỗi**.
+   - `POST /internal/rooms/accept` chấp nhận nhưng thiếu hoặc sai `client_host`/`client_port` → ghi lỗi phản hồi và thử máy chủ tiếp theo.
 3. **Cooldown:** máy chủ lỗi bị đặt `mm:server:cooldown:{server_id}` với TTL `SERVER_COOLDOWN_SEC` (mặc định 20s, khoảng khuyến nghị 15–30s) và bị bỏ qua trong thời gian đó.
-4. **Đánh dấu offline:** với máy chủ `source=auto`, mỗi lần lỗi làm tăng `mm:server:failures:{server_id}` (không có TTL); đạt `SERVER_OFFLINE_FAILURE_THRESHOLD` lần liên tiếp (mặc định 3) → `director` cập nhật `game_servers.status='offline'` trong PostgreSQL, cập nhật cache, publish sự kiện và ghi audit `server.auto_offline` (`actor_type=system`). Máy chủ `source=manual` **không** tự chuyển offline, chỉ bị cooldown.
-5. **Quay lại:** máy chủ `auto` khởi động lại thì tự đăng ký lại với cùng `server_id` → về `enabled` (hoặc `pending`). Admin cũng có thể bấm **Ping**; nếu ping thành công với máy chủ `auto` đang `offline` thì máy chủ được đưa về `enabled`.
+4. **Đánh dấu offline:** với máy chủ `source=auto` và `source=manual`, mỗi lần lỗi làm tăng `mm:server:failures:{server_id}` (không có TTL); đạt `SERVER_OFFLINE_FAILURE_THRESHOLD` lần liên tiếp (mặc định 3) → `director` cập nhật `game_servers.status='offline'` trong PostgreSQL, cập nhật cache, publish sự kiện và ghi audit `server.auto_offline` (`actor_type=system`). Chỉ máy chủ đang `enabled` bị chuyển sang `offline`.
+5. **Quay lại:** máy chủ `auto` khởi động lại thì tự đăng ký lại với cùng `server_id` → về `enabled` (hoặc `pending`). Admin cũng có thể bấm **Ping**; nếu ping thành công với máy chủ `auto` hoặc `manual` đang `offline` thì máy chủ được đưa về `enabled`. Admin cũng có thể đổi trạng thái `offline` sang `enabled`. Máy chủ `manual` không tự đăng ký lại.
 
 ### 7.5. Trạng thái máy chủ game
 
@@ -344,7 +351,7 @@ Chuyển trạng thái hợp lệ qua Admin API:
 
 - `pending` → `enabled` chỉ qua `POST /api/admin/servers/{server_id}/approve`.
 - `enabled` ↔ `draining` ↔ `disabled` qua `PATCH`.
-- `offline` → `enabled` qua `PATCH` (Admin bật lại) hoặc ping thành công (chỉ `auto`) hoặc tự đăng ký lại.
+- `offline` → `enabled` qua `PATCH` (Admin bật lại) hoặc ping thành công (máy chủ `auto` và `manual`) hoặc tự đăng ký lại (máy chủ `auto`).
 - `PATCH` sang `pending` hoặc `offline` → `409 INVALID_STATUS_TRANSITION`.
 
 ---
@@ -352,8 +359,9 @@ Chuyển trạng thái hợp lệ qua Admin API:
 ## 8. Ủy quyền vào phòng bằng join_token
 
 - Khi lobby đã có máy chủ, `director` sinh `match_id` (`m_` + ULID) và **một `join_token` cho mỗi người chơi thật**: 32 byte ngẫu nhiên, mã hóa base64url không padding (43 ký tự).
-- `director` gửi toàn bộ danh sách `players[{user_id, team, join_token, is_bot}]` cùng `token_ttl_seconds` (mặc định 60) cho Game Logic Server trong `POST /internal/rooms/allocate`.
-- Game Logic Server lưu trong RAM: `join_token → {match_id, user_id, team, expires_at, used}`.
+- `director` gửi toàn bộ danh sách `players[{user_id, team, join_token, is_bot}]` cùng `player_count` cho Game Logic Server trong `POST /internal/rooms/accept`. Request không chứa `token_ttl_seconds`.
+- Thời hạn `join_token` là logic nội bộ của Game Logic Server. Game Logic Server tự chọn thời hạn, lưu trong RAM `join_token → {match_id, user_id, team, expires_at, used}`, và có thể trả `token_ttl_seconds` trong phản hồi chấp nhận.
+- `expires_at` trong `match_found` bằng thời điểm nhận phản hồi chấp nhận cộng với `token_ttl_seconds` trả về. Nếu phản hồi thiếu `token_ttl_seconds`, hoặc giá trị là `null`, không phải số nguyên, hay nhỏ hơn hoặc bằng 0, `join_token` không giới hạn thời hạn và `expires_at` là `null`.
 - Khi client kết nối vào phòng kèm `join_token`, Game Logic Server kiểm tra **cục bộ trong RAM** (không gọi mạng):
   1. token tồn tại trong phòng;
   2. chưa hết hạn (`now < expires_at`);
@@ -372,32 +380,36 @@ Tách thành 2 container: `admin-web` (Nginx + React SPA) và `admin-api` (Go RE
 
 | Trang | Route SPA | Nội dung |
 |---|---|---|
-| Đăng nhập | `/login` | Form `username` + `password`, thông báo lỗi. |
+| Đăng nhập | `/login` | Form `username` + `password`, thông báo lỗi, liên kết tới trang đăng ký. |
+| Đăng ký | `/register` | Form đăng ký công khai tài khoản admin. Tài khoản mới chờ root duyệt. |
+| Chờ duyệt | mọi route khi tài khoản `pending` | Thông báo "Tài khoản của bạn đang chờ duyệt" và nút đăng xuất. |
 | Tổng quan | `/` | Số người đang chờ theo game/mode/region, số máy chủ theo trạng thái, danh sách máy chủ đang cooldown, số trận đã tạo. Tự làm mới mỗi 5s. |
 | Danh sách game | `/games` | Bảng game, trạng thái, số mode, nút tạo/sửa/xóa, bật/tắt. |
 | Chi tiết game | `/games/:gameId` | Form sửa game + trình sửa danh sách mode (theo schema `modes_json`), tab Registration Keys (tạo, xem danh sách, thu hồi; key mới hiện một lần trong hộp thoại có nút copy), tab máy chủ của game. |
 | Máy chủ game | `/servers` | Bảng máy chủ, lọc theo `game_id`, `region`, `status`, `source`; thêm thủ công, sửa, đổi trạng thái, duyệt `pending`, ping, xóa. Hiển thị kết quả health gần nhất và cooldown. |
 | Audit Log | `/audit-logs` | Bảng nhật ký có lọc và phân trang. |
 | Đổi mật khẩu | `/account/password` | Form đổi mật khẩu. |
+| Danh sách tài khoản | `/admin-users` | Chỉ root. Xem tài khoản, đổi quyền read/write, disable và bật lại tài khoản admin. |
+| Tài khoản chờ duyệt | `/admin-users/pending` | Chỉ root. Duyệt hoặc từ chối tài khoản mới. Từ chối sẽ xóa tài khoản. |
 
 Yêu cầu chung: mọi dữ liệu lấy từ `/api/admin/*`; gặp `401` thì chuyển về `/login`; hiển thị `error.message` từ API khi thao tác thất bại. Ngôn ngữ giao diện: tiếng Việt (có thể để tiếng Anh nếu muốn phục vụ cộng đồng Public, nhưng mặc định tiếng Việt).
 
-Phân quyền: `super_admin` và `operator` đều quản lý game, key, máy chủ, xem overview và audit log. Phase 1 chưa có API quản lý tài khoản admin (tài khoản `super_admin` đầu tiên được seed từ biến môi trường).
+Phân quyền: `super_admin` là tài khoản root, luôn có quyền read và write, và là tài khoản duy nhất quản lý tài khoản admin. Tài khoản `super_admin` đầu tiên được seed từ biến môi trường. Admin thường (`operator`) có quyền read, hoặc read và write. Tài khoản chỉ có read xem được game, key, máy chủ, overview và audit log; các thao tác thay đổi dữ liệu yêu cầu quyền write. Root có thể đổi quyền của admin khác, không đổi quyền của chính mình. Admin thường không đổi quyền của bản thân hoặc tài khoản khác. Tài khoản admin mới đăng ký công khai cần root duyệt. Root có thể từ chối tài khoản chờ duyệt, khi đó tài khoản bị xóa; root cũng có thể disable và bật lại tài khoản admin.
 
 ---
 
 ## 10. Bảo mật & chống lạm dụng (checklist)
 
-- [ ] **Không tin dữ liệu từ client:** `user_id` và `mmr` luôn lấy từ `VerifyPlayer`; nếu client gửi kèm các trường này thì bỏ qua.
-- [ ] **Xác thực trực tiếp với `user_service`:** gọi `VerifyPlayer` một lần khi bắt đầu tìm trận, timeout `USER_SERVICE_TIMEOUT_MS` (mặc định 2000ms). `valid=false` → `INVALID_TOKEN`; `is_banned=true` → `USER_BANNED`. Lỗi/timeout từ `user_service` → `INTERNAL_ERROR` (fail closed, không cho vào hàng đợi).
+- [ ] **Không tin dữ liệu từ client khi bật xác thực:** với `AUTH_MODE=enabled`, `user_id` và `user_data` lấy từ `user_service`; nếu client gửi kèm `user_id` hoặc `user_data` thì bỏ qua. Với `AUTH_MODE=disabled`, `user_data` lấy từ client và `user_id` do server sinh.
+- [ ] **Xác thực trực tiếp với `user_service`:** khi `AUTH_MODE=enabled`, gọi `user_service` qua gRPC hoặc HTTP mỗi lần tìm trận, timeout `USER_SERVICE_TIMEOUT_MS` (mặc định 2000ms). `valid=false` → `INVALID_TOKEN` và đóng kết nối; `is_banned=true` → `USER_BANNED` và đóng kết nối. Lỗi/timeout từ `user_service` → `INTERNAL_ERROR` (fail closed, không cho vào hàng đợi).
 - [ ] **Rate limit** tại `frontend` theo IP (`RATE_LIMIT_IP_PER_MIN`) và theo `user_id` (`RATE_LIMIT_USER_PER_MIN`), dùng Redis.
 - [ ] **Tối đa 1 ticket đang hoạt động cho mỗi `(game_id, user_id)`** bằng `SET NX` trên Redis; gửi `find_match` lần hai → `ALREADY_IN_QUEUE`.
 - [ ] **Dọn ticket khi rớt mạng/hủy:** đóng WebSocket hoặc `cancel_match` → `DeactivateTickets` + xóa khóa; khóa và trạng thái ticket có TTL (`TICKET_STATE_TTL_SEC`) để không kẹt vĩnh viễn; ticket trong Open Match 2 tự hết hạn theo `expiration_time`.
 - [ ] **Giới hạn kích thước message** WebSocket (`WS_MAX_MESSAGE_BYTES`) và thời gian chờ message đầu tiên (`WS_IDLE_TIMEOUT_SEC`).
 - [ ] **`join_token`** ngẫu nhiên 32 byte, dùng một lần, TTL 60s, kiểm tra trong RAM của Game Logic Server.
 - [ ] **Registration Key** chỉ lưu SHA-256, hiện một lần, thu hồi được, giới hạn theo game/region.
-- [ ] **`X-Game-Server-Secret`** bắt buộc trên `/internal/health` và `/internal/rooms/allocate`; so sánh bằng `crypto/subtle.ConstantTimeCompare`.
-- [ ] **Chống SSRF khi kiểm tra ngược:** `control_url` PHẢI là `http`/`https`, không chứa userinfo/query/fragment; nếu `REGISTRATION_ALLOWED_CONTROL_CIDRS` khác rỗng thì host phải thuộc một trong các CIDR đó; không đi theo redirect.
+- [ ] **`X-Game-Server-Secret`** bắt buộc trên `/internal/health` và `/internal/rooms/accept`; so sánh bằng `crypto/subtle.ConstantTimeCompare`.
+- [ ] **Chống SSRF khi kiểm tra ngược:** `health_url` và `accept_url` PHẢI là URL đầy đủ dùng `http`/`https`, có đường dẫn của API tương ứng, không chứa userinfo/query/fragment; nếu `REGISTRATION_ALLOWED_CONTROL_CIDRS` khác rỗng thì host phải thuộc một trong các CIDR đó; không đi theo redirect.
 - [ ] **Admin session:** cookie `mm_admin_session` với `HttpOnly`, `Secure` (theo `ADMIN_COOKIE_SECURE`), `SameSite=Strict`, `Path=/api/admin`; session lưu Redis, TTL `ADMIN_SESSION_TTL_MIN`; mọi request thay đổi dữ liệu (`POST/PUT/PATCH/DELETE`) PHẢI có header `X-Requested-With: XMLHttpRequest` (chống CSRF bổ sung).
 - [ ] **Mật khẩu Admin** băm bằng Argon2id; không log mật khẩu, token, key.
 - [ ] **Giới hạn đăng nhập sai:** `ADMIN_LOGIN_MAX_FAILURES` lần trong `ADMIN_LOGIN_WINDOW_SEC` theo `username` + IP → `429 RATE_LIMITED`.
@@ -423,7 +435,7 @@ game_matchmaking_server/
 │   ├── ids/                   # Sinh ticket public id, match_id, token, Registration Key
 │   ├── httpx/                 # JSON response, error envelope, middleware request-id, recover
 │   ├── auth/
-│   │   ├── userauth/          # UserAuthClient interface + GrpcUserAuthClient + MockUserAuthClient
+│   │   ├── userauth/          # UserAuthClient interface + GrpcUserAuthClient + HTTPUserAuthClient
 │   │   └── adminauth/         # Argon2id, session Redis, cookie, CSRF header, login rate limit
 │   ├── userauthpb/            # Code sinh từ proto/user_auth.proto
 │   ├── ompb/                  # Code sinh từ proto của Open Match 2 (api.proto, mmf.proto, messages.proto)
@@ -637,10 +649,9 @@ services:
       DIRECTOR_INTERVAL_MS: ${DIRECTOR_INTERVAL_MS:-1000}
       GAME_SERVER_SECRET: ${GAME_SERVER_SECRET}
       HEALTHCHECK_TIMEOUT_MS: ${HEALTHCHECK_TIMEOUT_MS:-1500}
-      ALLOCATE_TIMEOUT_MS: ${ALLOCATE_TIMEOUT_MS:-3000}
+      ACCEPT_TIMEOUT_MS: ${ACCEPT_TIMEOUT_MS:-3000}
       SERVER_COOLDOWN_SEC: ${SERVER_COOLDOWN_SEC:-20}
       SERVER_OFFLINE_FAILURE_THRESHOLD: ${SERVER_OFFLINE_FAILURE_THRESHOLD:-3}
-      JOIN_TOKEN_TTL_SEC: ${JOIN_TOKEN_TTL_SEC:-60}
       NO_SERVER_REQUEUE_GRACE_SEC: ${NO_SERVER_REQUEUE_GRACE_SEC:-15}
     depends_on:
       redis:
@@ -666,11 +677,12 @@ services:
       <<: *common-env
       FRONTEND_HTTP_ADDR: ":8080"
       OM_CORE_ADDR: om-core:50581
-      AUTH_MODE: ${AUTH_MODE:-mock}
+      AUTH_MODE: ${AUTH_MODE:-disabled}
+      USER_SERVICE_PROTOCOL: ${USER_SERVICE_PROTOCOL:-grpc}
       USER_SERVICE_ADDR: ${USER_SERVICE_ADDR:-}
       USER_SERVICE_TLS: ${USER_SERVICE_TLS:-false}
+      USER_SERVICE_URL: ${USER_SERVICE_URL:-}
       USER_SERVICE_TIMEOUT_MS: ${USER_SERVICE_TIMEOUT_MS:-2000}
-      MOCK_AUTH_DEFAULT_MMR: ${MOCK_AUTH_DEFAULT_MMR:-1000}
       RATE_LIMIT_IP_PER_MIN: ${RATE_LIMIT_IP_PER_MIN:-60}
       RATE_LIMIT_USER_PER_MIN: ${RATE_LIMIT_USER_PER_MIN:-10}
       TICKET_STATE_TTL_SEC: ${TICKET_STATE_TTL_SEC:-900}

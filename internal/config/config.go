@@ -31,10 +31,11 @@ type Config struct {
 	FrontendHTTPAddr     string
 	FrontendPort         int
 	AuthMode             string
+	UserServiceProtocol  string
 	UserServiceAddr      string
 	UserServiceTLS       bool
+	UserServiceURL       string
 	UserServiceTimeoutMS int
-	MockAuthDefaultMMR   float64
 	RateLimitIPPerMin    int
 	RateLimitUserPerMin  int
 	TicketStateTTLSec    int
@@ -60,10 +61,9 @@ type Config struct {
 	DirectorIntervalMS            int
 	GameServerSecret              string
 	HealthcheckTimeoutMS          int
-	AllocateTimeoutMS             int
+	AcceptTimeoutMS               int
 	ServerCooldownSec             int
 	ServerOfflineFailureThreshold int
-	JoinTokenTTLSec               int
 	NoServerRequeueGraceSec       int
 }
 
@@ -207,14 +207,18 @@ func (l *loader) common() {
 
 	c.FrontendHTTPAddr = l.str("FRONTEND_HTTP_ADDR", ":8080")
 	c.FrontendPort = l.port("FRONTEND_PORT", 8080)
-	c.AuthMode = l.str("AUTH_MODE", "mock")
-	if c.AuthMode != "mock" && c.AuthMode != "grpc" {
-		l.fail("AUTH_MODE must be mock or grpc")
+	c.AuthMode = strings.ToLower(l.str("AUTH_MODE", "disabled"))
+	if c.AuthMode != "enabled" && c.AuthMode != "disabled" {
+		l.fail("AUTH_MODE must be enabled or disabled")
+	}
+	c.UserServiceProtocol = strings.ToLower(l.str("USER_SERVICE_PROTOCOL", "grpc"))
+	if c.UserServiceProtocol != "grpc" && c.UserServiceProtocol != "http" {
+		l.fail("USER_SERVICE_PROTOCOL must be grpc or http")
 	}
 	c.UserServiceAddr = l.str("USER_SERVICE_ADDR", "")
 	c.UserServiceTLS = l.boolVal("USER_SERVICE_TLS", false)
+	c.UserServiceURL = l.str("USER_SERVICE_URL", "")
 	c.UserServiceTimeoutMS = l.positiveInt("USER_SERVICE_TIMEOUT_MS", 2000)
-	c.MockAuthDefaultMMR = l.floatVal("MOCK_AUTH_DEFAULT_MMR", 1000)
 	c.RateLimitIPPerMin = l.nonNegativeInt("RATE_LIMIT_IP_PER_MIN", 60)
 	c.RateLimitUserPerMin = l.nonNegativeInt("RATE_LIMIT_USER_PER_MIN", 10)
 	c.TicketStateTTLSec = l.positiveInt("TICKET_STATE_TTL_SEC", 900)
@@ -240,10 +244,9 @@ func (l *loader) common() {
 	c.DirectorIntervalMS = l.positiveInt("DIRECTOR_INTERVAL_MS", 1000)
 	c.GameServerSecret = l.secret("GAME_SERVER_SECRET")
 	c.HealthcheckTimeoutMS = l.positiveInt("HEALTHCHECK_TIMEOUT_MS", 1500)
-	c.AllocateTimeoutMS = l.positiveInt("ALLOCATE_TIMEOUT_MS", 3000)
+	c.AcceptTimeoutMS = l.positiveInt("ACCEPT_TIMEOUT_MS", 3000)
 	c.ServerCooldownSec = l.nonNegativeInt("SERVER_COOLDOWN_SEC", 20)
 	c.ServerOfflineFailureThreshold = l.positiveInt("SERVER_OFFLINE_FAILURE_THRESHOLD", 3)
-	c.JoinTokenTTLSec = l.positiveInt("JOIN_TOKEN_TTL_SEC", 60)
 	c.NoServerRequeueGraceSec = l.nonNegativeInt("NO_SERVER_REQUEUE_GRACE_SEC", 15)
 }
 
@@ -298,8 +301,13 @@ func LoadFrontend() (*Config, error) {
 	l := load()
 	l.requireRedis()
 	l.requireDatabase()
-	if l.cfg.AuthMode == "grpc" {
-		l.required("USER_SERVICE_ADDR", l.cfg.UserServiceAddr)
+	if l.cfg.AuthMode == "enabled" {
+		switch l.cfg.UserServiceProtocol {
+		case "grpc":
+			l.required("USER_SERVICE_ADDR", l.cfg.UserServiceAddr)
+		case "http":
+			l.required("USER_SERVICE_URL", l.cfg.UserServiceURL)
+		}
 	}
 	return l.result()
 }

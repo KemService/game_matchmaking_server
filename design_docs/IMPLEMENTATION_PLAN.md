@@ -93,14 +93,14 @@ server {
 
 - Vòng lặp mỗi `DIRECTOR_INTERVAL_MS`, dùng `mm:director:cycle_lock`.
 - Xác định các `(game_id, mode, region)` từ `mm:queues:active`, gọi `InvokeMatchmakingFunctions`.
-- `internal/allocator`: lấy máy chủ `enabled` của `(game_id, region)` từ `mm:cfg:servers`, bỏ máy chủ cooldown, sắp theo `current_rooms` tăng dần (lấy từ `mm:server:health:{server_id}`, không có thì coi là 0), gọi health theo yêu cầu, cooldown, đếm lỗi liên tiếp, tự offline máy chủ `auto` khi đạt ngưỡng.
-- Sinh `match_id`, `join_token`; gọi `allocate`; publish kết quả lên `mm:match:result:{ticket_id}`.
+- `internal/allocator`: lấy máy chủ `enabled` của `(game_id, region)` từ `mm:cfg:servers`, bỏ máy chủ cooldown, sắp theo `server_id`, gọi liveness `GET /internal/health` theo yêu cầu, rồi gọi `POST /internal/rooms/accept`, cooldown, đếm lỗi liên tiếp, tự offline máy chủ `auto` và `manual` khi đạt ngưỡng.
+- Sinh `match_id`, `join_token`; gọi `POST /internal/rooms/accept`; publish kết quả lên `mm:match:result:{ticket_id}`.
 - Xử lý không có máy chủ (kích hoạt lại + grace), `QUEUE_TIMEOUT`, game/mode bị tắt (mục 2.4 của `DATABASE_AND_CONFIG.md`).
 
 ### Bước 7. `frontend`
 
 - WebSocket `/ws/matchmaking` theo `API_CONTRACTS.md` mục 1.
-- `internal/auth/userauth`: interface + `GrpcUserAuthClient` + `MockUserAuthClient` (chọn theo `AUTH_MODE`).
+- `internal/auth/userauth`: interface + `GrpcUserAuthClient` + `HTTPUserAuthClient` (chọn theo `USER_SERVICE_PROTOCOL` khi `AUTH_MODE=enabled`).
 - Tạo + kích hoạt ticket trên `om-core`, lưu trạng thái Redis, khóa 1 ticket/user, rate limit.
 - Subscribe kết quả, đẩy `match_found`/`error`/`canceled`; hủy ticket khi đóng kết nối.
 
@@ -124,7 +124,7 @@ Game Logic Server giả lập, chỉ dùng cho dev và E2E.
 
 1. Đọc biến môi trường (mục 4.9 của `DATABASE_AND_CONFIG.md`).
 2. Mở cổng control (`CONTROL_LISTEN_ADDR`) và cổng client giả lập (`MOCK_GS_CLIENT_LISTEN_ADDR`).
-3. Nếu `MATCHMAKING_REGISTER_URL` và `MM_REGISTRATION_KEY` đều khác rỗng: gọi `POST {MATCHMAKING_REGISTER_URL}/api/internal/servers/register` với `Authorization: Bearer $MM_REGISTRATION_KEY` và body `{server_id, game_id, region, client_host, client_port, control_url, max_rooms}`.
+3. Nếu `MATCHMAKING_REGISTER_URL` và `MM_REGISTRATION_KEY` đều khác rỗng: gọi `POST {MATCHMAKING_REGISTER_URL}/api/internal/servers/register` với `Authorization: Bearer $MM_REGISTRATION_KEY` và body `{server_id, game_id, region, health_url, accept_url}`.
    - `201`/`200` → log `server_id` và `status`.
    - `422 SERVER_HEALTHCHECK_FAILED` hoặc lỗi mạng → thử lại mỗi 2s, tối đa `REGISTER_RETRY_MAX` lần, sau đó log lỗi (vẫn tiếp tục phục vụ để test có thể đăng ký thủ công).
    - `401`/`403`/`409` → log lỗi, không thử lại.
@@ -135,12 +135,12 @@ Game Logic Server giả lập, chỉ dùng cho dev và E2E.
 - `GET /internal/health`: kiểm tra `X-Game-Server-Secret` (sai → `401`). Trả `200`:
 
 ```json
-{ "server_id": "mock-gs-01", "game_id": "game_demo_1v1", "status": "ready", "current_rooms": 1, "max_rooms": 50, "cpu_percent": 0.5 }
+{ "alive": true }
 ```
 
-Nếu `MOCK_GS_FORCE_HEALTH_STATUS` được đặt thì `status` bằng giá trị đó.
+Nếu `MOCK_GS_FORCE_HEALTH_STATUS` được đặt là `dead` thì trả `{"alive": false}`.
 
-- `POST /internal/rooms/allocate`: kiểm tra secret; nếu `current_rooms >= max_rooms` → `409 {"accepted": false, "reason": "server_full"}`. Ngược lại tạo phòng trong RAM, lưu mỗi `join_token` (bỏ qua bot) với `expires_at = now + token_ttl_seconds`, `used=false`. Gọi lại cùng `match_id` → trả kết quả cũ. Trả `200 {"accepted": true, "client_host": CLIENT_HOST, "client_port": CLIENT_PORT}`.
+- `POST /internal/rooms/accept`: kiểm tra secret; nhận dữ liệu lobby gồm `match_id`, `game_id`, `mode`, `region`, `player_count` và `players` cùng `join_token`. Nếu số phòng đã đạt `MAX_ROOMS` → từ chối với `{"accepted": false, "error_code": "SERVER_FULL", "reason": "server_full"}`, không tạo phòng và không lưu `join_token`. Ngược lại tạo phòng trong RAM, lưu mỗi `join_token` (bỏ qua bot) với thời hạn do mock tự chọn, `used=false`. Gọi lại cùng `match_id` → trả kết quả cũ, gồm cùng `client_host`, `client_port` và `token_ttl_seconds`. Khi chấp nhận, trả `200 {"accepted": true, "client_host": CLIENT_HOST, "client_port": CLIENT_PORT, "token_ttl_seconds": 60}`.
 
 ### 2.3. Client API giả lập (cổng 7777)
 
@@ -167,7 +167,7 @@ Nhận `SIGTERM`/`SIGINT`: nếu `DEREGISTER_ON_SHUTDOWN=true` và đã tự đ�
 
 ## 3. Checklist nghiệm thu E2E cho Phase 1
 
-Môi trường: `cp .env.example .env`, điền secret, `docker compose --profile dev up -d --build`. Test tự động trong `test/e2e` (build tag `e2e`) hoặc `scripts/e2e.sh`, dùng HTTP client cho Admin API (qua `http://127.0.0.1:8081`) và WebSocket client cho `ws://127.0.0.1:8080/ws/matchmaking`, `AUTH_MODE=mock`.
+Môi trường: `cp .env.example .env`, điền secret, `docker compose --profile dev up -d --build`. Test tự động trong `test/e2e` (build tag `e2e`) hoặc `scripts/e2e.sh`, dùng HTTP client cho Admin API (qua `http://127.0.0.1:8081`) và WebSocket client cho `ws://127.0.0.1:8080/ws/matchmaking`, `AUTH_MODE=disabled`.
 
 ### 3.1. Hạ tầng
 
@@ -194,20 +194,20 @@ Môi trường: `cp .env.example .env`, điền secret, `docker compose --profil
 - [ ] E2E-12: Tạo Registration Key cho `game_demo_1v1` (`auto_approve=true`) → `201` có `key` bắt đầu bằng `mm_reg_`; danh sách key không chứa `key`; DB chỉ có `key_hash`.
 - [ ] E2E-13: Khởi động `mock-game-server` với key → tự đăng ký, `game_servers` có bản ghi `source=auto`, `status=enabled`; audit có `server.auto_register`.
 - [ ] E2E-14: Đăng ký với key sai → `401 REGISTRATION_KEY_INVALID`; key đã thu hồi → `401 REGISTRATION_KEY_REVOKED`; key của game khác → `403 REGISTRATION_KEY_SCOPE_MISMATCH`; thiếu header → `401 REGISTRATION_KEY_MISSING`.
-- [ ] E2E-15: Đăng ký với `control_url` không truy cập được, hoặc health trả `server_id` khác → `422 SERVER_HEALTHCHECK_FAILED`, không tạo bản ghi.
+- [ ] E2E-15: Đăng ký với `health_url` không truy cập được, hoặc health trả `alive` khác `true` → `422 SERVER_HEALTHCHECK_FAILED`, không tạo bản ghi.
 - [ ] E2E-16: Key `auto_approve=false` → máy chủ vào `pending`, không được chọn để cấp phòng; `POST .../approve` → `enabled`; approve lần hai → `409 INVALID_STATUS_TRANSITION`.
 - [ ] E2E-17: Thêm máy chủ thủ công qua Admin → `source=manual`; tự đăng ký trùng `server_id` của máy chủ manual → `409 SERVER_ID_CONFLICT`.
 - [ ] E2E-18: `POST /api/admin/servers/{id}/ping` trả `health.ok=true` khi mock server chạy; dừng mock server → ping trả `health.ok=false`.
 - [ ] E2E-19: `docker compose stop mock-game-server` (gửi `SIGTERM`) với `DEREGISTER_ON_SHUTDOWN=true` → máy chủ `auto` chuyển `offline`. Khởi động lại → tự đăng ký lại, về `enabled`.
-- [ ] E2E-20: Tắt đột ngột mock server (`docker kill`, không deregister). Tạo liên tục các lobby: sau `SERVER_OFFLINE_FAILURE_THRESHOLD` lần health lỗi liên tiếp, máy chủ `auto` chuyển `offline` và có audit `server.auto_offline`; giữa các lần lỗi máy chủ có cooldown (xuất hiện trong `cooldown_servers` của overview). Máy chủ `manual` trong cùng tình huống chỉ cooldown, không `offline`.
+- [ ] E2E-20: Tắt đột ngột mock server (`docker kill`, không deregister). Tạo liên tục các lobby: sau `SERVER_OFFLINE_FAILURE_THRESHOLD` lần health lỗi liên tiếp, máy chủ `auto` chuyển `offline` và có audit `server.auto_offline`; giữa các lần lỗi máy chủ có cooldown (xuất hiện trong `cooldown_servers` của overview). Máy chủ `manual` trong cùng tình huống cũng chuyển `offline`. Ping thành công hoặc Admin đổi trạng thái đưa máy chủ `manual` đang `offline` về `enabled`.
 
 ### 3.5. Tìm trận & vào phòng
 
-- [ ] E2E-21: Hai client kết nối WebSocket, gửi `find_match` với `mock:u_101:1000` và `mock:u_204:1050` → mỗi client nhận `queued` có `ticket_id`.
+- [ ] E2E-21: Hai client kết nối WebSocket, gửi `find_match` với `user_data` có `mmr` lần lượt 1000 và 1050 → mỗi client nhận `queued` có `ticket_id`.
 - [ ] E2E-22: Trong vài giây, cả hai nhận `match_found` cùng `match_id`, `server_id=mock-gs-01`, `join_token` khác nhau, `expires_at` khoảng 60s sau, `team` lần lượt 1 và 2.
 - [ ] E2E-23: Mỗi client gọi `POST http://127.0.0.1:7777/join` với `join_token` của mình → `200 ok=true`. Gọi lại cùng token → `409 TOKEN_ALREADY_USED`. Token bịa → `404 TOKEN_NOT_FOUND`.
-- [ ] E2E-24: `join_token` quá 60s mới dùng → `410 TOKEN_EXPIRED` (có thể test bằng `JOIN_TOKEN_TTL_SEC` nhỏ hơn nếu muốn chạy nhanh, nhưng mặc định phải là 60).
-- [ ] E2E-25: Token `mock:invalid` → `INVALID_TOKEN`; `mock:banned:u_9` → `USER_BANNED`; payload thiếu `game_id` → `INVALID_PAYLOAD`.
+- [ ] E2E-24: `join_token` quá thời hạn do mock game server chọn mới dùng → `410 TOKEN_EXPIRED`. `expires_at` trong `match_found` khớp với `token_ttl_seconds` mà mock trả về; nếu mock không trả `token_ttl_seconds` thì `expires_at` là `null`.
+- [ ] E2E-25: Khi `AUTH_MODE=enabled`, token không hợp lệ → `INVALID_TOKEN` và đóng kết nối; tài khoản bị ban → `USER_BANNED` và đóng kết nối; payload thiếu `game_id` → `INVALID_PAYLOAD`. Khi `AUTH_MODE=disabled`, `find_match` thiếu `user_data` → `INVALID_PAYLOAD`.
 - [ ] E2E-26: Cùng `user_id` gửi `find_match` lần hai trên kết nối khác → `ALREADY_IN_QUEUE`. Sau khi hủy ticket đầu, tìm lại được.
 - [ ] E2E-27: `cancel_match` → `canceled` với `reason=client_cancel`; sau đó người chơi khác tìm trận không bị ghép với người đã hủy.
 - [ ] E2E-28: Client đóng kết nối khi đang chờ → ticket bị hủy; client khác cùng `user_id` tìm trận được ngay (khóa đã được giải phóng).
