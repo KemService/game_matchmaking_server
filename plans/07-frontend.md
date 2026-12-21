@@ -1,6 +1,6 @@
 # Bước 07 — frontend
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 01 và bước 02. Client Open Match ở `internal/openmatch/client.go` có thể đã được tạo ở bước 06; nếu chưa có thì tạo trong bước này.
 
@@ -134,13 +134,13 @@ Message lỗi:
 
 ## Điều kiện hoàn thành
 
-- [ ] Mock auth và gRPC auth dùng cùng interface.
-- [ ] `find_match` theo đúng thứ tự kiểm tra và không tin `user_id`/`mmr` từ client.
-- [ ] Ticket được tạo rồi kích hoạt.
-- [ ] Một user chỉ có một ticket hoạt động cho mỗi game.
-- [ ] Kết quả Pub/Sub tới đúng kết nối.
-- [ ] Hủy và ngắt kết nối giải phóng khóa.
-- [ ] `go build ./...` thành công.
+- [x] Mock auth và gRPC auth dùng cùng interface.
+- [x] `find_match` theo đúng thứ tự kiểm tra và không tin `user_id`/`mmr` từ client.
+- [x] Ticket được tạo rồi kích hoạt.
+- [x] Một user chỉ có một ticket hoạt động cho mỗi game.
+- [x] Kết quả Pub/Sub tới đúng kết nối.
+- [x] Hủy và ngắt kết nối giải phóng khóa.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
