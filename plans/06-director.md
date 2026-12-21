@@ -1,6 +1,6 @@
 # Bước 06 — director
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 02 và bước 05.
 
@@ -95,12 +95,12 @@ Payload lỗi:
 
 ## Điều kiện hoàn thành
 
-- [ ] Chỉ instance giữ khóa chu kỳ mới ghép trận.
-- [ ] Match gọi allocate và publish `match_found` riêng cho từng ticket.
-- [ ] Health lỗi gây cooldown; máy chủ auto lỗi liên tiếp đủ ngưỡng chuyển offline; máy chủ manual không tự offline.
-- [ ] Thiếu máy chủ thì kích hoạt lại ticket và hết grace thì báo `NO_SERVER_AVAILABLE`.
-- [ ] Timeout hàng đợi và game/mode bị tắt được xử lý.
-- [ ] `go build ./...` thành công.
+- [x] Chỉ instance giữ khóa chu kỳ mới ghép trận.
+- [x] Match gọi allocate và publish `match_found` riêng cho từng ticket.
+- [x] Health lỗi gây cooldown; máy chủ auto lỗi liên tiếp đủ ngưỡng chuyển offline; máy chủ manual không tự offline.
+- [x] Thiếu máy chủ thì kích hoạt lại ticket và hết grace thì báo `NO_SERVER_AVAILABLE`.
+- [x] Timeout hàng đợi và game/mode bị tắt được xử lý.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 
