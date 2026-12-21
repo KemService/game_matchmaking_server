@@ -1,6 +1,6 @@
 # Bước 05 — mmf
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 02.
 
@@ -90,14 +90,14 @@ Bot có `ticket_id` rỗng, `user_id` dạng `bot_<n>`, `is_bot=true`.
 
 ## Unit test
 
-- [ ] 1v1 ghép hai người có MMR nằm trong khoảng cho phép.
-- [ ] Chưa đủ người thì không tạo match.
-- [ ] MMR 1000 và 1180, `initial_mmr_range=100`, `expand_step=50`, `expand_interval_sec=10`: chưa ghép lúc mới vào; sau 20 giây thì ghép.
-- [ ] Mode 2v2 chia 4 người thành hai đội, MMR cân bằng theo round-robin.
-- [ ] Bot fill khi anchor chờ quá `max_wait_sec` và mode cho phép.
-- [ ] Ticket khác `region` không bị ghép chung.
-- [ ] Mode tắt hoặc game tắt thì không trả match.
-- [ ] Một ticket không xuất hiện trong hai match.
+- [x] 1v1 ghép hai người có MMR nằm trong khoảng cho phép.
+- [x] Chưa đủ người thì không tạo match.
+- [x] MMR 1000 và 1180, `initial_mmr_range=100`, `expand_step=50`, `expand_interval_sec=10`: chưa ghép lúc mới vào; sau 20 giây thì ghép.
+- [x] Mode 2v2 chia 4 người thành hai đội, MMR cân bằng theo round-robin.
+- [x] Bot fill khi anchor chờ quá `max_wait_sec` và mode cho phép.
+- [x] Ticket khác `region` không bị ghép chung.
+- [x] Mode tắt hoặc game tắt thì không trả match.
+- [x] Một ticket không xuất hiện trong hai match.
 
 ## Health
 
@@ -105,11 +105,11 @@ Bot có `ticket_id` rỗng, `user_id` dạng `bot_<n>`, `is_bot=true`.
 
 ## Điều kiện hoàn thành
 
-- [ ] gRPC server đăng ký `MatchMakingFunctionService`.
-- [ ] Chunk được gom trước khi ghép.
-- [ ] Kết quả có roster và `mm.result` đúng cấu trúc.
-- [ ] Các ca unit test ở trên được viết thành file test.
-- [ ] `go build ./...` thành công.
+- [x] gRPC server đăng ký `MatchMakingFunctionService`.
+- [x] Chunk được gom trước khi ghép.
+- [x] Kết quả có roster và `mm.result` đúng cấu trúc.
+- [x] Các ca unit test ở trên được viết thành file test.
+- [x] `go build ./...` thành công.
 
 ## Kiểm tra
 

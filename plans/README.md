@@ -21,7 +21,7 @@ Phase 2 (Ready Check, party, dodge penalty, metrics, Kubernetes) không thuộc 
 | 02 | [02-postgresql-redis.md](02-postgresql-redis.md) | 01 | Hoàn thành |
 | 03 | [03-admin-api.md](03-admin-api.md) | 02 | Hoàn thành |
 | 04 | [04-admin-web.md](04-admin-web.md) | 03 | Hoàn thành |
-| 05 | [05-mmf.md](05-mmf.md) | 02 | Chưa làm |
+| 05 | [05-mmf.md](05-mmf.md) | 02 | Hoàn thành |
 | 06 | [06-director.md](06-director.md) | 02, 05 | Chưa làm |
 | 07 | [07-frontend.md](07-frontend.md) | 01, 02 | Chưa làm |
 | 08 | [08-mock-game-server.md](08-mock-game-server.md) | 01, 03 | Chưa làm |
