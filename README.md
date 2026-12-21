@@ -81,7 +81,7 @@ docker compose ps
 
 ## Tích hợp Game Logic Server
 
-Game Logic Server tự cung cấp hai endpoint trong mạng nội bộ. `health_url` là URL đầy đủ của `GET /internal/health`; `accept_url` là URL đầy đủ của `POST /internal/rooms/accept`. Mọi request tới hai endpoint này phải có header `X-Game-Server-Secret: <GAME_SERVER_SECRET>`; sai hoặc thiếu secret thì trả `401`.
+Game Logic Server tự cung cấp hai endpoint trong mạng nội bộ. `health_url` là URL đầy đủ nhận `GET` để kiểm tra máy chủ còn sống; `accept_url` là URL đầy đủ nhận `POST` để máy chủ nhận lobby. Hai URL này có thể dùng bất kỳ đường dẫn nào. Các đường dẫn `/internal/health` và `/internal/rooms/accept` dưới đây là đường dẫn mặc định của mock-game-server. Mọi request tới hai endpoint này phải có header `X-Game-Server-Secret: <GAME_SERVER_SECRET>`; sai hoặc thiếu secret thì trả `401`.
 
 ### `GET /internal/health`
 

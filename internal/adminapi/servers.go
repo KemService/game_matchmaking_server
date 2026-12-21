@@ -145,13 +145,13 @@ func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f 
 	if !checkString("health_url", &f.HealthURL, required, func(s string) bool {
 		_, err := servers.ValidateHealthURL(s)
 		return err == nil
-	}, "health_url must be a full http:// or https:// URL ending with /internal/health, without userinfo, query or fragment") {
+	}, "health_url must be a full http:// or https:// URL, without userinfo, query or fragment") {
 		return false
 	}
 	if !checkString("accept_url", &f.AcceptURL, required, func(s string) bool {
 		_, err := servers.ValidateAcceptURL(s)
 		return err == nil
-	}, "accept_url must be a full http:// or https:// URL ending with /internal/rooms/accept, without userinfo, query or fragment") {
+	}, "accept_url must be a full http:// or https:// URL, without userinfo, query or fragment") {
 		return false
 	}
 	f.HealthURL = strings.TrimSpace(f.HealthURL)
@@ -201,11 +201,11 @@ func (a *API) apiURLTaken(w http.ResponseWriter, r *http.Request, healthURL, acc
 
 // checkAPIURLCIDRs kiểm tra host của hai URL thuộc CIDR cho phép.
 func (a *API) checkAPIURLCIDRs(w http.ResponseWriter, r *http.Request, healthURL, acceptURL, invalidCode string) bool {
-	for _, item := range []struct{ field, value, path string }{
-		{"health_url", healthURL, servers.HealthPath},
-		{"accept_url", acceptURL, servers.AcceptPath},
+	for _, item := range []struct{ field, value string }{
+		{"health_url", healthURL},
+		{"accept_url", acceptURL},
 	} {
-		if err := servers.CheckAPIURL(r.Context(), item.field, item.value, item.path, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
+		if err := servers.CheckAPIURL(r.Context(), item.field, item.value, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
 			if invalidCode == "INVALID_PAYLOAD" {
 				writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error(), map[string]string{"field": item.field})
 			} else {

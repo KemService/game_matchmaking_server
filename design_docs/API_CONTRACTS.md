@@ -23,7 +23,7 @@ Tài liệu này đặc tả **chính xác ở mức wire** mọi giao tiếp gi
 {
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "health_url must be a full http:// or https:// URL ending with /internal/health, without userinfo, query or fragment",
+    "message": "health_url must be a full http:// or https:// URL, without userinfo, query or fragment",
     "details": { "field": "health_url" }
   }
 }
@@ -302,7 +302,7 @@ Khi `AUTH_MODE=disabled`, `frontend` không gọi `user_service`; `user_data` l�
 
 ## 3. director / admin-api → Game Logic Server (HTTP/JSON)
 
-Game Logic Server PHẢI phục vụ 2 endpoint trong mạng nội bộ: `health_url` là URL đầy đủ của `GET /internal/health`, và `accept_url` là URL đầy đủ của `POST /internal/rooms/accept`. Mọi request đều có header:
+Game Logic Server PHẢI phục vụ 2 endpoint trong mạng nội bộ tại các URL đầy đủ đã đăng ký: `health_url` nhận `GET` để kiểm tra máy chủ còn sống, và `accept_url` nhận `POST` để máy chủ nhận lobby. Hai URL này có thể dùng bất kỳ đường dẫn nào. Các đường dẫn `/internal/health` và `/internal/rooms/accept` dưới đây là đường dẫn mặc định của mock-game-server. Mọi request đều có header:
 
 ```http
 X-Game-Server-Secret: <GAME_SERVER_SECRET>
@@ -442,8 +442,8 @@ Request:
 | `server_id` | string | Có | Định dạng `server_id` ở mục 0. Nên ổn định qua các lần khởi động lại (ví dụ theo tên StatefulSet/hostname). |
 | `game_id` | string | Có | Phải trùng phạm vi của key. |
 | `region` | string | Không | Mặc định `DEFAULT_REGION`; nếu key giới hạn region thì phải trùng. |
-| `health_url` | string | Có | URL đầy đủ của `GET /internal/health`, dùng `http://` hoặc `https://`, đường dẫn kết thúc bằng `/internal/health`, không userinfo/query/fragment. Mỗi `health_url` chỉ được thuộc một máy chủ. |
-| `accept_url` | string | Có | URL đầy đủ của `POST /internal/rooms/accept`, dùng `http://` hoặc `https://`, đường dẫn kết thúc bằng `/internal/rooms/accept`, không userinfo/query/fragment. Mỗi `accept_url` chỉ được thuộc một máy chủ. |
+| `health_url` | string | Có | URL đầy đủ dùng để kiểm tra máy chủ còn sống bằng `GET`, dùng `http://` hoặc `https://`, không userinfo/query/fragment. Đường dẫn có thể là bất kỳ đường dẫn nào. Mỗi `health_url` chỉ được thuộc một máy chủ. |
+| `accept_url` | string | Có | URL đầy đủ dùng để yêu cầu máy chủ nhận lobby bằng `POST`, dùng `http://` hoặc `https://`, không userinfo/query/fragment. Đường dẫn có thể là bất kỳ đường dẫn nào. Mỗi `accept_url` chỉ được thuộc một máy chủ. |
 
 `client_host`, `client_port` và `max_rooms` không thuộc dữ liệu đăng ký. Nếu request cũ vẫn gửi chúng, các trường đó được bỏ qua. Địa chỉ client do Game Logic Server trả về khi chấp nhận lobby, và giới hạn số phòng do chính Game Logic Server quyết định khi trả lời `POST /internal/rooms/accept`.
 

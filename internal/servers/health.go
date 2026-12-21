@@ -25,11 +25,6 @@ const (
 	maxHealthBody = 64 << 10
 )
 
-const (
-	HealthPath = "/internal/health"
-	AcceptPath = "/internal/rooms/accept"
-)
-
 var apiURLPattern = regexp.MustCompile(`^https?://[^/?#@]+(/[^?#]*)?$`)
 
 // ErrURLNotAllowed được trả về khi host của URL nằm ngoài các CIDR cho phép.
@@ -60,9 +55,9 @@ func SecretEqual(got, want string) bool {
 }
 
 // ValidateAPIURL kiểm tra URL đầy đủ của một API: chỉ dùng http hoặc https,
-// không có userinfo, query, fragment, và đường dẫn phải kết thúc bằng expectedPath.
-func ValidateAPIURL(field, raw, expectedPath string) (*url.URL, error) {
-	invalid := field + " must be a full http:// or https:// URL ending with " + expectedPath + ", without userinfo, query or fragment"
+// không có userinfo, query hoặc fragment. Đường dẫn của URL có thể là bất kỳ đường dẫn nào.
+func ValidateAPIURL(field, raw string) (*url.URL, error) {
+	invalid := field + " must be a full http:// or https:// URL, without userinfo, query or fragment"
 	if !apiURLPattern.MatchString(raw) {
 		return nil, errors.New(invalid)
 	}
@@ -79,21 +74,17 @@ func ValidateAPIURL(field, raw, expectedPath string) (*url.URL, error) {
 	if u.Hostname() == "" {
 		return nil, errors.New(field + " must contain a host")
 	}
-	path := strings.TrimRight(u.Path, "/")
-	if path != expectedPath && !strings.HasSuffix(path, expectedPath) {
-		return nil, errors.New(invalid)
-	}
 	return u, nil
 }
 
 // ValidateHealthURL kiểm tra health_url.
 func ValidateHealthURL(raw string) (*url.URL, error) {
-	return ValidateAPIURL("health_url", raw, HealthPath)
+	return ValidateAPIURL("health_url", raw)
 }
 
 // ValidateAcceptURL kiểm tra accept_url.
 func ValidateAcceptURL(raw string) (*url.URL, error) {
-	return ValidateAPIURL("accept_url", raw, AcceptPath)
+	return ValidateAPIURL("accept_url", raw)
 }
 
 func parseCIDRs(cidrs []string) ([]netip.Prefix, error) {
@@ -148,8 +139,8 @@ func ResolveAllowed(ctx context.Context, u *url.URL, cidrs []string) ([]netip.Ad
 }
 
 // CheckAPIURL kiểm tra định dạng URL đầy đủ và CIDR cho phép.
-func CheckAPIURL(ctx context.Context, field, raw, expectedPath string, cidrs []string) error {
-	u, err := ValidateAPIURL(field, raw, expectedPath)
+func CheckAPIURL(ctx context.Context, field, raw string, cidrs []string) error {
+	u, err := ValidateAPIURL(field, raw)
 	if err != nil {
 		return err
 	}

@@ -120,8 +120,8 @@ CREATE TABLE IF NOT EXISTS game_servers (
     game_id              TEXT NOT NULL REFERENCES games (game_id) ON DELETE CASCADE,
     region               TEXT NOT NULL,
     source               TEXT NOT NULL,
-    health_url           TEXT NOT NULL,          -- URL đầy đủ của GET /internal/health
-    accept_url           TEXT NOT NULL,          -- URL đầy đủ của POST /internal/rooms/accept
+    health_url           TEXT NOT NULL,          -- URL đầy đủ dùng để kiểm tra máy chủ còn sống
+    accept_url           TEXT NOT NULL,          -- URL đầy đủ dùng để yêu cầu máy chủ nhận lobby
     status               TEXT NOT NULL DEFAULT 'enabled',
     metadata_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     registration_key_id  UUID REFERENCES registration_keys (id) ON DELETE SET NULL,
@@ -132,8 +132,8 @@ CREATE TABLE IF NOT EXISTS game_servers (
     CONSTRAINT game_servers_region_format CHECK (region ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
     CONSTRAINT game_servers_source_check CHECK (source IN ('manual', 'auto')),
     CONSTRAINT game_servers_status_check CHECK (status IN ('enabled', 'draining', 'disabled', 'pending', 'offline')),
-    CONSTRAINT game_servers_health_url_format CHECK (health_url ~ '^https?://[^/?#@]+/([^?#]*/)?internal/health/?$'),
-    CONSTRAINT game_servers_accept_url_format CHECK (accept_url ~ '^https?://[^/?#@]+/([^?#]*/)?internal/rooms/accept/?$'),
+    CONSTRAINT game_servers_health_url_format CHECK (health_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_accept_url_format CHECK (accept_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_metadata_is_object CHECK (jsonb_typeof(metadata_json) = 'object'),
     CONSTRAINT game_servers_manual_not_pending CHECK (NOT (source = 'manual' AND status = 'pending'))
 );
@@ -186,8 +186,8 @@ Bảng `game_servers` trong `migrations/001_init.sql` lưu hai URL đầy đủ:
 
 - Địa chỉ client do Game Logic Server trả về khi chấp nhận lobby qua `POST /internal/rooms/accept`. Giới hạn số phòng do chính Game Logic Server quyết định.
 - `health_url` và `accept_url` đều `NOT NULL`.
-- `game_servers_health_url_format`: `health_url` là URL `http`/`https` có đường dẫn kết thúc bằng `/internal/health`.
-- `game_servers_accept_url_format`: `accept_url` là URL `http`/`https` có đường dẫn kết thúc bằng `/internal/rooms/accept`.
+- `game_servers_health_url_format`: `health_url` là URL `http`/`https`, không có userinfo, query hoặc fragment. Đường dẫn có thể là bất kỳ đường dẫn nào.
+- `game_servers_accept_url_format`: `accept_url` là URL `http`/`https`, không có userinfo, query hoặc fragment. Đường dẫn có thể là bất kỳ đường dẫn nào.
 - Unique index `game_servers_health_url_normalized_uq` và `game_servers_accept_url_normalized_uq` trên URL sau khi bỏ dấu `/` cuối và chuyển về chữ thường, để hai yêu cầu đồng thời không cùng lưu một URL. Hai URL chỉ khác dấu `/` cuối hoặc chữ hoa/thường được coi là trùng.
 - `game_servers_manual_not_pending`: máy chủ `source=manual` không được có trạng thái `pending`, và được có trạng thái `offline`.
 
