@@ -57,3 +57,6 @@ web/admin/dist/
 # Editor/IDE
 # .idea/
 # .vscode/
+.cursor
+graphify-out
+.graphifyignore
