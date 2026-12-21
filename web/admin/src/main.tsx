@@ -1,0 +1,96 @@
+import { StrictMode, useCallback, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { api } from './api/client'
+import type { AdminUser } from './api/types'
+import { Layout } from './components/Layout'
+import { AuditLogs } from './pages/AuditLogs'
+import { ChangePassword } from './pages/ChangePassword'
+import { GameDetail } from './pages/GameDetail'
+import { Games } from './pages/Games'
+import { Login } from './pages/Login'
+import { Overview } from './pages/Overview'
+import { Servers } from './pages/Servers'
+import { navigate, useLocation } from './router'
+import './styles.css'
+
+function decodeParam(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+function routeContent(path: string) {
+  if (path === '/') return <Overview />
+  if (path === '/games') return <Games />
+  const detail = path.match(/^\/games\/([^/]+)\/?$/)
+  if (detail) {
+    const gameId = decodeParam(detail[1])
+    return <GameDetail key={gameId} gameId={gameId} />
+  }
+  if (path === '/servers') return <Servers />
+  if (path === '/audit-logs') return <AuditLogs />
+  if (path === '/account/password') return <ChangePassword />
+  return (
+    <div>
+      <h1>Không tìm thấy trang</h1>
+      <p>
+        <a href="/">Về trang tổng quan</a>
+      </p>
+    </div>
+  )
+}
+
+type AuthState = { status: 'loading' } | { status: 'anonymous' } | { status: 'authenticated'; user: AdminUser }
+
+function App() {
+  const location = useLocation()
+  const path = location.split('?')[0].replace(/\/+$/, '') || '/'
+  const [auth, setAuth] = useState<AuthState>({ status: 'loading' })
+  const [checkKey, setCheckKey] = useState(0)
+
+  const refreshUser = useCallback(() => setCheckKey((k) => k + 1), [])
+
+  useEffect(() => {
+    let cancelled = false
+    if (path === '/login') {
+      setAuth({ status: 'anonymous' })
+      return
+    }
+    api
+      .me()
+      .then((user) => {
+        if (!cancelled) setAuth({ status: 'authenticated', user })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setAuth({ status: 'anonymous' })
+        if (window.location.pathname !== '/login') navigate('/login', true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [path, checkKey])
+
+  if (path === '/login') {
+    return <Login onLoggedIn={refreshUser} />
+  }
+  if (auth.status === 'loading') {
+    return <div className="center-page muted">Đang tải…</div>
+  }
+  if (auth.status === 'anonymous') {
+    return <div className="center-page muted">Đang chuyển tới trang đăng nhập…</div>
+  }
+  return (
+    <Layout user={auth.user} path={path}>
+      {routeContent(path)}
+    </Layout>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

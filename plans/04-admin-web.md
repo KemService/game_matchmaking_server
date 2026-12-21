@@ -1,6 +1,6 @@
 # Bước 04 — admin-web
 
-**Trạng thái:** Chưa làm
+**Trạng thái:** Hoàn thành
 
 **Phụ thuộc:** bước 03, để có contract API mà giao diện gọi.
 
@@ -95,12 +95,12 @@ server {
 
 ## Điều kiện hoàn thành
 
-- [ ] Đủ 7 route trong bảng trang.
-- [ ] Request API gửi cookie và header chống CSRF.
-- [ ] `401` đưa người dùng về `/login`.
-- [ ] Key mới chỉ hiện trong hộp thoại lúc tạo.
-- [ ] Nginx phục vụ SPA và proxy `/api/`.
-- [ ] `npm run build` trong `web/admin` thành công.
+- [x] Đủ 7 route trong bảng trang.
+- [x] Request API gửi cookie và header chống CSRF.
+- [x] `401` đưa người dùng về `/login`.
+- [x] Key mới chỉ hiện trong hộp thoại lúc tạo.
+- [x] Nginx phục vụ SPA và proxy `/api/`.
+- [x] `npm run build` trong `web/admin` thành công.
 
 ## Kiểm tra
 
