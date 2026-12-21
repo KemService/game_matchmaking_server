@@ -17,29 +17,19 @@ proto:
 lint:
 	go vet ./...
 
-ifeq ($(wildcard docker-compose.yml),)
 up:
-	@echo "make up thuoc buoc sau: docker-compose.yml chua duoc tao."
-	@exit 1
+	docker compose up -d --build
 
 down:
-	@echo "make down thuoc buoc sau: docker-compose.yml chua duoc tao."
-	@exit 1
+	docker compose --profile dev down
 
 dev:
-	@echo "make dev thuoc buoc sau: docker-compose.yml chua duoc tao."
-	@exit 1
-else
-up:
-	docker compose up -d
+	docker compose --profile dev up -d --build
 
-down:
-	docker compose down
-
-dev:
-	docker compose --profile dev up -d
-endif
-
+ifeq ($(OS),Windows_NT)
 e2e:
-	@echo "make e2e thuoc buoc sau: scripts/e2e.sh chua duoc tao."
-	@exit 1
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e.ps1
+else
+e2e:
+	sh scripts/e2e.sh
+endif

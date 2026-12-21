@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
@@ -64,6 +65,13 @@ func MMFSpec(addr string) (*pb.MatchmakingFunctionSpec, error) {
 	}
 	if host == "" {
 		return nil, fmt.Errorf("MMF_ADDR must include a host")
+	}
+	// om-core phân tích địa chỉ MMF bằng url.Parse("<host>:<port>"). Nếu host
+	// không có scheme, "mmf" bị hiểu là scheme và phần host thành rỗng, nên
+	// om-core không kết nối được tới MMF. Thêm "http://" để giữ kết nối gRPC
+	// không TLS và có host hợp lệ, giống ví dụ trong tài liệu API của Open Match 2.
+	if !strings.Contains(host, "://") {
+		host = "http://" + host
 	}
 	return &pb.MatchmakingFunctionSpec{
 		Name: "mmf",

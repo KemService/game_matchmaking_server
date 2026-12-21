@@ -145,6 +145,11 @@ func receiveChunks(stream pb.MatchMakingFunctionService_RunServer) ([]*pb.Chunke
 			expected = req.GetNumChunks()
 		}
 		chunks = append(chunks, req)
+		// om-core không đóng phía gửi của stream sau khi gửi hết chunk, nên MMF
+		// dừng nhận khi đã đủ num_chunks thay vì chờ EOF.
+		if expected > 0 && int32(len(chunks)) >= expected {
+			break
+		}
 	}
 	if expected > 1 && int32(len(chunks)) < expected {
 		return nil, status.Errorf(codes.InvalidArgument, "incomplete profile: received %d of %d chunks", len(chunks), expected)

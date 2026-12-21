@@ -25,7 +25,7 @@ Phase 2 (Ready Check, party, dodge penalty, metrics, Kubernetes) không thuộc 
 | 06 | [06-director.md](06-director.md) | 02, 05 | Hoàn thành |
 | 07 | [07-frontend.md](07-frontend.md) | 01, 02 | Hoàn thành |
 | 08 | [08-mock-game-server.md](08-mock-game-server.md) | 01, 03 | Hoàn thành |
-| 09 | [09-docker-e2e.md](09-docker-e2e.md) | 03–08 | Chưa làm |
+| 09 | [09-docker-e2e.md](09-docker-e2e.md) | 03–08 | Hoàn thành |
 
 Trạng thái dùng một trong các giá trị: `Chưa làm`, `Đang làm`, `Hoàn thành`.
 
