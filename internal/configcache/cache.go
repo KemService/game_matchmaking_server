@@ -26,12 +26,15 @@ type Source interface {
 
 // Game là cấu hình game trong cache.
 type Game struct {
-	GameID    string       `json:"game_id"`
-	GameCode  string       `json:"game_code"`
-	Name      string       `json:"name"`
-	Status    string       `json:"status"`
-	Modes     []games.Mode `json:"modes"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	AutoMatchDisabled bool            `json:"auto_match_disabled"`
+	RoomsEnabled      bool            `json:"rooms_enabled"`
+	RoomModes         json.RawMessage `json:"room_modes"`
+	GameID            string          `json:"game_id"`
+	GameCode          string          `json:"game_code"`
+	Name              string          `json:"name"`
+	Status            string          `json:"status"`
+	Modes             []games.Mode    `json:"modes"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 // FindMode tìm mode theo mode_id.
@@ -172,7 +175,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			}
 			for _, g := range dbGames {
 				cfg := redisstore.GameConfig{
-					GameID:    g.GameID,
+					GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
 					GameCode:  g.GameCode,
 					Name:      g.Name,
 					Status:    g.Status,
@@ -210,17 +213,21 @@ func (c *Cache) Reload(ctx context.Context) error {
 
 	gameMap := make(map[string]Game, len(redisGames))
 	for _, g := range redisGames {
-		modes, err := games.ParseModes(g.Modes)
-		if err != nil {
-			// Keep the game visible while invalid modes stay unavailable.
-			c.logger.Warn("game modes unavailable", "game_id", g.GameID, "error", err.Error())
+		var modes []games.Mode
+		if !g.AutoMatchDisabled {
+			var err error
+			modes, err = games.ParseModes(g.Modes)
+			if err != nil {
+				// Keep the game visible while invalid modes stay unavailable.
+				c.logger.Warn("game modes unavailable", "game_id", g.GameID, "error", err.Error())
+			}
 		}
 		gameCode := g.GameCode
 		if gameCode == "" {
 			gameCode = g.GameID
 		}
 		gameMap[g.GameID] = Game{
-			GameID:    g.GameID,
+			GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
 			GameCode:  gameCode,
 			Name:      g.Name,
 			Status:    g.Status,

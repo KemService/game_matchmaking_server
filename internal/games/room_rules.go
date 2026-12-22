@@ -1,0 +1,59 @@
+package games
+
+import (
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
+)
+
+type RoomRules struct {
+	TeamCount      int              `json:"team_count"`
+	PlayersPerTeam int              `json:"players_per_team"`
+	AllowBots      bool             `json:"allow_bots"`
+	ValidateStart  func([]int) bool `json:"-"`
+}
+
+type roomAlgorithm struct {
+	schema   matchmaking.Schema
+	validate func([]int) bool
+}
+
+var roomAlgorithms = []roomAlgorithm{{
+	schema: matchmaking.Schema{ID: "each_team_occupied", Name: "Mỗi đội có thành viên", Fields: append(
+		append([]matchmaking.Field{}, lobby.TeamFields[:2]...),
+		matchmaking.Field{Key: "allow_bots", Label: "Cho phép bot", Group: "Đội", Type: "boolean", Default: false},
+	)},
+	validate: func(counts []int) bool {
+		for _, count := range counts {
+			if count == 0 {
+				return false
+			}
+		}
+		return true
+	},
+}}
+
+func RoomSchemas() []matchmaking.Schema {
+	schemas := make([]matchmaking.Schema, 0, len(roomAlgorithms))
+	for _, algorithm := range roomAlgorithms {
+		schemas = append(schemas, algorithm.schema)
+	}
+	return schemas
+}
+
+func (m Mode) RoomRules() (RoomRules, error) {
+	for _, algorithm := range roomAlgorithms {
+		if algorithm.schema.ID != m.Algorithm {
+			continue
+		}
+		var rules RoomRules
+		if err := lobby.ParseConfig(m.AlgorithmConfig, algorithm.schema.Fields, &rules); err != nil {
+			return rules, err
+		}
+		if rules.TeamCount*rules.PlayersPerTeam > 200 {
+			return rules, &matchmaking.ConfigError{Field: "players_per_team", Message: "room size must not exceed 200"}
+		}
+		rules.ValidateStart = algorithm.validate
+		return rules, nil
+	}
+	return RoomRules{}, &matchmaking.ConfigError{Field: "algorithm", Message: "unsupported room algorithm"}
+}

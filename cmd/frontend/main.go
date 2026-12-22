@@ -14,6 +14,7 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/config"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/director"
 	"github.com/KemNetServices/game_matchmaking_server/internal/frontend"
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/logging"
@@ -105,7 +106,12 @@ func run() error {
 
 	ticketTTL := time.Duration(cfg.TicketStateTTLSec) * time.Second
 	frontendID := frontend.NewFrontendID()
+	var roomAllocator frontend.RoomAllocator
+	if cfg.GameServerSecret != "" {
+		roomAllocator = director.NewAllocator(rdb, cache, repo, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, cfg.ServerOfflineFailureThreshold, logger)
+	}
 	svc := frontend.NewServer(rdb, tickets.NewStore(rdb, ticketTTL), cache, om, authClient, frontend.Options{
+		RoomAllocator:       roomAllocator,
 		FrontendID:          frontendID,
 		AuthEnabled:         cfg.AuthMode == "enabled",
 		DefaultRegion:       cfg.DefaultRegion,
@@ -121,6 +127,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	svc.Register(mux)
+	go svc.RunRoomCleanup(ctx)
 
 	listener, err := net.Listen("tcp", cfg.FrontendHTTPAddr)
 	if err != nil {

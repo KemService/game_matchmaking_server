@@ -49,6 +49,7 @@ type TicketClient interface {
 
 // Options là cấu hình WebSocket của frontend.
 type Options struct {
+	RoomAllocator       RoomAllocator
 	FrontendID          string
 	AuthEnabled         bool
 	DefaultRegion       string
@@ -266,6 +267,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	go c.idleLoop()
 	c.readLoop()
 	c.cancelQueued("disconnect")
+	c.disconnectRoom()
 }
 
 type activeTicket struct {
@@ -290,7 +292,12 @@ type conn struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	writeMu sync.Mutex
+	writeMu     sync.Mutex
+	inRoom      atomicBool
+	roomSession string
+	roomSub     *redis.PubSub
+	roomGame    string
+	roomID      string
 
 	mu     sync.Mutex
 	ticket *activeTicket
@@ -429,7 +436,7 @@ func (c *conn) idleLoop() {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			if c.hasQueuedTicket() {
+			if c.hasQueuedTicket() || c.inRoom.Load() {
 				continue
 			}
 			idle := time.Since(time.Unix(0, c.lastActivity.Load()))
@@ -466,6 +473,8 @@ func (c *conn) handleMessage(data []byte) {
 		return
 	}
 	switch msg.Type {
+	case "create_room", "join_room", "list_rooms", "leave_room", "kick_room_member", "rotate_room_code", "change_room_team", "add_room_bot", "remove_room_bot", "start_room", "room_ready":
+		c.handleRoom(msg, fields)
 	case "find_match":
 		c.handleFindMatch(msg, fields)
 	case "cancel_match":
@@ -564,7 +573,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		c.sendError(CodeGameNotFound, "game not found", nil)
 		return
 	}
-	if game.Status != "enabled" {
+	if game.Status != "enabled" || game.AutoMatchDisabled {
 		c.sendError(CodeGameDisabled, "game is disabled", nil)
 		return
 	}

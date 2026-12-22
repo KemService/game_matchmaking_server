@@ -241,7 +241,7 @@ func (d *Director) cycle(ctx context.Context) error {
 
 func (d *Director) queueEnabled(gameID, modeID string) bool {
 	game, ok := d.cache.Game(gameID)
-	if !ok || game.Status != "enabled" {
+	if !ok || game.Status != "enabled" || game.AutoMatchDisabled {
 		return false
 	}
 	mode, ok := game.FindMode(modeID)
@@ -343,7 +343,7 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		return err
 	}
 	game, ok := d.cache.Game(key.gameID)
-	if !ok || game.Status != "enabled" || result.GameID != key.gameID || result.Mode != key.mode || result.Region != key.region {
+	if !ok || game.Status != "enabled" || game.AutoMatchDisabled || result.GameID != key.gameID || result.Mode != key.mode || result.Region != key.region {
 		return nil
 	}
 	mode, ok := game.FindMode(key.mode)
@@ -630,7 +630,7 @@ func (d *Director) failTicket(ctx context.Context, st *tickets.State, code strin
 
 func (d *Director) unavailableCode(st *tickets.State) string {
 	game, ok := d.cache.Game(st.GameID)
-	if !ok || game.Status != "enabled" {
+	if !ok || game.Status != "enabled" || game.AutoMatchDisabled {
 		return CodeGameDisabled
 	}
 	mode, ok := game.FindMode(st.Mode)

@@ -251,3 +251,31 @@ Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn
 Khi xác thực thành công, `user_id` và `user_data` lấy từ `user_service`. Dữ liệu danh tính do client gửi lên không được dùng.
 
 Thuật toán MMR đọc `mmr` từ `user_data`. Khi bật xác thực, điểm đến từ User Service. Khi tắt xác thực, điểm đến từ client và server vẫn tự tạo `user_id`. Điểm thiếu hoặc sai kiểu được tính là 0. Khoảng MMR được chấp nhận tăng dần theo thời gian chờ, theo cấu hình mode trên trang Admin.
+
+## Phòng tùy chọn
+
+Phòng dùng cùng WebSocket với tìm trận tự động. Mỗi yêu cầu phòng gửi `game_id`. Khi `AUTH_MODE=enabled`, gửi `token` nếu kết nối chưa xác thực. Máy chủ xác thực tài khoản theo game khi tạo phòng, tham gia và lấy danh sách. Client dùng các mã thành viên từ sự kiện phòng để chọn mục tiêu thao tác.
+
+Ví dụ tạo phòng công khai:
+
+```json
+{"type":"create_room","game_id":"<game_id>","mode":"duel","public":true}
+```
+
+| Lệnh | Trường ngoài `type` và `game_id` |
+| --- | --- |
+| `create_room` | `mode`, `public` mặc định `false`, tùy chọn `region` |
+| `list_rooms` | `page` mặc định 1, `page_size` mặc định 20, tối đa 100 |
+| `join_room` | Một trong hai trường `room_id` hoặc `invite_code` |
+| `leave_room`, `rotate_room_code`, `start_room` | `room_id` |
+| `kick_room_member`, `remove_room_bot` | `room_id`, `member_id` |
+| `change_room_team` | `room_id`, `team` (bắt đầu từ 1) |
+| `add_room_bot` | `room_id`, tùy chọn `team`. Máy chủ chọn đội ít thành viên nhất còn chỗ nếu bỏ qua |
+| `room_ready` | `room_id`, `ready_id`, `ready` là boolean |
+
+- `room_list` trả `items`, `page`, `page_size` và `total` cho các phòng công khai đang chờ. Phòng riêng cần mã mời. Mã cũ hết hiệu lực khi chủ phòng đổi mã.
+- `room_updated` chứa `room_id`, `host_id`, `mode`, `region`, `public`, `state` và toàn bộ `members` với `member_id`, `team`, `is_bot` và `ready`. Thay thế danh sách đang hiển thị bằng danh sách này. Máy chủ gửi lại danh sách cho mọi người còn trong phòng sau mỗi thay đổi.
+- `room_invite` gửi riêng cho chủ phòng với `invite_code`. Người bị đá không thể vào lại từ danh sách nhưng có thể dùng mã còn hiệu lực. `room_left` cho biết kết nối đã rời hoặc bị đá.
+- Trạng thái `ready` có `ready_id` và `ready_deadline` (Unix mili giây). Mọi người chơi thật, kể cả chủ phòng, phải xác nhận. Hết hạn, từ chối hoặc mất thành viên đưa phòng về `waiting`. Chủ phòng có thể bắt đầu lại.
+- Trạng thái `starting` đang cấp máy chủ. `match_found` của phòng có `room_id` thay cho `ticket_id`. Mỗi người nhận `join_token` riêng. Khi cấp máy chủ thất bại, `room_start_failed` báo `ROOM_ALLOCATION_FAILED` và phòng quay về `waiting`. `ROOM_ALLOCATION_UNKNOWN` kết thúc phòng vì chưa xác định được Game Logic Server đã nhận trận hay chưa.
+- Một người chơi chỉ có một luồng chờ cho mỗi game. Các lỗi thường gặp gồm `ALREADY_WAITING`, `ROOMS_DISABLED`, `ROOM_UNAVAILABLE`, `ROOM_FULL`, `ROOM_BUSY`, `ROOM_HOST_REQUIRED`, `ROOM_TEAM_UNAVAILABLE`, `ROOM_BOTS_DISABLED`, `ROOM_START_CONDITIONS_NOT_MET` và `ROOM_READY_EXPIRED`.

@@ -43,14 +43,14 @@ function fieldVisible(mode: ModeDraft, def: AlgorithmField, schema: AlgorithmSch
   return dependency !== undefined && fieldValue(mode, dependency) === true
 }
 
-function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[]): { errors: string[]; modes: Mode[] } {
+function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], required: boolean, fieldPrefix: string): { errors: string[]; modes: Mode[] } {
   const errors: string[] = []
   const modes: Mode[] = []
-  if (drafts.length < 1 || drafts.length > 50) errors.push('Cần từ 1 đến 50 mode.')
+  if ((required && drafts.length < 1) || drafts.length > 50) errors.push('Cần từ 1 đến 50 mode.')
   const seen = new Set<string>()
 
   drafts.forEach((draft, i) => {
-    const field = (name: string) => `modes[${i}].${name}`
+    const field = (name: string) => `${fieldPrefix}[${i}].${name}`
     const modeID = draft.mode_id.trim()
     const displayName = draft.display_name.trim()
     const timeout = Number(draft.ready_check_timeout_sec)
@@ -126,6 +126,9 @@ export interface GameFormValue {
   description: string
   status: GameStatus
   modes: Mode[]
+  auto_match_disabled?: boolean
+  rooms_enabled?: boolean
+  room_modes?: Mode[]
 }
 
 export function GameForm({
@@ -151,19 +154,31 @@ export function GameForm({
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [status, setStatus] = useState<GameStatus>(initial.status)
-  const [modes, setModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
+  const [autoEnabled, setAutoEnabled] = useState(!initial.auto_match_disabled)
+  const [roomsEnabled, setRoomsEnabled] = useState(initial.rooms_enabled === true)
+  const [modeTab, setModeTab] = useState<'auto' | 'rooms'>('auto')
+  const [autoModes, setAutoModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
+  const [roomModes, setRoomModes] = useState<ModeDraft[]>((initial.room_modes ?? []).map(toDraft))
+  const [autoSchemas, setAutoSchemas] = useState<AlgorithmSchema[]>([])
+  const [roomSchemas, setRoomSchemas] = useState<AlgorithmSchema[]>([])
+  const editingRooms = modeTab === 'rooms'
+  const modes = editingRooms ? roomModes : autoModes
+  const setModes = editingRooms ? setRoomModes : setAutoModes
+  const schemas = editingRooms ? roomSchemas : autoSchemas
   const [clientErrors, setClientErrors] = useState<string[]>([])
 
-  const [schemas, setSchemas] = useState<AlgorithmSchema[]>([])
   const [schemaError, setSchemaError] = useState('')
   const [schemaAttempt, setSchemaAttempt] = useState(0)
 
   useEffect(() => {
     const abort = new AbortController()
-    request<AlgorithmSchema[]>('/api/admin/algorithms', { signal: abort.signal })
-      .then((result) => {
+    Promise.all([
+      request<AlgorithmSchema[]>('/api/admin/algorithms', { signal: abort.signal }),
+      request<AlgorithmSchema[]>('/api/admin/room-algorithms', { signal: abort.signal }),
+    ]).then(([result, roomResult]) => {
         if (!abort.signal.aborted) {
-          setSchemas(result)
+          setAutoSchemas(result)
+          setRoomSchemas(roomResult)
           if (result.length === 0) setSchemaError('Chưa có thuật toán ghép trận.')
         }
       })
@@ -199,6 +214,7 @@ export function GameForm({
 
   function addMode() {
     const next = defaultMode()
+    if (editingRooms) next.ready_check_timeout_sec = 30
     next.mode_id = ''
     next.display_name = ''
     setModes((current) => [...current, toDraft(next)])
@@ -215,8 +231,9 @@ export function GameForm({
     if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
     const nameLength = runeLength(name.trim())
     if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
-    const checked = validateModes(modes, schemas)
-    errors.push(...checked.errors)
+    const checked = validateModes(autoModes, autoSchemas, autoEnabled, 'modes')
+    const checkedRooms = validateModes(roomModes, roomSchemas, roomsEnabled, 'room_modes')
+    errors.push(...checked.errors, ...checkedRooms.errors)
     setClientErrors(errors)
     if (errors.length > 0) return
 
@@ -226,12 +243,16 @@ export function GameForm({
       description,
       status,
       modes: checked.modes,
+      room_modes: checkedRooms.modes,
+      auto_match_disabled: !autoEnabled,
+      rooms_enabled: roomsEnabled,
     }
     onSubmit(body)
   }
 
   return (
     <form className="form" onSubmit={submit} noValidate>
+      <fieldset className="form-fields">
       <fieldset className="form-fields" disabled={readOnly}>
       <div className="grid-2">
         {!creating && (
@@ -261,6 +282,27 @@ export function GameForm({
         </label>
       </div>
 
+      <div className="checkbox-group">
+        <label className="checkbox">
+          <input type="checkbox" checked={autoEnabled} onChange={(event) => setAutoEnabled(event.target.checked)} />
+          Bật tìm trận tự động
+        </label>
+        <label className="checkbox">
+          <input type="checkbox" checked={roomsEnabled} onChange={(event) => setRoomsEnabled(event.target.checked)} />
+          Bật phòng tùy chọn
+        </label>
+      </div>
+
+      </fieldset>
+
+      <div className="actions" role="tablist" aria-label="Loại mode">
+        <button type="button" role="tab" aria-selected={!editingRooms} aria-controls="game-mode-panel"
+          className={editingRooms ? 'btn' : 'btn btn-primary'} onClick={() => setModeTab('auto')}>Tìm trận tự động</button>
+        <button type="button" role="tab" aria-selected={editingRooms} aria-controls="game-mode-panel"
+          className={editingRooms ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('rooms')}>Phòng tùy chọn</button>
+      </div>
+      <div id="game-mode-panel" role="tabpanel">
+      <fieldset className="form-fields" disabled={readOnly}>
       <div className="section-header">
         <h3>Danh sách mode ({modes.length})</h3>
         <button type="button" className="btn btn-small" onClick={addMode} disabled={modes.length >= 50}>
@@ -318,6 +360,9 @@ export function GameForm({
         </fieldset>
       ))}
 
+      </fieldset>
+      </div>
+
       {clientErrors.length > 0 && (
         <div className="alert alert-error" role="alert">
           <ul className="error-list">
@@ -338,7 +383,7 @@ export function GameForm({
 
       {!readOnly && (
         <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy || schemas.length === 0}>
+          <button type="submit" className="btn btn-primary" disabled={busy || autoSchemas.length === 0 || roomSchemas.length === 0}>
             {busy ? 'Đang lưu…' : submitLabel}
           </button>
           {onCancel && (

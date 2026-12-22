@@ -15,14 +15,17 @@ import (
 )
 
 type gameResponse struct {
-	GameID      string          `json:"game_id"`
-	GameCode    string          `json:"game_code"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Status      string          `json:"status"`
-	Modes       json.RawMessage `json:"modes"`
-	CreatedAt   string          `json:"created_at"`
-	UpdatedAt   string          `json:"updated_at"`
+	AutoMatchDisabled bool            `json:"auto_match_disabled"`
+	RoomsEnabled      bool            `json:"rooms_enabled"`
+	RoomModes         json.RawMessage `json:"room_modes"`
+	GameID            string          `json:"game_id"`
+	GameCode          string          `json:"game_code"`
+	Name              string          `json:"name"`
+	Description       string          `json:"description"`
+	Status            string          `json:"status"`
+	Modes             json.RawMessage `json:"modes"`
+	CreatedAt         string          `json:"created_at"`
+	UpdatedAt         string          `json:"updated_at"`
 }
 
 func toGame(g postgres.Game) gameResponse {
@@ -31,7 +34,7 @@ func toGame(g postgres.Game) gameResponse {
 		modes = json.RawMessage(`[]`)
 	}
 	return gameResponse{
-		GameID:      g.GameID,
+		GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
 		GameCode:    g.GameCode,
 		Name:        g.Name,
 		Description: g.Description,
@@ -126,7 +129,43 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 		g.Status = status
 	}
 
+	for _, flag := range []struct {
+		key   string
+		value *bool
+	}{
+		{"auto_match_disabled", &g.AutoMatchDisabled}, {"rooms_enabled", &g.RoomsEnabled},
+	} {
+		if raw, ok := obj[flag.key]; ok {
+			if isNull(raw) || json.Unmarshal(raw, flag.value) != nil {
+				validationError(w, flag.key, "must be a boolean")
+				return g, false
+			}
+		}
+	}
+	roomRaw := obj["room_modes"]
+	if len(roomRaw) == 0 {
+		roomRaw = json.RawMessage("[]")
+	}
+	roomModes, err := games.ParseRoomModes(roomRaw)
+	if err != nil || (g.RoomsEnabled && len(roomModes) == 0) {
+		message := "at least one room mode is required when rooms are enabled"
+		if err != nil {
+			message = err.Error()
+		}
+		validationError(w, "room_modes", message)
+		return g, false
+	}
+	g.RoomModes, err = json.Marshal(roomModes)
+	if err != nil {
+		validationError(w, "room_modes", "invalid room modes")
+		return g, false
+	}
+
 	modesRaw, present := obj["modes"]
+	if g.AutoMatchDisabled && (!present || string(bytes.TrimSpace(modesRaw)) == "[]") {
+		g.Modes = json.RawMessage("[]")
+		return g, true
+	}
 	if !present {
 		validationError(w, "modes", "modes is required")
 		return g, false
@@ -148,6 +187,10 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 	}
 	g.Modes = encoded
 	return g, true
+}
+
+func (a *API) handleRoomAlgorithms(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, games.RoomSchemas())
 }
 
 func (a *API) handleListGames(w http.ResponseWriter, r *http.Request) {

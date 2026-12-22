@@ -243,3 +243,11 @@ Các lệnh POST yêu cầu quyền ghi và URL tương ứng. Thiếu URL hoặ
 | `/api/admin/servers/{server_id}/reset` | online | offline cho đến khi đăng ký lại |
 
 Stop và Reset luôn kiểm tra Health mới. Nếu không xác định đủ ba số liệu, API trả 502 và chặn lệnh. Nếu còn trận, người chơi hoặc bot, API trả 409 `SERVER_BUSY`. Chỉ sau khi admin xác nhận, gửi lại cùng lệnh với tham số truy vấn `confirmed` lấy từ `error.details.confirmation`. Nếu số liệu thay đổi và vẫn còn hoạt động, cần xác nhận lại.
+
+## Cấu hình phòng tùy chọn
+
+Khi tạo hoặc chỉnh sửa game, dùng hai công tắc **Tìm trận tự động** và **Phòng tùy chọn**. Tab tương ứng chỉnh danh sách mode và tham số thuật toán riêng. Admin API lưu `auto_match_disabled`, `rooms_enabled` và `room_modes` bên cạnh `modes` của tìm trận tự động.
+
+Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/room-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
+
+Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend cần `GAME_SERVER_SECRET` để dùng cùng luồng cấp máy chủ trận với Director. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.

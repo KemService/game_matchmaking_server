@@ -164,6 +164,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
 	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
+	mux.HandleFunc("GET /api/admin/room-algorithms", a.requireAccess(accessRead, a.handleRoomAlgorithms))
 	mux.HandleFunc("GET /api/admin/algorithms", a.requireAccess(accessRead, a.handleAlgorithms))
 	mux.HandleFunc("GET /api/admin/games", a.requireAccess(accessRead, a.handleListGames))
 	mux.HandleFunc("POST /api/admin/games", a.requireAccess(accessWrite, a.handleCreateGame))
@@ -454,7 +455,7 @@ func marshalDiff(diff any) json.RawMessage {
 
 func gameConfig(g postgres.Game) redisstore.GameConfig {
 	return redisstore.GameConfig{
-		GameID:    g.GameID,
+		GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
 		GameCode:  g.GameCode,
 		Name:      g.Name,
 		Status:    g.Status,

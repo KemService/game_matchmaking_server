@@ -85,6 +85,14 @@ var allowedModeFields = func() map[string]struct{} {
 // ParseModes giải mã và kiểm tra modes_json theo các ràng buộc trong docs/admin.md
 // cùng các ràng buộc của thuật toán được chọn.
 func ParseModes(data []byte) ([]Mode, error) {
+	return parseModes(data, false)
+}
+
+func ParseRoomModes(data []byte) ([]Mode, error) {
+	return parseModes(data, true)
+}
+
+func parseModes(data []byte, room bool) ([]Mode, error) {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 || bytes.Equal(data, []byte("null")) {
 		return nil, invalid("modes", "modes is required")
@@ -96,7 +104,7 @@ func ParseModes(data []byte) ([]Mode, error) {
 		}
 		return nil, invalid("modes", "modes must be an array")
 	}
-	if len(raw) < 1 {
+	if len(raw) < 1 && !room {
 		return nil, invalid("modes", "modes must contain at least 1 item")
 	}
 	if len(raw) > 50 {
@@ -106,7 +114,7 @@ func ParseModes(data []byte) ([]Mode, error) {
 	modes := make([]Mode, 0, len(raw))
 	seen := make(map[string]int, len(raw))
 	for i, item := range raw {
-		mode, err := parseMode(i, item)
+		mode, err := parseMode(i, item, room)
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +131,7 @@ func modeField(i int, name string) string {
 	return fmt.Sprintf("modes[%d].%s", i, name)
 }
 
-func parseMode(i int, item json.RawMessage) (Mode, error) {
+func parseMode(i int, item json.RawMessage, room bool) (Mode, error) {
 	var mode Mode
 	prefix := fmt.Sprintf("modes[%d]", i)
 	trimmed := bytes.TrimSpace(item)
@@ -142,6 +150,9 @@ func parseMode(i int, item json.RawMessage) (Mode, error) {
 	}
 	for _, name := range requiredModeFields {
 		value, ok := fields[name]
+		if room && !ok && name == "ready_check_timeout_sec" {
+			continue
+		}
 		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			return mode, invalid(modeField(i, name), "field is required")
 		}
@@ -169,7 +180,13 @@ func parseMode(i int, item json.RawMessage) (Mode, error) {
 		return mode, err
 	}
 	mode.AlgorithmConfig = fields["algorithm_config"]
-	if _, err := mode.Matcher(); err != nil {
+	var configErr error
+	if room {
+		_, configErr = mode.RoomRules()
+	} else {
+		_, configErr = mode.Matcher()
+	}
+	if err := configErr; err != nil {
 		field := "algorithm_config"
 		var cfgErr *matchmaking.ConfigError
 		if errors.As(err, &cfgErr) && cfgErr.Field != "" {
@@ -184,7 +201,9 @@ func parseMode(i int, item json.RawMessage) (Mode, error) {
 	if mode.ReadyCheckEnabled, err = readBool(fields["ready_check_enabled"], modeField(i, "ready_check_enabled")); err != nil {
 		return mode, err
 	}
-	if mode.ReadyCheckTimeoutSec, err = readInt(fields["ready_check_timeout_sec"], modeField(i, "ready_check_timeout_sec")); err != nil {
+	if raw := fields["ready_check_timeout_sec"]; room && len(raw) == 0 {
+		mode.ReadyCheckTimeoutSec = 30
+	} else if mode.ReadyCheckTimeoutSec, err = readInt(raw, modeField(i, "ready_check_timeout_sec")); err != nil {
 		return mode, err
 	}
 	if mode.ReadyCheckTimeoutSec < 5 || mode.ReadyCheckTimeoutSec > 60 {

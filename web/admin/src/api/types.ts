@@ -29,6 +29,9 @@ export interface Game {
   description: string
   status: GameStatus
   modes: Mode[]
+  auto_match_disabled?: boolean
+  rooms_enabled?: boolean
+  room_modes?: Mode[]
   created_at: string
   updated_at: string
 }
@@ -39,6 +42,9 @@ export interface GameInput {
   description: string
   status: GameStatus
   modes: Mode[]
+  auto_match_disabled?: boolean
+  rooms_enabled?: boolean
+  room_modes?: Mode[]
 }
 
 export interface RegistrationKey {
