@@ -15,100 +15,52 @@ Game Logic Server không gửi heartbeat hay gia hạn định kỳ.
 Mọi request từ Matchmaking Server tới hai endpoint của Game Logic Server có header:
 
 ```http
-X-Game-Server-Secret: <GAME_SERVER_SECRET>
+Authorization: Bearer <GAME_SERVER_SECRET>
 ```
 
 Giá trị phải trùng `GAME_SERVER_SECRET` trong `.env`. Nếu thiếu hoặc sai secret, Game Logic Server trả `401`. Nên so sánh secret theo cách không phụ thuộc thời gian.
 
 Matchmaking Server không đi theo redirect khi gọi hai endpoint này.
 
-## Endpoint kiểm tra máy chủ còn sống: `GET <health_url>`
+Mỗi phản hồi có `success` (boolean), `code` và `message` (chuỗi), `data` (object hoặc null). Matchmaking xử lý theo mã và HTTP status. Các lỗi trả `success=false` và `data=null`. Dùng 400 `INVALID_REQUEST`, 401 `UNAUTHORIZED`, 500 `INTERNAL_ERROR` hoặc 503 `SERVICE_UNAVAILABLE` tùy nguyên nhân.
 
-`health_url` là URL đầy đủ đã đăng ký. Đường dẫn có thể là bất kỳ đường dẫn nào, ví dụ `http://gs-sg-01:9000/internal/health`.
+## Kiểm tra trạng thái bằng `GET <health_url>`
 
-Endpoint được gọi bởi:
-
-- `director`, khi chọn máy chủ cho một lobby;
-- `admin-api`, khi Game Logic Server tự đăng ký;
-- `admin-api`, khi Admin bấm Ping.
-
-Thời gian chờ là `HEALTHCHECK_TIMEOUT_MS`, mặc định 1500 ms.
-
-Khi máy chủ còn sống, trả HTTP `200` với JSON:
+Không gửi body. Khi đăng ký, khi Admin bấm Ping và trước khi giao trận, trả HTTP 200 với JSON như sau.
 
 ```json
-{ "alive": true }
+{"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"status":"READY"}}
 ```
 
-Máy chủ bị coi là không còn sống khi không trả lời, quá thời gian chờ, lỗi kết nối, HTTP khác `200`, JSON không hợp lệ hoặc `alive` khác `true`.
+Ba số nguyên không âm lần lượt đếm trận đang chạy, người thật và bot. Trạng thái `READY`, `FULL` hoặc `DRAINING` đều hợp lệ. Các chỉ số chỉ dùng giám sát. Director vẫn gọi Accept nếu Health thành công. HTTP khác 200, timeout hoặc phản hồi sai cấu trúc khiến kiểm tra thất bại.
 
-Response không cần chứa `server_id`, `game_id`, số phòng hay tải CPU.
+## Nhận trận bằng `POST <accept_url>`
 
-## Endpoint nhận lobby: `POST <accept_url>`
-
-`accept_url` là URL đầy đủ đã đăng ký. Đường dẫn có thể là bất kỳ đường dẫn nào, ví dụ `http://gs-sg-01:9000/internal/rooms/accept`.
-
-Sau khi máy chủ còn sống, `director` gọi endpoint này để hỏi Game Logic Server có nhận lobby hay không. Thời gian chờ là `ACCEPT_TIMEOUT_MS`, mặc định 3000 ms.
-
-Request:
-
-```http
-POST <accept_url>
-X-Game-Server-Secret: <GAME_SERVER_SECRET>
-Content-Type: application/json
-```
+Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Server.
 
 ```json
 {
-  "match_id": "m_01JFG8W0ABCDEF0123456789AB",
-  "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
-  "mode": "duel",
-  "region": "ap-southeast",
-  "player_count": 2,
+  "match_id": "m1",
+  "game_id": "g1",
+  "mode": "example",
   "players": [
-    { "user_id": "u_101", "team": 1, "join_token": "<token_a>", "is_bot": false },
-    { "user_id": "u_204", "team": 2, "join_token": "<token_b>", "is_bot": false }
+    {"bot_id":"bot_1","team":1,"is_bot":true,"is_room_master":false,"join_token":"<bot token>"},
+    {"player_id":"p1","team":2,"is_bot":false,"is_room_master":true,"join_token":"<player token>"}
   ]
 }
 ```
 
-| Trường | Kiểu | Ghi chú |
-|---|---|---|
-| `match_id` | string | Định danh trận, dạng `m_` + ULID |
-| `game_id` | string | Game của lobby |
-| `mode` | string | Mode của lobby |
-| `region` | string | Region của lobby |
-| `player_count` | integer | Tổng số chỗ trong lobby, gồm cả bot, và bằng số phần tử của `players` |
-| `players[].user_id` | string | Định danh người chơi. Bot có `user_id` dạng `bot_<n>` |
-| `players[].team` | integer | Đội, từ 1 đến `team_count` của mode |
-| `players[].join_token` | string | Token của người chơi, 43 ký tự base64url. Rỗng khi `is_bot=true` |
-| `players[].is_bot` | boolean | `true` với bot được thêm khi mode bật `allow_bot_fill` |
-
-Request không chứa `token_ttl_seconds`. Game Logic Server tự chọn thời hạn của `join_token`.
+Mỗi phần tử có đúng một ID. Người thật đầu tiên theo thứ tự mảng là chủ phòng duy nhất. Mỗi thành viên có token riêng. Tính tổng số thành viên từ độ dài mảng. Director dùng khu vực để chọn server và giữ nguyên danh sách khi thử server khác.
 
 ### Chấp nhận lobby
 
-Khi chấp nhận, Game Logic Server tạo phòng và lưu `join_token` của từng người chơi thật trong RAM theo thời hạn do nó chọn. Response HTTP `200`:
+Trả HTTP 200 khi đã nhận trận và lưu thông tin để kiểm tra token.
 
 ```json
-{
-  "accepted": true,
-  "client_host": "127.0.0.1",
-  "client_port": 7777,
-  "token_ttl_seconds": 60
-}
+{"success":true,"code":"OK","message":"Match accepted","data":{"client_host":"<host>","client_port":7777,"token_ttl_seconds":60}}
 ```
 
-| Trường | Kiểu | Bắt buộc | Ghi chú |
-|---|---|---|---|
-| `accepted` | boolean | Có | `true` |
-| `client_host` | string | Có | Chuỗi không rỗng, tối đa 255 ký tự. Được gửi cho Game Client dưới dạng `server_host` trong `match_found` |
-| `client_port` | integer | Có | Từ 1 đến 65535. Được gửi cho Game Client dưới dạng `server_port` trong `match_found` |
-| `token_ttl_seconds` | integer | Không | Thời hạn `join_token` tính bằng giây |
-
-Nếu `token_ttl_seconds` là số nguyên lớn hơn 0, `expires_at` trong `match_found` bằng thời điểm nhận phản hồi cộng với giá trị này. Nếu trường này thiếu, là `null`, không phải số nguyên hoặc nhỏ hơn hoặc bằng 0, `join_token` được coi là không giới hạn thời hạn và `expires_at` là `null`.
-
-Nếu phản hồi chấp nhận thiếu `client_host` hoặc `client_port`, hoặc hai giá trị này không hợp lệ, `director` thử máy chủ tiếp theo. Phòng có thể đã được tạo, nên Game Logic Server nên tự dọn những phòng không có người chơi vào.
+`client_host` là chuỗi khác rỗng, tối đa 255 ký tự. `client_port` là số nguyên từ 1 đến 65535. `token_ttl_seconds` là số nguyên dương tùy chọn. Nếu bỏ qua, `expires_at` trong `match_found` là null. Nếu cung cấp, Director cộng số giây này vào thời điểm nhận phản hồi.
 
 ### Gọi lại cùng `match_id`
 
@@ -116,41 +68,24 @@ Gọi lại với cùng `match_id` phải trả kết quả như lần đầu, g
 
 ### Từ chối lobby
 
-Khi từ chối, Game Logic Server không tạo phòng và không lưu `join_token`. Response có `accepted: false`, `error_code` và `reason`:
+Khi đầy hoặc ngừng nhận trận, không tạo phòng hay lưu token. Trả HTTP 409 với `SERVER_FULL` hoặc `DRAINING`. Director thử server tiếp theo và không tính lỗi cho server này.
 
 ```json
-{
-  "accepted": false,
-  "error_code": "SERVER_FULL",
-  "reason": "server_full"
-}
+{"success":false,"code":"SERVER_FULL","message":"Server is full","data":null}
 ```
-
-`director` phân loại theo `error_code`, kể cả khi HTTP status là `409` hoặc `503`. `reason` chỉ dùng để mô tả trong log.
-
-| `error_code` | Ý nghĩa | Cách `director` xử lý |
-|---|---|---|
-| `SERVER_FULL` | Máy chủ đầy, không nhận thêm lobby | Thử máy chủ tiếp theo. Không đặt cooldown và không tăng bộ đếm lỗi |
-| `DRAINING` | Máy chủ đang bảo trì, không nhận lobby mới | Thử máy chủ tiếp theo. Không đặt cooldown và không tăng bộ đếm lỗi |
-| `INTERNAL_ERROR` | Lỗi nội bộ của máy chủ | Coi máy chủ đã chết |
-| Thiếu, rỗng, sai kiểu hoặc mã khác | Mã lỗi không hợp lệ | Coi máy chủ đã chết |
-
-Máy chủ cũng bị coi là đã chết khi không phản hồi, quá thời gian chờ, lỗi kết nối, trả HTTP lỗi mà không có `accepted: false`, hoặc trả JSON không hợp lệ.
-
-Nếu lời gọi quá thời gian chờ, phòng có thể đã được tạo. Game Logic Server nên tự dọn phòng không có ai vào sau thời hạn token do nó chọn cộng thêm 30 giây.
 
 ## Kiểm tra `join_token` khi người chơi vào phòng
 
-`director` sinh một `join_token` riêng cho mỗi người chơi thật. Mỗi người chơi chỉ nhận token của chính mình trong `match_found`.
+`director` sinh một `join_token` riêng cho mỗi người chơi thật và mỗi bot. Mỗi người chơi chỉ nhận token của chính mình trong `match_found`.
 
-Game Logic Server lưu trong RAM thông tin của từng token, gồm `match_id`, `user_id`, `team`, thời hạn và trạng thái đã dùng.
+Game Logic Server lưu trong RAM thông tin của từng token, gồm `match_id`, `player_id` hoặc `bot_id`, `team`, thời hạn và trạng thái đã dùng.
 
 Khi Game Client kết nối vào phòng kèm `join_token`, Game Logic Server kiểm tra trong RAM:
 
 1. Token tồn tại trong phòng.
 2. Token chưa hết hạn, nếu token có thời hạn.
 3. Token chưa được dùng.
-4. `user_id` khớp, nếu giao thức của game có gửi `user_id`.
+4. `player_id` khớp với `user_id` của client, nếu giao thức của game có gửi `user_id`.
 
 Token hợp lệ thì cho người chơi vào phòng và đánh dấu token đã dùng. Token không hợp lệ thì từ chối kết nối.
 

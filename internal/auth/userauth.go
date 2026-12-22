@@ -13,23 +13,40 @@ import (
 	"strings"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
-
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/userauthpb"
+	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 )
 
 var (
-	// ErrInvalidToken tương ứng token không hợp lệ từ user_service.
+	ErrUserBanned   = errors.New("auth: user banned")
 	ErrInvalidToken = errors.New("auth: invalid token")
 	// ErrAuthUnavailable tương ứng lỗi hoặc timeout khi gọi user_service.
 	ErrAuthUnavailable = errors.New("auth: user service unavailable")
 )
+
+// Keep public rejection text separate from Error() and server logs.
+type playerRejection struct {
+	cause   error
+	message string
+}
+
+func (e *playerRejection) Error() string { return e.cause.Error() }
+func (e *playerRejection) Unwrap() error { return e.cause }
+
+func rejection(cause error, message, token, secret string) error {
+	if strings.TrimSpace(message) == "" || (token != "" && strings.Contains(message, token)) || (secret != "" && strings.Contains(message, secret)) {
+		return cause
+	}
+	return &playerRejection{cause: cause, message: message}
+}
+
+// PlayerMessage returns only the public message of a validated player rejection.
+func PlayerMessage(err error, fallback string) string {
+	var r *playerRejection
+	if errors.As(err, &r) {
+		return r.message
+	}
+	return fallback
+}
 
 // maxAuthResponseBytes giới hạn kích thước body phản hồi HTTP của user_service.
 const maxAuthResponseBytes = 64 << 10
@@ -39,9 +56,7 @@ const HTTPAuthPath = "/internal/users/authenticate"
 
 // PlayerInfo là kết quả xác thực người chơi.
 type PlayerInfo struct {
-	Valid    bool
-	UserID   string
-	IsBanned bool
+	UserID string
 	// UserData là JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200}.
 	UserData json.RawMessage
 }
@@ -80,68 +95,6 @@ func MMRFromUserData(userData []byte) float64 {
 	return mmr
 }
 
-// GrpcUserAuthClient gọi UserAuthService.VerifyPlayer trên user_service.
-type GrpcUserAuthClient struct {
-	conn    *grpc.ClientConn
-	api     userauthpb.UserAuthServiceClient
-	timeout time.Duration
-	secret  string
-}
-
-// NewGrpcUserAuthClient kết nối tới USER_SERVICE_ADDR.
-// useTLS=false dùng plaintext; useTLS=true dùng TLS hệ thống.
-// secret là GAME_SERVER_SECRET, gửi trong metadata x-game-server-secret.
-func NewGrpcUserAuthClient(addr string, useTLS bool, timeout time.Duration, secret string) (*GrpcUserAuthClient, error) {
-	if addr == "" {
-		return nil, errors.New("USER_SERVICE_ADDR is required")
-	}
-	if timeout <= 0 {
-		timeout = 2 * time.Second
-	}
-	creds := insecure.NewCredentials()
-	if useTLS {
-		creds = credentials.NewTLS(nil)
-	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(creds))
-	if err != nil {
-		return nil, fmt.Errorf("connect user_service: %w", err)
-	}
-	return &GrpcUserAuthClient{
-		conn:    conn,
-		api:     userauthpb.NewUserAuthServiceClient(conn),
-		timeout: timeout,
-		secret:  secret,
-	}, nil
-}
-
-// Close đóng kết nối gRPC.
-func (c *GrpcUserAuthClient) Close() error {
-	return c.conn.Close()
-}
-
-// VerifyPlayer gọi user_service và ánh xạ lỗi gRPC.
-func (c *GrpcUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	ctx = metadata.AppendToOutgoingContext(ctx, strings.ToLower(servers.SecretHeader), c.secret)
-	resp, err := c.api.VerifyPlayer(ctx, &userauthpb.VerifyPlayerRequest{
-		AccessToken: accessToken,
-		GameCode:    gameCode,
-	})
-	if err != nil {
-		if status.Code(err) == codes.Unauthenticated {
-			return PlayerInfo{}, ErrInvalidToken
-		}
-		return PlayerInfo{}, fmt.Errorf("%w: %s", ErrAuthUnavailable, status.Code(err))
-	}
-	return PlayerInfo{
-		Valid:    resp.GetValid(),
-		UserID:   resp.GetUserId(),
-		IsBanned: resp.GetIsBanned(),
-		UserData: NormalizeUserData([]byte(resp.GetUserData())),
-	}, nil
-}
-
 // HTTPUserAuthClient gọi POST /internal/users/authenticate trên user_service.
 type HTTPUserAuthClient struct {
 	endpoint string
@@ -151,7 +104,6 @@ type HTTPUserAuthClient struct {
 }
 
 // NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL.
-// secret là GAME_SERVER_SECRET, gửi trong header X-Game-Server-Secret.
 func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string) (*HTTPUserAuthClient, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
@@ -186,9 +138,7 @@ type httpAuthRequest struct {
 }
 
 type httpAuthResponse struct {
-	Valid    bool            `json:"valid"`
 	UserID   string          `json:"user_id"`
-	IsBanned bool            `json:"is_banned"`
 	UserData json.RawMessage `json:"user_data"`
 }
 
@@ -207,20 +157,13 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set(servers.SecretHeader, c.secret)
+	req.Header.Set("Authorization", "Bearer "+c.secret)
 
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return PlayerInfo{}, fmt.Errorf("%w: request failed", ErrAuthUnavailable)
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		return PlayerInfo{}, ErrInvalidToken
-	}
-	if resp.StatusCode != http.StatusOK {
-		return PlayerInfo{}, fmt.Errorf("%w: http status %d", ErrAuthUnavailable, resp.StatusCode)
-	}
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAuthResponseBytes+1))
 	if err != nil {
@@ -229,25 +172,22 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 	if len(data) > maxAuthResponseBytes {
 		return PlayerInfo{}, fmt.Errorf("%w: response too large", ErrAuthUnavailable)
 	}
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return PlayerInfo{}, fmt.Errorf("%w: invalid response json", ErrAuthUnavailable)
+	r, ok := httpx.DecodeServiceResponse(resp.StatusCode, data)
+	if !ok {
+		return PlayerInfo{}, ErrAuthUnavailable
 	}
-	var out httpAuthResponse
-	if err := json.Unmarshal(trimmed, &out); err != nil {
-		return PlayerInfo{}, fmt.Errorf("%w: invalid response json", ErrAuthUnavailable)
-	}
-	userData := out.UserData
-	if len(bytes.TrimSpace(userData)) > 0 {
-		ud := bytes.TrimSpace(userData)
-		if !bytes.Equal(ud, []byte("null")) && ud[0] != '{' {
-			return PlayerInfo{}, fmt.Errorf("%w: user_data is not an object", ErrAuthUnavailable)
+	switch r.Code {
+	case "INVALID_TOKEN":
+		return PlayerInfo{}, rejection(ErrInvalidToken, *r.Message, accessToken, c.secret)
+	case "USER_BANNED":
+		return PlayerInfo{}, rejection(ErrUserBanned, *r.Message, accessToken, c.secret)
+	case "OK":
+		var out httpAuthResponse
+		if json.Unmarshal(r.Data, &out) != nil || strings.TrimSpace(out.UserID) == "" || len(out.UserData) == 0 || out.UserData[0] != '{' {
+			return PlayerInfo{}, ErrAuthUnavailable
 		}
+		return PlayerInfo{UserID: out.UserID, UserData: NormalizeUserData(out.UserData)}, nil
+	default:
+		return PlayerInfo{}, ErrAuthUnavailable
 	}
-	return PlayerInfo{
-		Valid:    out.Valid,
-		UserID:   out.UserID,
-		IsBanned: out.IsBanned,
-		UserData: NormalizeUserData(userData),
-	}, nil
 }

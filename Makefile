@@ -1,4 +1,4 @@
-.PHONY: build vet proto lint up down
+.PHONY: build vet lint up down
 
 BIN_DIR := bin
 
@@ -7,9 +7,6 @@ build:
 
 vet:
 	go vet ./...
-
-proto:
-	bash scripts/gen-proto.sh
 
 lint:
 	go vet ./...

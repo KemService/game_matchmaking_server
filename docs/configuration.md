@@ -27,7 +27,7 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `POSTGRES_PASSWORD` | `change_me_postgres_password` | Mật khẩu PostgreSQL |
 | `REDIS_PASSWORD` | `change_me_redis_password` | Mật khẩu Redis. Redis bật `requirepass` vì `om-core` luôn gửi mật khẩu |
 | `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu tài khoản root đầu tiên, tối thiểu 8 ký tự |
-| `GAME_SERVER_SECRET` | `change_me_game_server_secret` | Giá trị header `X-Game-Server-Secret` gửi tới Game Logic Server và tới `user_service` khi xác thực người chơi. Mọi Game Logic Server phải dùng cùng giá trị |
+| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health và Accept của các Game Logic Server |
 
 ### Chung
 
@@ -68,10 +68,8 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 |---|---|---|
 | `FRONTEND_PORT` | `8080` | Cổng của `frontend` mở ra host |
 | `AUTH_MODE` | `disabled` | `enabled`: xác thực người chơi với `user_service`. `disabled`: không xác thực, `user_data` lấy từ Game Client |
-| `USER_SERVICE_PROTOCOL` | `grpc` | `grpc` hoặc `http`, dùng khi `AUTH_MODE=enabled` |
-| `USER_SERVICE_ADDR` | rỗng | Bắt buộc khi `AUTH_MODE=enabled` và `USER_SERVICE_PROTOCOL=grpc`, ví dụ `user-service:9090` |
-| `USER_SERVICE_TLS` | `false` | Dùng TLS cho kết nối gRPC tới `user_service` |
-| `USER_SERVICE_URL` | rỗng | Bắt buộc khi `AUTH_MODE=enabled` và `USER_SERVICE_PROTOCOL=http`, ví dụ `http://user-service:8080` |
+| `USER_SERVICE_SECRET` | rỗng | Bearer token riêng của User Service, bắt buộc khi bật Auth |
+| `USER_SERVICE_URL` | rỗng | URL gốc HTTP hoặc HTTPS của User Service, bắt buộc khi bật Auth |
 | `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ lời gọi `user_service`, tính bằng mili giây |
 | `RATE_LIMIT_IP_PER_MIN` | `60` | Số lần `find_match` tối đa mỗi phút cho một IP |
 | `RATE_LIMIT_USER_PER_MIN` | `10` | Số lần `find_match` tối đa mỗi phút cho một `user_id` |
@@ -100,7 +98,7 @@ Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản A
 
 | Biến | Mặc định | Mô tả |
 |---|---|---|
-| `GAME_SERVER_SECRET` | `change_me_game_server_secret` | Secret dùng chung giữa Matchmaking Server và Game Logic Server. `frontend` cũng gửi secret này tới `user_service` trong header `X-Game-Server-Secret` khi xác thực người chơi |
+| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health và Accept của các Game Logic Server |
 | `HEALTHCHECK_TIMEOUT_MS` | `1500` | Thời gian chờ khi gọi `GET <health_url>`, tính bằng mili giây |
 | `ACCEPT_TIMEOUT_MS` | `3000` | Thời gian chờ khi gọi `POST <accept_url>`, tính bằng mili giây |
 | `SERVER_COOLDOWN_SEC` | `20` | Thời gian cooldown sau khi máy chủ lỗi, tính bằng giây. Khuyến nghị 15–30 |
@@ -120,9 +118,9 @@ Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản A
 - `OM_CACHE_TICKET_TTL_MS` phải lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC * 1000`. `frontend` đặt thời điểm hết hạn của ticket trên `om-core` bằng hiện tại cộng `TICKET_STATE_TTL_SEC`. `om-core` từ chối tạo ticket nếu thời điểm hết hạn vượt quá giới hạn `OM_CACHE_TICKET_TTL_MS`.
 - `TICKET_STATE_TTL_SEC` phải lớn hơn `max_wait_sec` của mọi mode. Trang Admin từ chối mode có `max_wait_sec` lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC`.
 - `REDIS_DB` phải là `0`.
-- Khi `AUTH_MODE=enabled`, phải đặt `USER_SERVICE_ADDR` nếu dùng gRPC, hoặc `USER_SERVICE_URL` nếu dùng HTTP. `frontend` cũng phải có `GAME_SERVER_SECRET`.
+- Khi `AUTH_MODE=enabled`, đặt `USER_SERVICE_URL` và `USER_SERVICE_SECRET` trên frontend. Chuyển đồng bộ cả ba dịch vụ sang JSON mới và Bearer token. Không còn hỗ trợ Auth gRPC hoặc phản hồi cũ.
 - `ADMIN_INIT_PASSWORD` phải dài tối thiểu 8 ký tự.
-- Trong `.env.example`, chú thích của `USER_SERVICE_ADDR` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` nằm ở dòng phía trên. Nếu đặt chú thích cùng dòng với giá trị để trống, Docker Compose giữ lại chú thích như một phần của giá trị.
+- Trong `.env.example`, chú thích của `USER_SERVICE_SECRET` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` nằm ở dòng phía trên. Nếu đặt chú thích cùng dòng với giá trị để trống, Docker Compose giữ lại chú thích như một phần của giá trị.
 
 ## Dữ liệu trong PostgreSQL
 

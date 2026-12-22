@@ -66,6 +66,7 @@ export interface RegistrationKeyCreated extends RegistrationKey {
 }
 
 export interface HealthResult {
+  metrics?: { active_matches: number; player_count: number; bot_count: number; status: 'READY' | 'FULL' | 'DRAINING' }
   ok: boolean
   checked_at: string
   latency_ms: number

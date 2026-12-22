@@ -27,6 +27,12 @@ function HealthCell({ health }: { health: HealthResult | null }) {
     <div className="health">
       <span className={health.ok ? 'text-ok' : 'text-error'}>{health.ok ? 'Còn sống' : 'Lỗi'}</span>
       <div className="muted small">{health.latency_ms} ms</div>
+      {health.metrics && (
+        <div className="small">
+          {health.metrics.status} · {health.metrics.active_matches} trận<br />
+          {health.metrics.player_count} người · {health.metrics.bot_count} bot
+        </div>
+      )}
       {health.error && <div className="text-error small">{health.error}</div>}
       <div className="muted small">{formatTime(health.checked_at)}</div>
     </div>

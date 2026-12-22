@@ -8,16 +8,16 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
-	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
@@ -38,29 +38,27 @@ const (
 
 // AllocatePlayer là một người chơi trong request accept.
 type AllocatePlayer struct {
-	UserID    string `json:"user_id"`
-	Team      int    `json:"team"`
-	JoinToken string `json:"join_token"`
-	IsBot     bool   `json:"is_bot"`
+	PlayerID     string `json:"player_id,omitempty"`
+	BotID        string `json:"bot_id,omitempty"`
+	IsRoomMaster bool   `json:"is_room_master"`
+	Team         int    `json:"team"`
+	JoinToken    string `json:"join_token"`
+	IsBot        bool   `json:"is_bot"`
 }
 
-// AllocateRequest là body của POST /internal/rooms/accept.
+// AllocateRequest giữ Region để chọn máy chủ và chỉ gửi các trường còn lại tới accept_url.
 type AllocateRequest struct {
-	MatchID     string           `json:"match_id"`
-	GameID      string           `json:"game_id"`
-	Mode        string           `json:"mode"`
-	Region      string           `json:"region"`
-	PlayerCount int              `json:"player_count"`
-	Players     []AllocatePlayer `json:"players"`
+	MatchID string           `json:"match_id"`
+	GameID  string           `json:"game_id"`
+	Mode    string           `json:"mode"`
+	Region  string           `json:"-"`
+	Players []AllocatePlayer `json:"players"`
 }
 
 type acceptResponse struct {
-	Accepted        json.RawMessage `json:"accepted"`
-	ErrorCode       json.RawMessage `json:"error_code"`
-	Reason          json.RawMessage `json:"reason"`
-	ClientHost      json.RawMessage `json:"client_host"`
-	ClientPort      json.RawMessage `json:"client_port"`
-	TokenTTLSeconds json.RawMessage `json:"token_ttl_seconds"`
+	ClientHost      string `json:"client_host"`
+	ClientPort      int    `json:"client_port"`
+	TokenTTLSeconds *int64 `json:"token_ttl_seconds"`
 }
 
 // Allocation là máy chủ đã nhận lobby và địa chỉ client nhận được.
@@ -338,7 +336,7 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 			}, nil
 		case acceptSkipped:
 			a.logger.Info("accept rejected, trying next server", "server_id", srv.ServerID, "match_id", req.MatchID,
-				"error_code", result.errorCode, "reason", result.reason)
+				"code", result.errorCode)
 			continue
 		case acceptBadAddress:
 			a.logger.Warn("accept acceptance has invalid client address", "server_id", srv.ServerID, "match_id", req.MatchID,
@@ -347,7 +345,7 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 		default:
 			if result.rejected {
 				a.logger.Warn("accept rejected", "server_id", srv.ServerID, "match_id", req.MatchID,
-					"error_code", result.errorCode, "reason", result.reason, "http_status", result.status)
+					"code", result.errorCode, "http_status", result.status)
 				a.recordFailure(ctx, srv, reasonAcceptReject)
 			} else {
 				a.logger.Warn("accept request failed", "server_id", srv.ServerID, "match_id", req.MatchID,
@@ -368,109 +366,40 @@ type acceptResult struct {
 	acceptedAt time.Time
 	rejected   bool
 	errorCode  string
-	reason     string
 	detail     string
 	status     int
 }
 
-func rawString(raw json.RawMessage) (string, bool) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '"' {
-		return "", false
-	}
-	var s string
-	if err := json.Unmarshal(trimmed, &s); err != nil {
-		return "", false
-	}
-	return s, true
-}
-
-var integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
-
-func rawInteger(raw json.RawMessage) (int64, bool) {
-	s := string(bytes.TrimSpace(raw))
-	if !integerPattern.MatchString(s) {
-		return 0, false
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return n, true
-}
-
-// parseTokenTTL đọc token_ttl_seconds tùy chọn. Giá trị thiếu, null, sai kiểu
-// hoặc nhỏ hơn hoặc bằng 0 nghĩa là join_token không giới hạn thời hạn.
-func parseTokenTTL(raw json.RawMessage) *int64 {
-	n, ok := rawInteger(raw)
-	if !ok || n <= 0 {
-		return nil
-	}
-	return &n
-}
-
-func logField(raw json.RawMessage) string {
-	if s, ok := rawString(raw); ok {
-		return s
-	}
-	return string(bytes.TrimSpace(raw))
-}
-
-// classifyAccept phân loại phản hồi của POST /internal/rooms/accept.
 func classifyAccept(status int, body []byte) acceptResult {
 	res := acceptResult{status: status, outcome: acceptDead}
-	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		res.detail = fmt.Sprintf("accept response is not valid JSON (HTTP %d)", status)
+	r, ok := httpx.DecodeServiceResponse(status, body)
+	if !ok {
+		res.detail = "invalid accept response"
+		return res
+	}
+	if status != http.StatusOK {
+		res.errorCode = r.Code
+		res.rejected = true
+		if r.Code == ErrorCodeServerFull || r.Code == ErrorCodeDraining {
+			res.outcome = acceptSkipped
+		}
 		return res
 	}
 	var parsed acceptResponse
-	if err := json.Unmarshal(trimmed, &parsed); err != nil {
-		res.detail = fmt.Sprintf("accept response is not valid JSON (HTTP %d)", status)
-		return res
-	}
-	accepted := string(bytes.TrimSpace(parsed.Accepted))
-
-	if accepted == "false" {
-		res.rejected = true
-		res.errorCode = logField(parsed.ErrorCode)
-		res.reason = logField(parsed.Reason)
-		code, ok := rawString(parsed.ErrorCode)
-		if ok && (code == ErrorCodeServerFull || code == ErrorCodeDraining) {
-			res.outcome = acceptSkipped
-			return res
-		}
-		res.outcome = acceptDead
-		res.detail = "accept rejected with error_code " + res.errorCode
-		return res
-	}
-
-	if status != http.StatusOK {
-		res.detail = fmt.Sprintf("accept endpoint returned HTTP %d", status)
-		return res
-	}
-	if accepted != "true" {
-		res.detail = "accept response does not contain accepted: true or accepted: false"
-		return res
-	}
-
-	host, hostOK := rawString(parsed.ClientHost)
-	port, portOK := rawInteger(parsed.ClientPort)
-	if !hostOK || strings.TrimSpace(host) == "" || utf8.RuneCountInString(host) > 255 {
+	if json.Unmarshal(r.Data, &parsed) != nil || strings.TrimSpace(parsed.ClientHost) == "" || utf8.RuneCountInString(parsed.ClientHost) > 255 || parsed.ClientPort < 1 || parsed.ClientPort > 65535 {
 		res.outcome = acceptBadAddress
-		res.detail = "accept response has missing or invalid client_host"
+		res.detail = "invalid accept data or client address"
 		return res
 	}
-	if !portOK || port < 1 || port > 65535 {
-		res.outcome = acceptBadAddress
-		res.detail = "accept response has missing or invalid client_port"
+	res.acceptedAt = time.Now()
+	if ttl := parsed.TokenTTLSeconds; ttl != nil && (*ttl <= 0 || *ttl > math.MaxInt64-res.acceptedAt.Unix()) {
+		res.detail = "invalid token lifetime"
 		return res
 	}
 	res.outcome = acceptAccepted
-	res.host = host
-	res.port = int(port)
-	res.ttl = parseTokenTTL(parsed.TokenTTLSeconds)
-	res.acceptedAt = time.Now()
+	res.host = parsed.ClientHost
+	res.port = parsed.ClientPort
+	res.ttl = parsed.TokenTTLSeconds
 	return res
 }
 
@@ -518,7 +447,6 @@ func (a *Allocator) postAccept(ctx context.Context, srv redisstore.ServerConfig,
 		},
 	}
 
-	body.PlayerCount = len(body.Players)
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return dead(fmt.Sprintf("encode accept request: %v", err))
@@ -527,7 +455,7 @@ func (a *Allocator) postAccept(ctx context.Context, srv redisstore.ServerConfig,
 	if err != nil {
 		return dead(fmt.Sprintf("create accept request: %v", err))
 	}
-	httpReq.Header.Set(servers.SecretHeader, a.secret)
+	httpReq.Header.Set("Authorization", "Bearer "+a.secret)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 

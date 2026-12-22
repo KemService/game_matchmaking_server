@@ -199,7 +199,7 @@ Chuyển trạng thái:
 - `offline` chỉ chuyển sang `enabled`.
 - Không thể đặt thủ công trạng thái `pending` hoặc `offline`.
 
-Ping thành công khi máy chủ trả HTTP `200` với `alive: true`. Ping thành công xóa cooldown và bộ đếm lỗi liên tiếp. Nếu máy chủ đang `offline`, Ping thành công đưa máy chủ về `enabled`. Kết quả Ping được hiển thị ở cột Health gần nhất, kể cả khi kiểm tra thất bại.
+Ping thành công khi máy chủ trả HTTP `200` với [phản hồi Health hợp lệ](game-logic-server.md). Cột Health hiển thị số trận, số người thật, số bot và trạng thái tại thời điểm kiểm tra. Các số liệu chỉ phục vụ giám sát. Ping thành công xóa cooldown và bộ đếm lỗi liên tiếp. Nếu máy chủ đang `offline`, Ping thành công đưa máy chủ về `enabled`. Kết quả Ping được hiển thị ở cột Health gần nhất, kể cả khi kiểm tra thất bại.
 
 Ý nghĩa các trạng thái nằm trong [Tích hợp Game Logic Server](game-logic-server.md#trạng-thái-máy-chủ).
 

@@ -2,7 +2,6 @@
 package servers
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -16,14 +15,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 )
 
-const (
-	// SecretHeader là header xác thực giữa matchmaking và Game Logic Server.
-	SecretHeader = "X-Game-Server-Secret"
-
-	maxHealthBody = 64 << 10
-)
+const maxHealthBody = 64 << 10
 
 var apiURLPattern = regexp.MustCompile(`^https?://[^/?#@]+(/[^?#]*)?$`)
 
@@ -32,15 +28,19 @@ var ErrURLNotAllowed = errors.New("URL host is not in REGISTRATION_ALLOWED_CONTR
 
 // HealthResult là kết quả kiểm tra còn sống, khớp kiểu HealthResult của API.
 type HealthResult struct {
-	OK         bool      `json:"ok"`
-	CheckedAt  time.Time `json:"checked_at"`
-	LatencyMS  int64     `json:"latency_ms"`
-	HTTPStatus *int      `json:"http_status"`
-	Error      *string   `json:"error"`
+	Metrics    *HealthMetrics `json:"metrics,omitempty"`
+	OK         bool           `json:"ok"`
+	CheckedAt  time.Time      `json:"checked_at"`
+	LatencyMS  int64          `json:"latency_ms"`
+	HTTPStatus *int           `json:"http_status"`
+	Error      *string        `json:"error"`
 }
 
-type healthResponse struct {
-	Alive json.RawMessage `json:"alive"`
+type HealthMetrics struct {
+	ActiveMatches *uint64 `json:"active_matches"`
+	PlayerCount   *uint64 `json:"player_count"`
+	BotCount      *uint64 `json:"bot_count"`
+	Status        string  `json:"status"`
 }
 
 // NormalizeAPIURL chuẩn hóa health_url hoặc accept_url để so sánh trùng lặp:
@@ -165,13 +165,7 @@ func NewChecker(secret string, timeout time.Duration, cidrs []string) *Checker {
 
 func strPtr(s string) *string { return &s }
 
-func isJSONObject(body []byte) bool {
-	trimmed := bytes.TrimSpace(body)
-	return len(trimmed) > 0 && trimmed[0] == '{'
-}
-
 // Check gọi GET health_url để kiểm tra máy chủ còn sống.
-// Thành công khi HTTP 200 và JSON có "alive": true.
 // Kết quả luôn có giá trị; lỗi được ghi trong HealthResult.Error. Client không đi theo redirect.
 // Kết nối dùng đúng địa chỉ IP đã được kiểm tra với CIDR cho phép.
 func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
@@ -230,7 +224,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	if err != nil {
 		return fail("cannot create health request")
 	}
-	req.Header.Set(SecretHeader, c.secret)
+	req.Header.Set("Authorization", "Bearer "+c.secret)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := client.Do(req)
@@ -243,7 +237,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	defer resp.Body.Close()
 	status := resp.StatusCode
 	res.HTTPStatus = &status
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHealthBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHealthBody+1))
 	if err != nil {
 		return fail("cannot read health response")
 	}
@@ -251,16 +245,20 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 		return fail(fmt.Sprintf("health endpoint returned HTTP %d", status))
 	}
 
-	var hr healthResponse
-	if err := json.Unmarshal(body, &hr); err != nil {
-		return fail("health response is not valid JSON")
+	if len(body) > maxHealthBody {
+		return fail("health response too large")
 	}
-	if string(bytes.TrimSpace(hr.Alive)) != "true" {
-		return fail("health response does not report alive: true")
+	r, ok := httpx.DecodeServiceResponse(status, body)
+	var m HealthMetrics
+	if !ok || json.Unmarshal(r.Data, &m) != nil || m.ActiveMatches == nil || m.PlayerCount == nil || m.BotCount == nil {
+		return fail("invalid health response")
 	}
-	if !json.Valid(body) || !isJSONObject(body) {
-		return fail("health response is not valid JSON")
+	switch m.Status {
+	case "READY", "FULL", "DRAINING":
+	default:
+		return fail("invalid health status")
 	}
+	res.Metrics = &m
 	res.OK = true
 	res.LatencyMS = time.Since(start).Milliseconds()
 	return res

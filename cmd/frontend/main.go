@@ -37,27 +37,11 @@ func main() {
 	}
 }
 
-func newAuthClient(cfg *config.Config) (auth.UserAuthClient, func(), error) {
+func newAuthClient(cfg *config.Config) (auth.UserAuthClient, error) {
 	if cfg.AuthMode != "enabled" {
-		return nil, func() {}, nil
+		return nil, nil
 	}
-	timeout := time.Duration(cfg.UserServiceTimeoutMS) * time.Millisecond
-	if cfg.UserServiceProtocol == "http" {
-		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, timeout, cfg.GameServerSecret)
-		if err != nil {
-			return nil, nil, err
-		}
-		return client, func() {}, nil
-	}
-	client, err := auth.NewGrpcUserAuthClient(cfg.UserServiceAddr, cfg.UserServiceTLS, timeout, cfg.GameServerSecret)
-	if err != nil {
-		return nil, nil, err
-	}
-	return client, func() {
-		if err := client.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "frontend: close user_service connection:", err)
-		}
-	}, nil
+	return auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond, cfg.UserServiceSecret)
 }
 
 func run() error {
@@ -70,11 +54,10 @@ func run() error {
 		return err
 	}
 
-	authClient, closeAuth, err := newAuthClient(cfg)
+	authClient, err := newAuthClient(cfg)
 	if err != nil {
 		return err
 	}
-	defer closeAuth()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

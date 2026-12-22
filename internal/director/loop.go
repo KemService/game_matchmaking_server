@@ -28,10 +28,10 @@ const (
 	botFillExtraSec = 30
 	sweepLockTTL    = 5 * time.Second
 
-	CodeQueueTimeout      = "QUEUE_TIMEOUT"
-	CodeNoServerAvailable = "NO_SERVER_AVAILABLE"
-	CodeGameDisabled      = "GAME_DISABLED"
-	CodeInvalidMode       = "INVALID_MODE"
+	CodeQueueTimeout      = tickets.CodeQueueTimeout
+	CodeNoServerAvailable = tickets.CodeNoServerAvailable
+	CodeGameDisabled      = tickets.CodeGameDisabled
+	CodeInvalidMode       = tickets.CodeInvalidMode
 )
 
 // Matchmaker là phần Open Match mà director dùng.
@@ -294,6 +294,36 @@ type lobbyPlayer struct {
 	state    *tickets.State
 }
 
+// Build the roster once so all candidate servers see the same master and tokens.
+func acceptPlayers(players []lobbyPlayer) ([]AllocatePlayer, error) {
+	roster := make([]AllocatePlayer, 0, len(players))
+	hasMaster := false
+	for i := range players {
+		p := &players[i]
+		if strings.TrimSpace(p.member.UserID) == "" {
+			return nil, errors.New("missing member ID")
+		}
+		token, err := ids.NewJoinToken()
+		if err != nil {
+			return nil, err
+		}
+		p.token = token
+		entry := AllocatePlayer{Team: p.team, IsBot: p.member.IsBot, JoinToken: token}
+		if entry.IsBot {
+			entry.BotID = p.member.UserID
+		} else {
+			entry.PlayerID = p.member.UserID
+			entry.IsRoomMaster = !hasMaster
+			hasMaster = true
+		}
+		roster = append(roster, entry)
+	}
+	if !hasMaster {
+		return nil, errors.New("no human player")
+	}
+	return roster, nil
+}
+
 func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) error {
 	result, err := parseMatch(m, key)
 	if err != nil {
@@ -319,11 +349,6 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 						p.member.UserID = st.UserID
 					}
 				}
-				token, err := ids.NewJoinToken()
-				if err != nil {
-					return err
-				}
-				p.token = token
 			}
 			players = append(players, p)
 		}
@@ -349,15 +374,10 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		Mode:    result.Mode,
 		Region:  result.Region,
 	}
-	for _, p := range players {
-		req.Players = append(req.Players, AllocatePlayer{
-			UserID:    p.member.UserID,
-			Team:      p.team,
-			JoinToken: p.token,
-			IsBot:     p.member.IsBot,
-		})
+	req.Players, err = acceptPlayers(players)
+	if err != nil {
+		return err
 	}
-	req.PlayerCount = len(req.Players)
 
 	alloc, err := d.allocator.Allocate(ctx, req)
 	if err != nil {
@@ -398,7 +418,9 @@ type errorResult struct {
 	Message  string `json:"message"`
 }
 
-func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID string, alloc *Allocation, players []lobbyPlayer) error {
+// matchNotification builds the shared fields once. Each recipient gets a copy
+// with only their own ticket, team and token.
+func (d *Director) matchNotification(result matchResult, matchID string, alloc *Allocation, players []lobbyPlayer) matchFound {
 	views := make([]playerView, 0, len(players))
 	for _, p := range players {
 		views = append(views, playerView{UserID: p.member.UserID, Team: p.team, IsBot: p.member.IsBot})
@@ -412,6 +434,22 @@ func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID
 		v := base.Unix() + *alloc.TokenTTLSeconds
 		expiresAt = &v
 	}
+	return matchFound{
+		Type: "match_found", MatchID: matchID, GameID: result.GameID, Mode: result.Mode, Region: result.Region,
+		ServerID: alloc.Server.ServerID, ServerHost: alloc.Host, ServerPort: alloc.Port,
+		ExpiresAt: expiresAt, Players: views,
+	}
+}
+
+func (m matchFound) forPlayer(p lobbyPlayer) ([]byte, error) {
+	m.TicketID = p.ticketID
+	m.Team = p.team
+	m.JoinToken = p.token
+	return json.Marshal(m)
+}
+
+func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID string, alloc *Allocation, players []lobbyPlayer) error {
+	notification := d.matchNotification(result, matchID, alloc, players)
 	var errs []error
 	for _, p := range players {
 		if p.member.IsBot || p.state == nil {
@@ -421,21 +459,7 @@ func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID
 			d.logger.Info("skip match_found for closed ticket", "ticket_id", p.ticketID)
 			continue
 		}
-		payload, err := json.Marshal(matchFound{
-			Type:       "match_found",
-			TicketID:   p.ticketID,
-			MatchID:    matchID,
-			GameID:     result.GameID,
-			Mode:       result.Mode,
-			Region:     result.Region,
-			ServerID:   alloc.Server.ServerID,
-			ServerHost: alloc.Host,
-			ServerPort: alloc.Port,
-			Team:       p.team,
-			JoinToken:  p.token,
-			ExpiresAt:  expiresAt,
-			Players:    views,
-		})
+		payload, err := notification.forPlayer(p)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -478,7 +502,7 @@ func (d *Director) noServer(ctx context.Context, real []*tickets.State) error {
 			continue
 		}
 		if NoServerExpired(now, fresh.NoServerSince, d.opts.NoServerGraceSec) {
-			if err := d.failTicket(ctx, fresh, CodeNoServerAvailable, "no game server available to host the match"); err != nil {
+			if err := d.failTicket(ctx, fresh, CodeNoServerAvailable); err != nil {
 				errs = append(errs, err)
 			}
 			continue
@@ -511,23 +535,12 @@ func QueueTimedOut(now, queuedAt int64, maxWaitSec int, allowBotFill bool) bool 
 	return now-queuedAt > limit
 }
 
-func errorMessage(code string) string {
-	switch code {
-	case CodeQueueTimeout:
-		return "no match found within max_wait_sec"
-	case CodeNoServerAvailable:
-		return "no game server available to host the match"
-	case CodeGameDisabled:
-		return "game is disabled"
-	case CodeInvalidMode:
-		return "mode is not available"
-	default:
-		return "matchmaking failed"
-	}
-}
-
 // failTicket publish lỗi, vô hiệu hóa ticket trên Open Match và dọn trạng thái.
-func (d *Director) failTicket(ctx context.Context, st *tickets.State, code, message string) error {
+func (d *Director) failTicket(ctx context.Context, st *tickets.State, code string) error {
+	message := tickets.MatchErrorMessage(code)
+	if message == "" {
+		return errors.New("unknown ticket failure code")
+	}
 	var errs []error
 	payload, err := json.Marshal(errorResult{Type: "error", TicketID: st.TicketID, Code: code, Message: message})
 	if err != nil {
@@ -595,13 +608,13 @@ func (d *Director) sweep(ctx context.Context) error {
 		}
 
 		if code := d.unavailableCode(st); code != "" {
-			if err := d.failTicket(ctx, st, code, errorMessage(code)); err != nil {
+			if err := d.failTicket(ctx, st, code); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
 		if NoServerExpired(now, st.NoServerSince, d.opts.NoServerGraceSec) {
-			if err := d.failTicket(ctx, st, CodeNoServerAvailable, errorMessage(CodeNoServerAvailable)); err != nil {
+			if err := d.failTicket(ctx, st, CodeNoServerAvailable); err != nil {
 				errs = append(errs, err)
 			}
 			continue
@@ -613,7 +626,7 @@ func (d *Director) sweep(ctx context.Context) error {
 			queuedAt = w.QueuedAt
 		}
 		if QueueTimedOut(now, queuedAt, mode.MaxWaitSec, mode.AllowBotFill) {
-			if err := d.failTicket(ctx, st, CodeQueueTimeout, errorMessage(CodeQueueTimeout)); err != nil {
+			if err := d.failTicket(ctx, st, CodeQueueTimeout); err != nil {
 				errs = append(errs, err)
 			}
 		}

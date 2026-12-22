@@ -186,7 +186,7 @@ Giao thức giữa Game Client và Game Logic Server sau khi nhận `match_found
 }
 ```
 
-Client xử lý lỗi dựa vào `code`. `message` dành cho người đọc và log. `ticket_id` có giá trị khi lỗi liên quan tới một ticket đã vào hàng đợi, gồm `QUEUE_TIMEOUT`, `NO_SERVER_AVAILABLE`, `GAME_DISABLED` và `TICKET_NOT_FOUND`.
+Khi từ chối `find_match`, server gửi một frame JSON `type: "error"` với `code` và `message` khác rỗng. Client xử lý theo `code` và có thể hiển thị `message`. Trước khi vào hàng chờ, `ticket_id` là null. `ticket_id` có giá trị khi lỗi liên quan tới một ticket đã vào hàng đợi, ví dụ `QUEUE_TIMEOUT`, `NO_SERVER_AVAILABLE`, `GAME_DISABLED` hoặc `INVALID_MODE`. Nếu một Game Logic Server từ chối nhưng Director đang thử server khác, ticket vẫn đang chờ.
 
 ## Mã lỗi WebSocket
 
@@ -219,71 +219,34 @@ Mỗi cặp `(game_id, user_id)` chỉ có một ticket đang hoạt động.
 
 Request gửi `access_token` lấy từ `token` của client và `game_code` của game. `game_code` được cấu hình trên trang Admin cho từng game.
 
-Mỗi lời gọi tới `user_service` gửi `GAME_SERVER_SECRET` trong header `X-Game-Server-Secret`. Với gRPC, header này nằm trong metadata và tên key là `x-game-server-secret`. Khi `AUTH_MODE=enabled`, `frontend` yêu cầu `GAME_SERVER_SECRET` phải được đặt.
-
-`USER_SERVICE_PROTOCOL` chọn giao thức: `grpc` hoặc `http`. Timeout của lời gọi là `USER_SERVICE_TIMEOUT_MS`, mặc định 2000 ms.
-
-### gRPC
-
-Đặt `USER_SERVICE_PROTOCOL=grpc` và `USER_SERVICE_ADDR`, ví dụ `user-service:9090`. `USER_SERVICE_TLS=false` dùng kết nối không TLS trong mạng nội bộ; `true` dùng TLS.
-
-Định nghĩa nằm trong [`proto/user_auth.proto`](../proto/user_auth.proto), package `kem.user.v1`:
-
-```protobuf
-service UserAuthService {
-  rpc VerifyPlayer(VerifyPlayerRequest) returns (VerifyPlayerResponse);
-}
-
-message VerifyPlayerRequest {
-  string access_token = 1;
-  string game_code = 2;
-}
-
-message VerifyPlayerResponse {
-  bool valid = 1;
-  string user_id = 2;
-  bool is_banned = 3;
-  string user_data = 4;
-}
-```
-
-`user_data` là chuỗi chứa JSON object, ví dụ `{"mmr": 1200, "rank": "gold"}`.
-
-### HTTP
-
-Đặt `USER_SERVICE_PROTOCOL=http` và `USER_SERVICE_URL`, là URL gốc của `user_service`, ví dụ `http://user-service:8080`.
+Đặt `USER_SERVICE_URL` và `USER_SERVICE_SECRET` riêng cho frontend. Timeout mặc định là 2000 ms qua `USER_SERVICE_TIMEOUT_MS`.
 
 ```http
 POST <USER_SERVICE_URL>/internal/users/authenticate
-X-Game-Server-Secret: <GAME_SERVER_SECRET>
+Authorization: Bearer <USER_SERVICE_SECRET>
 Content-Type: application/json
+Accept: application/json
 
-{ "access_token": "<user_access_token>", "game_code": "demo_duel" }
+{"access_token":"<token người chơi>","game_code":"<mã game>"}
 ```
 
-Response `200`:
+Phản hồi thành công HTTP 200
 
 ```json
-{
-  "valid": true,
-  "user_id": "u_101",
-  "is_banned": false,
-  "user_data": { "mmr": 1200, "rank": "gold" }
-}
+{"success":true,"code":"OK","message":"Authenticated","data":{"user_id":"p1","user_data":{"mmr":1500}}}
 ```
 
-Với HTTP, `user_data` là JSON object. `frontend` không đi theo redirect và giới hạn body phản hồi ở 64 KiB.
+`user_id` là chuỗi khác rỗng. `user_data` là object, có thể là `{}`. Nếu thiếu MMR hợp lệ thì dùng 0.
 
-### Cách `frontend` xử lý kết quả
+Phản hồi lỗi dùng `success=false`, `data=null` và `message` dạng chuỗi.
 
-| Kết quả từ `user_service` | Phản hồi cho Game Client |
+Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `message` cho người chơi trong frame `error` trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
+
+| HTTP và code | Kết quả WebSocket |
 |---|---|
-| `valid=false` | `INVALID_TOKEN`, đóng kết nối với close code `1008` |
-| `valid=true` và `is_banned=true` | `USER_BANNED`, đóng kết nối với close code `1008` |
-| `valid=true` nhưng `user_id` rỗng | `INTERNAL_ERROR`, giữ kết nối |
-| gRPC status `Unauthenticated`, hoặc HTTP `401` | `INVALID_TOKEN`, đóng kết nối với close code `1008` |
-| gRPC status lỗi khác, HTTP khác `200`, phản hồi không hợp lệ, lỗi kết nối hoặc quá thời gian chờ | `INTERNAL_ERROR`, giữ kết nối |
-| `user_data` thiếu `mmr`, không phải JSON object, hoặc `mmr` không phải số hữu hạn | MMR dùng để ghép trận bằng 0 |
+| 403 `INVALID_TOKEN` | Đóng kết nối với `INVALID_TOKEN` |
+| 403 `USER_BANNED` | Đóng kết nối với `USER_BANNED` |
+| 401 `UNAUTHORIZED` (token dịch vụ), các lỗi khác, timeout hoặc phản hồi sai cấu trúc | `INTERNAL_ERROR`, giữ kết nối |
 
 Khi xác thực thành công, `user_id` và `user_data` lấy từ `user_service`. Dữ liệu danh tính do client gửi lên không được dùng.
 

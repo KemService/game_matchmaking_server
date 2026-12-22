@@ -316,9 +316,22 @@ func (c *conn) touchActivity() {
 	c.lastActivity.Store(time.Now().UnixNano())
 }
 
-func (c *conn) closeWithError(code, message string) {
-	c.sendError(code, message, nil)
-	_ = c.ws.Close(websocket.StatusPolicyViolation, code)
+func (c *conn) sendAuthError(err error) {
+	var code, message string
+	switch {
+	case errors.Is(err, auth.ErrInvalidToken):
+		code, message = CodeInvalidToken, "invalid access token"
+	case errors.Is(err, auth.ErrUserBanned):
+		code, message = CodeUserBanned, "user is banned"
+	default:
+		c.server.logger.Warn("verify player failed", "error", err.Error())
+		c.sendError(CodeInternalError, "internal server error", nil)
+		return
+	}
+	c.sendError(code, auth.PlayerMessage(err, message), nil)
+	if closeErr := c.ws.Close(websocket.StatusPolicyViolation, code); closeErr != nil {
+		c.server.logger.Debug("close after player rejection failed", "code", code)
+	}
 	c.cancel()
 }
 
@@ -476,8 +489,11 @@ func opContext() (context.Context, context.CancelFunc) {
 
 func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
-	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") ||
-		msg.GameID == "" || msg.Mode == "" {
+	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") {
+		c.sendError(CodeInvalidPayload, "token, game_id, mode and region must be strings", nil)
+		return
+	}
+	if strings.TrimSpace(msg.GameID) == "" || strings.TrimSpace(msg.Mode) == "" {
 		c.sendError(CodeInvalidPayload, "find_match requires game_id and mode", nil)
 		return
 	}
@@ -490,7 +506,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		if c.authenticated.Load() {
 			token = c.accessToken
 		} else {
-			if msg.Token == "" {
+			if strings.TrimSpace(msg.Token) == "" {
 				c.sendError(CodeInvalidPayload, "find_match requires token until the connection is authenticated", nil)
 				return
 			}
@@ -561,7 +577,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 	}
 
 	// 5. Xác thực và lấy user_data.
-	info := auth.PlayerInfo{Valid: true, UserID: c.userID, UserData: clientUserData}
+	info := auth.PlayerInfo{UserID: c.userID, UserData: clientUserData}
 	if authEnabled {
 		if s.auth == nil {
 			s.logger.Error("user_service client is not configured")
@@ -573,22 +589,12 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 			gameCode = game.GameID
 		}
 		info, err = s.auth.VerifyPlayer(ctx, token, gameCode)
-		switch {
-		case errors.Is(err, auth.ErrInvalidToken):
-			c.closeWithError(CodeInvalidToken, "invalid access token")
+		if err != nil {
+			c.sendAuthError(err)
 			return
-		case err != nil:
-			s.logger.Warn("verify player failed", "error", err.Error())
-			c.sendError(CodeInternalError, "internal server error", nil)
-			return
-		case !info.Valid:
-			c.closeWithError(CodeInvalidToken, "invalid access token")
-			return
-		case info.IsBanned:
-			c.closeWithError(CodeUserBanned, "user is banned")
-			return
-		case info.UserID == "":
-			s.logger.Warn("user_service returned valid=true with empty user_id", "game_id", msg.GameID)
+		}
+		if info.UserID == "" {
+			s.logger.Warn("user_service returned empty user_id", "game_id", msg.GameID)
 			c.sendError(CodeInternalError, "internal server error", nil)
 			return
 		}
@@ -802,6 +808,20 @@ func (c *conn) listenResults(ctx context.Context, t *activeTicket) {
 	}
 }
 
+// Never forward a raw service error or a foreign ticket ID to a player.
+func (c *conn) sendMatchError(ticketID string, payload []byte) {
+	var result struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(payload, &result); err == nil {
+		if message := tickets.MatchErrorMessage(result.Code); message != "" {
+			c.sendError(result.Code, message, &ticketID)
+			return
+		}
+	}
+	c.sendError(CodeInternalError, "matchmaking failed", &ticketID)
+}
+
 // handleResult chuyển kết quả tới client. Trả về true khi ticket kết thúc.
 func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 	var head struct {
@@ -833,7 +853,9 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 		return true
 	}
 
-	if err := c.writeRaw(payload); err != nil {
+	if head.Type == "error" {
+		c.sendMatchError(t.ticketID, payload)
+	} else if err := c.writeRaw(payload); err != nil {
 		c.server.logger.Debug("write match result failed", "ticket_id", t.ticketID, "error", err.Error())
 	}
 	c.cleanupTicket(t, false)

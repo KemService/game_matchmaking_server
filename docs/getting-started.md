@@ -102,7 +102,8 @@ Cổng của `frontend` đổi bằng `FRONTEND_PORT`. Địa chỉ bind và c�
    - `POSTGRES_PASSWORD`
    - `REDIS_PASSWORD`
    - `ADMIN_INIT_PASSWORD`, tối thiểu 8 ký tự
-   - `GAME_SERVER_SECRET`, dùng chung với mọi Game Logic Server
+   - `GAME_SERVER_SECRET`, dùng cho Health và Accept.
+   - Nếu bật Auth, cấu hình `USER_SERVICE_URL` và `USER_SERVICE_SECRET` riêng cho User Service.
 
    Không commit file `.env`.
 
@@ -211,7 +212,6 @@ Các lệnh trong `Makefile`:
 | `make build` | Build các binary Go vào thư mục `bin/` |
 | `make vet` | Chạy `go vet ./...` |
 | `make lint` | Chạy `go vet ./...` |
-| `make proto` | Sinh code Go từ `proto/user_auth.proto` bằng `scripts/gen-proto.sh` |
 | `make up` | Chạy `docker compose up -d --build` |
 | `make down` | Chạy `docker compose down` |
 
@@ -228,12 +228,8 @@ game_matchmaking_server/
 ├── migrations/
 │   ├── 001_init.sql           # Schema PostgreSQL
 │   └── embed.go               # Nhúng migration vào binary admin-api
-├── proto/
-│   └── user_auth.proto        # Contract với user_service
 ├── web/
 │   └── admin/                 # Trang Admin: React + TypeScript + Vite + Nginx
-├── scripts/
-│   └── gen-proto.sh           # Sinh code Go từ proto/
 ├── docs/                      # Tài liệu hướng dẫn sử dụng
 ├── .env.example               # Mẫu biến môi trường
 ├── Dockerfile                 # Build frontend, admin-api, mmf, director
@@ -251,7 +247,7 @@ game_matchmaking_server/
 - `OM_CACHE_TICKET_TTL_MS` mặc định là `3600000` (1 giờ). `frontend` đặt `expiration_time` của ticket bằng hiện tại cộng `TICKET_STATE_TTL_SEC` (mặc định 900 giây). `om-core` từ chối `CreateTicket` khi `expiration_time` vượt quá `now + OM_CACHE_TICKET_TTL_MS`, nên giới hạn này phải lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC * 1000`.
 - `director` gửi địa chỉ MMF cho `om-core` với `host` dạng `http://mmf`. `om-core` phân tích địa chỉ bằng `url.Parse("<host>:<port>")`; nếu `host` chỉ là `mmf`, `mmf` bị hiểu là scheme và `om-core` báo `Failed to connect to MMF`. Dạng có `http://` khớp với ví dụ trong tài liệu API của Open Match 2 và giữ kết nối gRPC không TLS.
 - `mmf` dừng đọc stream request khi đã nhận đủ `num_chunks` chunk. `om-core` không đóng phía gửi của stream sau khi gửi hết chunk, nên nếu MMF chờ EOF thì lời gọi `InvokeMatchmakingFunctions` bị treo tới khi hết thời gian chờ.
-- Trong `.env.example`, chú thích của `USER_SERVICE_ADDR` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` được đặt ở dòng phía trên. Docker Compose giữ lại chú thích cùng dòng khi giá trị để trống, khiến `admin-api` nhận giá trị CIDR không hợp lệ và dừng khi khởi động.
+- Trong `.env.example`, chú thích của `USER_SERVICE_SECRET` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` được đặt ở dòng phía trên. Docker Compose giữ lại chú thích cùng dòng khi giá trị để trống, khiến `admin-api` nhận giá trị CIDR không hợp lệ và dừng khi khởi động.
 - `OM_CORE_IMAGE` mặc định dùng tag `latest`. Khi triển khai production, nên ghim một tag hoặc digest cụ thể.
 
 ## Bảo mật khi triển khai

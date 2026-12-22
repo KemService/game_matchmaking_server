@@ -31,9 +31,7 @@ type Config struct {
 	FrontendHTTPAddr     string
 	FrontendPort         int
 	AuthMode             string
-	UserServiceProtocol  string
-	UserServiceAddr      string
-	UserServiceTLS       bool
+	UserServiceSecret    string
 	UserServiceURL       string
 	UserServiceTimeoutMS int
 	RateLimitIPPerMin    int
@@ -211,12 +209,7 @@ func (l *loader) common() {
 	if c.AuthMode != "enabled" && c.AuthMode != "disabled" {
 		l.fail("AUTH_MODE must be enabled or disabled")
 	}
-	c.UserServiceProtocol = strings.ToLower(l.str("USER_SERVICE_PROTOCOL", "grpc"))
-	if c.UserServiceProtocol != "grpc" && c.UserServiceProtocol != "http" {
-		l.fail("USER_SERVICE_PROTOCOL must be grpc or http")
-	}
-	c.UserServiceAddr = l.str("USER_SERVICE_ADDR", "")
-	c.UserServiceTLS = l.boolVal("USER_SERVICE_TLS", false)
+	c.UserServiceSecret = l.secret("USER_SERVICE_SECRET")
 	c.UserServiceURL = l.str("USER_SERVICE_URL", "")
 	c.UserServiceTimeoutMS = l.positiveInt("USER_SERVICE_TIMEOUT_MS", 2000)
 	c.RateLimitIPPerMin = l.nonNegativeInt("RATE_LIMIT_IP_PER_MIN", 60)
@@ -302,13 +295,8 @@ func LoadFrontend() (*Config, error) {
 	l.requireRedis()
 	l.requireDatabase()
 	if l.cfg.AuthMode == "enabled" {
-		l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
-		switch l.cfg.UserServiceProtocol {
-		case "grpc":
-			l.required("USER_SERVICE_ADDR", l.cfg.UserServiceAddr)
-		case "http":
-			l.required("USER_SERVICE_URL", l.cfg.UserServiceURL)
-		}
+		l.required("USER_SERVICE_SECRET", l.cfg.UserServiceSecret)
+		l.required("USER_SERVICE_URL", l.cfg.UserServiceURL)
 	}
 	return l.result()
 }
