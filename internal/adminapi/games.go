@@ -131,7 +131,7 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 		validationError(w, "modes", "modes is required")
 		return g, false
 	}
-	modes, err := games.ParseModes(modesRaw, a.cfg.TicketStateTTLSec)
+	modes, err := games.ParseModes(modesRaw)
 	if err != nil {
 		var ve *games.ValidationError
 		if errors.As(err, &ve) {

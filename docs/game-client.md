@@ -112,7 +112,7 @@ Ticket đã vào hàng đợi:
 }
 ```
 
-`max_wait_sec` là thời gian chờ tối đa của mode. `queued_at` là Unix seconds.
+`max_wait_sec` là giới hạn chờ tại lúc vào hàng đợi, tính bằng giây. Giá trị 0 cho phép chờ không giới hạn. Admin có thể đổi giới hạn cho cả ticket đang chờ. Client dựa vào kết quả hoặc lỗi từ server để kết thúc lượt tìm. `queued_at` là Unix seconds.
 
 ### `match_found`
 
@@ -250,4 +250,4 @@ Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn
 
 Khi xác thực thành công, `user_id` và `user_data` lấy từ `user_service`. Dữ liệu danh tính do client gửi lên không được dùng.
 
-MMF đọc `mmr` từ `user_data` để ghép những người chơi có MMR gần nhau. Khoảng MMR được chấp nhận tăng dần theo thời gian chờ, theo cấu hình mode trên trang Admin.
+Thuật toán MMR đọc `mmr` từ `user_data`. Khi bật xác thực, điểm đến từ User Service. Khi tắt xác thực, điểm đến từ client và server vẫn tự tạo `user_id`. Điểm thiếu hoặc sai kiểu được tính là 0. Khoảng MMR được chấp nhận tăng dần theo thời gian chờ, theo cấu hình mode trên trang Admin.

@@ -73,7 +73,7 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ lời gọi `user_service`, tính bằng mili giây |
 | `RATE_LIMIT_IP_PER_MIN` | `60` | Số lần `find_match` tối đa mỗi phút cho một IP |
 | `RATE_LIMIT_USER_PER_MIN` | `10` | Số lần `find_match` tối đa mỗi phút cho một `user_id` |
-| `TICKET_STATE_TTL_SEC` | `900` | Thời gian sống của trạng thái ticket trên Redis, tính bằng giây. Cũng quyết định thời điểm ticket hết hạn trên `om-core` |
+| `TICKET_STATE_TTL_SEC` | `900` | Thời gian sống của từng ticket nội bộ trong Redis và Open Match, tính bằng giây. Frontend thay ticket nội bộ khi kết nối còn đang tìm trận. |
 | `WS_MAX_MESSAGE_BYTES` | `4096` | Kích thước tối đa của một frame WebSocket |
 | `WS_IDLE_TIMEOUT_SEC` | `30` | Thời gian chờ message hợp lệ đầu tiên trên kết nối WebSocket, tính bằng giây |
 | `WS_ALLOWED_ORIGINS` | `*` | Danh sách origin được phép, cách nhau bởi dấu phẩy, hoặc `*` |
@@ -116,7 +116,7 @@ Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản A
 ## Ràng buộc giữa các biến
 
 - `OM_CACHE_TICKET_TTL_MS` phải lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC * 1000`. `frontend` đặt thời điểm hết hạn của ticket trên `om-core` bằng hiện tại cộng `TICKET_STATE_TTL_SEC`. `om-core` từ chối tạo ticket nếu thời điểm hết hạn vượt quá giới hạn `OM_CACHE_TICKET_TTL_MS`.
-- `TICKET_STATE_TTL_SEC` phải lớn hơn `max_wait_sec` của mọi mode. Trang Admin từ chối mode có `max_wait_sec` lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC`.
+- Cấu hình mode phải có `algorithm` và `algorithm_config`. Chuẩn bị cấu hình mode mới trước khi chuyển phiên bản. Mode cũ sẽ không được đưa vào hàng đợi.
 - `REDIS_DB` phải là `0`.
 - Khi `AUTH_MODE=enabled`, đặt `USER_SERVICE_URL` và `USER_SERVICE_SECRET` trên frontend. Chuyển đồng bộ cả ba dịch vụ sang JSON mới và Bearer token. Không còn hỗ trợ Auth gRPC hoặc phản hồi cũ.
 - `ADMIN_INIT_PASSWORD` phải dài tối thiểu 8 ký tự.

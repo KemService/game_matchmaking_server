@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +18,12 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
 )
+
+type Team = matchmaking.Team
+type Member = matchmaking.Member
 
 const (
 	paramsExtension   = "mm.params"
@@ -56,7 +60,6 @@ type ticketMeta struct {
 	GameID   string   `json:"game_id"`
 	Mode     string   `json:"mode"`
 	Region   string   `json:"region"`
-	MMR      *float64 `json:"mmr"`
 	QueuedAt *float64 `json:"queued_at"`
 }
 
@@ -86,8 +89,13 @@ func (s *Service) Run(stream pb.MatchMakingFunctionService_RunServer) error {
 		return nil
 	}
 	mode, found := game.FindMode(params.Mode)
-	if !found {
+	if !found || !mode.Enabled || game.Status != "enabled" {
 		return nil
+	}
+	algorithm, ok := registry.Lookup(mode.Algorithm)
+	matcher, err := mode.Matcher()
+	if !ok || err != nil {
+		return status.Error(codes.FailedPrecondition, "invalid mode algorithm")
 	}
 
 	original := map[string]*pb.Ticket{}
@@ -97,7 +105,7 @@ func (s *Service) Run(stream pb.MatchMakingFunctionService_RunServer) error {
 	}
 	sortStrings(poolNames)
 
-	var tickets []Ticket
+	var tickets []matchmaking.Ticket
 	for _, name := range poolNames {
 		for _, t := range pools[name] {
 			if t == nil {
@@ -107,18 +115,24 @@ func (s *Service) Run(stream pb.MatchMakingFunctionService_RunServer) error {
 				continue
 			}
 			original[t.GetId()] = t
-			tickets = append(tickets, convertTicket(t))
+			converted := convertTicket(t)
+			attributes, err := algorithm.PlayerAttributes(converted.Attributes)
+			if err != nil {
+				continue
+			}
+			converted.Attributes = attributes
+			tickets = append(tickets, converted)
 		}
 	}
 
-	matches := MatchTickets(tickets, mode, game.Status == "enabled", Params{
+	matches := matcher.Match(tickets, matchmaking.Params{
 		GameID: params.GameID,
 		Mode:   params.Mode,
 		Region: params.Region,
 		Now:    now,
 	})
 	for _, m := range matches {
-		out, err := toProtoMatch(m, original)
+		out, err := toProtoMatch(m, original, game.UpdatedAt)
 		if err != nil {
 			return status.Error(codes.Internal, "encode match result")
 		}
@@ -229,24 +243,17 @@ func stringValue(raw *anypb.Any) (string, error) {
 	return sv.GetValue(), nil
 }
 
-func convertTicket(t *pb.Ticket) Ticket {
-	out := Ticket{ID: t.GetId()}
+func convertTicket(t *pb.Ticket) matchmaking.Ticket {
+	out := matchmaking.Ticket{ID: t.GetId()}
 	attrs := t.GetAttributes()
 	args := attrs.GetStringArgs()
 	out.GameID = args["game_id"]
 	out.Mode = args["mode"]
 	out.Region = args["region"]
 	out.UserID = args["user_id"]
-	hasUserData := false
-	if raw, ok := t.GetExtensions()[userDataExtension]; ok && raw != nil {
+	if raw := t.GetExtensions()[userDataExtension]; raw != nil {
 		if value, err := stringValue(raw); err == nil {
-			hasUserData = true
-			out.MMR = mmrFromUserData(value)
-		}
-	}
-	if !hasUserData {
-		if mmr, ok := attrs.GetDoubleArgs()["mmr"]; ok {
-			out.MMR = mmr
+			out.Attributes = json.RawMessage(value)
 		}
 	}
 	hasQueuedAt := false
@@ -266,9 +273,6 @@ func convertTicket(t *pb.Ticket) Ticket {
 				}
 				if out.Region == "" {
 					out.Region = meta.Region
-				}
-				if _, hasMMR := attrs.GetDoubleArgs()["mmr"]; !hasUserData && !hasMMR && meta.MMR != nil {
-					out.MMR = *meta.MMR
 				}
 				if meta.QueuedAt != nil {
 					out.QueuedAt = int64(*meta.QueuedAt)
@@ -293,31 +297,14 @@ func convertTicket(t *pb.Ticket) Ticket {
 	return out
 }
 
-// mmrFromUserData đọc mmr từ chuỗi JSON user_data.
-// Thiếu mmr, user_data không phải object hoặc mmr không phải số hữu hạn thì trả 0.
-func mmrFromUserData(userData string) float64 {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(userData), &obj); err != nil {
-		return 0
-	}
-	raw, ok := obj["mmr"]
-	if !ok {
-		return 0
-	}
-	var mmr float64
-	if err := json.Unmarshal(raw, &mmr); err != nil || math.IsNaN(mmr) || math.IsInf(mmr, 0) {
-		return 0
-	}
-	return mmr
-}
-
-func toProtoMatch(m Match, original map[string]*pb.Ticket) (*pb.Match, error) {
+func toProtoMatch(m matchmaking.Match, original map[string]*pb.Ticket, updatedAt time.Time) (*pb.Match, error) {
 	payload, err := json.Marshal(struct {
-		GameID string `json:"game_id"`
-		Mode   string `json:"mode"`
-		Region string `json:"region"`
-		Teams  []Team `json:"teams"`
-	}{m.GameID, m.Mode, m.Region, m.Teams})
+		GameID    string             `json:"game_id"`
+		Mode      string             `json:"mode"`
+		Region    string             `json:"region"`
+		Teams     []matchmaking.Team `json:"teams"`
+		UpdatedAt time.Time          `json:"config_updated_at"`
+	}{m.GameID, m.Mode, m.Region, m.Teams, updatedAt})
 	if err != nil {
 		return nil, err
 	}

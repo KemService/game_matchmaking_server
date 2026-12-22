@@ -27,6 +27,7 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
 )
@@ -268,17 +269,18 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 }
 
 type activeTicket struct {
-	ticketID   string
-	omTicketID string
-	userID     string
-	gameID     string
-	mode       string
-	region     string
-	userData   json.RawMessage
-	matched    bool
-	ended      bool
-	sub        *redis.PubSub
-	subCancel  context.CancelFunc
+	ticketID  string
+	queuedAt  int64
+	mmr       float64
+	userID    string
+	gameID    string
+	mode      string
+	region    string
+	userData  json.RawMessage
+	matched   bool
+	ended     bool
+	sub       *redis.PubSub
+	subCancel context.CancelFunc
 }
 
 type conn struct {
@@ -604,7 +606,18 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		c.authenticated.Store(true)
 		c.lastActivity.Store(time.Now().UnixNano())
 	}
-	mmr := auth.MMRFromUserData(info.UserData)
+	algorithm, ok := registry.Lookup(mode.Algorithm)
+	matcher, configErr := mode.Matcher()
+	if !ok || configErr != nil {
+		c.sendError(CodeInvalidMode, "mode is not available", nil)
+		return
+	}
+	attributes, err := algorithm.PlayerAttributes(info.UserData)
+	if err != nil {
+		c.sendError(CodeInvalidPayload, "invalid matchmaking player data", nil)
+		return
+	}
+	mmr := auth.MMRFromUserData(attributes)
 
 	// 6. Rate limit theo user.
 	_, allowed, err = s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(info.UserID, now), s.opts.RateLimitUserPerMin)
@@ -665,12 +678,6 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 			s.logger.Warn("remove waiting ticket after failure failed", "error", err.Error())
 		}
 	}
-	if err := s.om.ActivateTickets(ctx, []string{omID}); err != nil {
-		cleanupOM()
-		s.logger.Error("activate open match ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
-		return
-	}
 	if err := s.tickets.Save(ctx, tickets.State{
 		TicketID:   ticketID,
 		OMTicketID: omID,
@@ -708,17 +715,27 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		c.sendError(CodeInternalError, "internal server error", nil)
 		return
 	}
+	if err := s.om.ActivateTickets(ctx, []string{omID}); err != nil {
+		if closeErr := sub.Close(); closeErr != nil {
+			s.logger.Warn("close ticket subscription failed", "error", closeErr.Error())
+		}
+		cleanupOM()
+		s.logger.Error("activate open match ticket failed", "error", err.Error())
+		c.sendError(CodeInternalError, "internal server error", nil)
+		return
+	}
 	subCtx, subCancel := context.WithCancel(c.ctx)
 	t := &activeTicket{
-		ticketID:   ticketID,
-		omTicketID: omID,
-		userID:     info.UserID,
-		gameID:     msg.GameID,
-		mode:       msg.Mode,
-		region:     region,
-		userData:   info.UserData,
-		sub:        sub,
-		subCancel:  subCancel,
+		ticketID:  ticketID,
+		userID:    info.UserID,
+		gameID:    msg.GameID,
+		mode:      msg.Mode,
+		region:    region,
+		userData:  info.UserData,
+		sub:       sub,
+		subCancel: subCancel,
+		queuedAt:  queuedAt,
+		mmr:       mmr,
 	}
 
 	c.mu.Lock()
@@ -738,12 +755,13 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		GameID:     msg.GameID,
 		Mode:       msg.Mode,
 		Region:     region,
-		MaxWaitSec: mode.MaxWaitSec,
+		MaxWaitSec: matcher.QueuePolicy().MaxWaitSec,
 		QueuedAt:   queuedAt,
 	}); err != nil {
 		s.logger.Debug("write queued failed", "error", err.Error())
 	}
 	go c.listenResults(subCtx, t)
+	go c.maintainTicket(subCtx, t)
 }
 
 func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, queuedAt int64, ttl time.Duration) (*pb.Ticket, error) {
@@ -767,7 +785,7 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData js
 		return nil, fmt.Errorf("encode mm.user_data extension: %w", err)
 	}
 	return &pb.Ticket{
-		ExpirationTime: timestamppb.New(time.Unix(queuedAt, 0).Add(ttl)),
+		ExpirationTime: timestamppb.New(time.Now().Add(ttl)),
 		Attributes: &pb.Ticket_FilterableData{
 			Tags: []string{"game:" + gameID, "mode:" + mode, "region:" + region},
 			StringArgs: map[string]string{
@@ -789,6 +807,132 @@ func (c *conn) releaseLock(gameID, userID, ticketID string) {
 	if _, err := c.server.redis.ReleaseUserTicket(ctx, gameID, userID, ticketID); err != nil {
 		c.server.logger.Warn("release user ticket failed", "ticket_id", ticketID, "error", err.Error())
 	}
+}
+
+func (c *conn) closeWaitingTicket(t *activeTicket) (bool, error) {
+	ctx, cancel := opContext()
+	defer cancel()
+	for attempt := 0; attempt < 3; attempt++ {
+		st, err := c.server.tickets.Get(ctx, t.ticketID)
+		if errors.Is(err, tickets.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if st.State != tickets.StateQueued {
+			return false, nil
+		}
+		closed, err := c.server.redis.TransitionTickets(ctx, []redisstore.TicketRef{{ID: t.ticketID, OMID: st.OMTicketID}}, tickets.StateQueued, tickets.StateClosed)
+		if err != nil || closed {
+			return closed, err
+		}
+	}
+	return false, nil
+}
+
+// maintainTicket keeps a live search through Redis and Open Match expiration.
+func (c *conn) maintainTicket(ctx context.Context, t *activeTicket) {
+	ttl := c.server.opts.TicketStateTTL
+	if ttl <= 0 {
+		return
+	}
+	timer := time.NewTimer(ttl / 2)
+	defer timer.Stop()
+	var pending string
+	missing := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			var err error
+			var renewed bool
+			if pending != "" {
+				renewed, err = c.activateReplacement(ctx, t, pending)
+			} else {
+				pending, err = c.rotateTicket(ctx, t, ttl)
+				if pending != "" {
+					activated, activateErr := c.activateReplacement(ctx, t, pending)
+					renewed = activated
+					err = errors.Join(err, activateErr)
+				}
+			}
+			if errors.Is(err, tickets.ErrNotFound) {
+				if missing && ctx.Err() == nil {
+					c.handleResult(t, []byte(`{"type":"error"}`))
+					return
+				}
+				missing = true
+			} else {
+				missing = false
+			}
+			if err != nil && !missing && ctx.Err() == nil {
+				c.server.logger.Warn("renew matchmaking ticket failed", "ticket_id", t.ticketID, "error", err.Error())
+			}
+			if renewed {
+				pending = ""
+				timer.Reset(ttl / 2)
+			} else {
+				timer.Reset(min(time.Second, ttl/8))
+			}
+		}
+	}
+}
+
+func (c *conn) activateReplacement(parent context.Context, t *activeTicket, id string) (bool, error) {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	s := c.server
+	st, err := s.tickets.Get(ctx, t.ticketID)
+	if err != nil {
+		return false, err
+	}
+	if st.State != tickets.StateQueued || st.OMTicketID != id {
+		return true, nil
+	}
+	if err := s.om.ActivateTickets(ctx, []string{id}); err != nil {
+		return false, err
+	}
+	latest, err := s.tickets.Get(ctx, t.ticketID)
+	if errors.Is(err, tickets.ErrNotFound) || (err == nil && (latest.OMTicketID != id || latest.State == tickets.StateClosed)) {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
+		defer cleanupCancel()
+		return true, s.om.DeactivateTickets(cleanupCtx, []string{id})
+	}
+	return true, err
+}
+
+func (c *conn) rotateTicket(parent context.Context, t *activeTicket, ttl time.Duration) (string, error) {
+	s := c.server
+	ctx, cancel := context.WithTimeout(parent, min(10*time.Second, ttl/4))
+	defer cancel()
+	st, err := s.tickets.Get(ctx, t.ticketID)
+	if err != nil || st.State != tickets.StateQueued {
+		return "", err
+	}
+	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.queuedAt, ttl)
+	if err != nil {
+		return "", err
+	}
+	id, err := s.om.CreateTicket(ctx, replacement)
+	if err != nil {
+		return "", err
+	}
+	renewed, err := s.redis.RotateQueuedTicket(ctx, t.ticketID, t.gameID, t.userID, st.OMTicketID, id, ttl)
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
+	defer cleanupCancel()
+	if err != nil {
+		current, readErr := s.tickets.OMTicketIDByTicket(cleanupCtx, t.ticketID)
+		if readErr != nil && !errors.Is(readErr, tickets.ErrNotFound) {
+			return "", errors.Join(err, readErr)
+		}
+		renewed = current == id
+	}
+	if !renewed {
+		return "", errors.Join(err, s.om.DeactivateTickets(cleanupCtx, []string{id}))
+	}
+	return id, errors.Join(err, s.om.DeactivateTickets(cleanupCtx, []string{st.OMTicketID}))
 }
 
 func (c *conn) listenResults(ctx context.Context, t *activeTicket) {
@@ -887,9 +1031,15 @@ func (c *conn) cleanupTicket(t *activeTicket, deactivate bool) {
 	ctx, cancel := opContext()
 	defer cancel()
 	s := c.server
-	if deactivate && t.omTicketID != "" {
-		if err := s.om.DeactivateTickets(ctx, []string{t.omTicketID}); err != nil {
-			s.logger.Warn("deactivate ticket failed", "ticket_id", t.ticketID, "error", err.Error())
+	if deactivate {
+		omID, err := s.tickets.OMTicketIDByTicket(ctx, t.ticketID)
+		if err != nil && !errors.Is(err, tickets.ErrNotFound) {
+			s.logger.Warn("read latest ticket failed", "ticket_id", t.ticketID, "error", err.Error())
+		}
+		if omID != "" {
+			if err := s.om.DeactivateTickets(ctx, []string{omID}); err != nil {
+				s.logger.Warn("deactivate ticket failed", "ticket_id", t.ticketID, "error", err.Error())
+			}
 		}
 	}
 	if _, err := s.redis.ReleaseUserTicket(ctx, t.gameID, t.userID, t.ticketID); err != nil {
@@ -919,17 +1069,14 @@ func (c *conn) handleCancel(msg ClientMessage) {
 	}
 	c.mu.Unlock()
 
-	ctx, cancel := opContext()
-	st, err := c.server.tickets.Get(ctx, t.ticketID)
-	cancel()
-	if err != nil && !errors.Is(err, tickets.ErrNotFound) {
-		c.server.logger.Error("read ticket state failed", "ticket_id", t.ticketID, "error", err.Error())
+	closed, err := c.closeWaitingTicket(t)
+	if err != nil {
+		c.server.logger.Error("close ticket failed", "ticket_id", t.ticketID, "error", err.Error())
 		c.sendError(CodeInternalError, "internal server error", &t.ticketID)
 		return
 	}
-	if errors.Is(err, tickets.ErrNotFound) || (st != nil && st.State != tickets.StateQueued && st.State != "") {
-		id := t.ticketID
-		c.sendError(CodeTicketNotFound, "ticket is no longer queued", &id)
+	if !closed {
+		c.sendError(CodeTicketNotFound, "ticket is no longer queued", &t.ticketID)
 		return
 	}
 
@@ -971,13 +1118,15 @@ func (c *conn) cancelQueued(reason string) {
 		return
 	}
 
-	ctx, cancel := opContext()
-	st, err := c.server.tickets.Get(ctx, t.ticketID)
-	cancel()
-	if err == nil && st.State == tickets.StateMatched {
-		c.cleanupTicket(t, false)
+	closed, err := c.closeWaitingTicket(t)
+	if err != nil {
+		c.server.logger.Warn("close disconnected ticket failed", "ticket_id", t.ticketID, "error", err.Error())
 		return
 	}
+	if !closed {
+		return
+	}
+
 	c.cleanupTicket(t, true)
 	c.server.logger.Info("queued ticket cancelled", "ticket_id", t.ticketID, "reason", reason)
 }

@@ -1,61 +1,15 @@
-import { useState, type FormEvent } from 'react'
-import type { GameInput, GameStatus, Mode } from '../api/types'
+import { useEffect, useState, type FormEvent } from 'react'
+import { request, errorMessage } from '../api/client'
+import type { AlgorithmField, AlgorithmSchema, AlgorithmValue, GameInput, GameStatus, Mode } from '../api/types'
 import { ErrorMessage } from './Feedback'
 
 const modeIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
-type NumericModeField =
-  | 'team_count'
-  | 'players_per_team'
-  | 'initial_mmr_range'
-  | 'expand_step'
-  | 'expand_interval_sec'
-  | 'max_mmr_range'
-  | 'max_wait_sec'
-  | 'ready_check_timeout_sec'
-
-interface ModeDraft {
-  mode_id: string
-  display_name: string
-  enabled: boolean
-  allow_bot_fill: boolean
-  ready_check_enabled: boolean
-  team_count: string
-  players_per_team: string
-  initial_mmr_range: string
-  expand_step: string
-  expand_interval_sec: string
-  max_mmr_range: string
-  max_wait_sec: string
+interface ModeDraft extends Omit<Mode, 'ready_check_timeout_sec'> {
   ready_check_timeout_sec: string
 }
 
-const numericFields: { key: NumericModeField; label: string; integer: boolean; step: string }[] = [
-  { key: 'team_count', label: 'Số đội (team_count)', integer: true, step: '1' },
-  { key: 'players_per_team', label: 'Người mỗi đội (players_per_team)', integer: true, step: '1' },
-  { key: 'initial_mmr_range', label: 'Khoảng MMR ban đầu', integer: false, step: 'any' },
-  { key: 'max_mmr_range', label: 'Khoảng MMR tối đa', integer: false, step: 'any' },
-  { key: 'expand_step', label: 'Bước nới MMR', integer: false, step: 'any' },
-  { key: 'expand_interval_sec', label: 'Chu kỳ nới (giây)', integer: true, step: '1' },
-  { key: 'max_wait_sec', label: 'Thời gian chờ tối đa (giây)', integer: true, step: '1' },
-  { key: 'ready_check_timeout_sec', label: 'Timeout ready check (giây)', integer: true, step: '1' },
-]
-
 function toDraft(mode: Mode): ModeDraft {
-  return {
-    mode_id: mode.mode_id,
-    display_name: mode.display_name,
-    enabled: mode.enabled,
-    allow_bot_fill: mode.allow_bot_fill,
-    ready_check_enabled: mode.ready_check_enabled,
-    team_count: String(mode.team_count),
-    players_per_team: String(mode.players_per_team),
-    initial_mmr_range: String(mode.initial_mmr_range),
-    expand_step: String(mode.expand_step),
-    expand_interval_sec: String(mode.expand_interval_sec),
-    max_mmr_range: String(mode.max_mmr_range),
-    max_wait_sec: String(mode.max_wait_sec),
-    ready_check_timeout_sec: String(mode.ready_check_timeout_sec),
-  }
+  return { ...mode, ready_check_timeout_sec: String(mode.ready_check_timeout_sec) }
 }
 
 export function defaultMode(): Mode {
@@ -63,114 +17,106 @@ export function defaultMode(): Mode {
     mode_id: 'duel',
     display_name: 'Duel 1v1',
     enabled: true,
-    team_count: 2,
-    players_per_team: 1,
-    initial_mmr_range: 100,
-    expand_step: 50,
-    expand_interval_sec: 10,
-    max_mmr_range: 600,
-    max_wait_sec: 60,
-    allow_bot_fill: false,
+    algorithm: '',
+    algorithm_config: {},
     ready_check_enabled: false,
     ready_check_timeout_sec: 15,
   }
-}
-
-function parseNumber(raw: string): number | null {
-  const text = raw.trim()
-  if (text === '') return null
-  const value = Number(text)
-  return Number.isFinite(value) ? value : null
 }
 
 function runeLength(text: string): number {
   return Array.from(text).length
 }
 
-export function validateModes(drafts: ModeDraft[]): { errors: string[]; modes: Mode[] } {
+function selectSchema(mode: ModeDraft, schemas: AlgorithmSchema[]) {
+  return schemas.find((schema) => schema.id === mode.algorithm) ??
+    (mode.algorithm === '' ? schemas[0] : undefined)
+}
+
+function fieldValue(mode: ModeDraft, def: AlgorithmField): AlgorithmValue {
+  return mode.algorithm_config?.[def.key] ?? def.default
+}
+
+function fieldVisible(mode: ModeDraft, def: AlgorithmField, schema: AlgorithmSchema): boolean {
+  if (!def.enabled_by) return true
+  const dependency = schema.fields.find((field) => field.key === def.enabled_by)
+  return dependency !== undefined && fieldValue(mode, dependency) === true
+}
+
+function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[]): { errors: string[]; modes: Mode[] } {
   const errors: string[] = []
   const modes: Mode[] = []
-  if (drafts.length < 1) errors.push('modes: cần ít nhất 1 mode')
-  if (drafts.length > 50) errors.push('modes: tối đa 50 mode')
+  if (drafts.length < 1 || drafts.length > 50) errors.push('Cần từ 1 đến 50 mode.')
+  const seen = new Set<string>()
 
-  const seen = new Map<string, number>()
   drafts.forEach((draft, i) => {
     const field = (name: string) => `modes[${i}].${name}`
     const modeID = draft.mode_id.trim()
-    if (!modeIDPattern.test(modeID)) {
-      errors.push(`${field('mode_id')}: phải khớp ^[a-z0-9][a-z0-9_-]{1,63}$`)
-    } else if (seen.has(modeID)) {
-      errors.push(`${field('mode_id')}: mode_id "${modeID}" trùng với modes[${seen.get(modeID)}].mode_id`)
-    } else {
-      seen.set(modeID, i)
+    const displayName = draft.display_name.trim()
+    const timeout = Number(draft.ready_check_timeout_sec)
+    if (!modeIDPattern.test(modeID)) errors.push(`${field('mode_id')}: định dạng không hợp lệ`)
+    if (seen.has(modeID)) errors.push(`${field('mode_id')}: trùng với mode khác`)
+    seen.add(modeID)
+    if (runeLength(displayName) < 1 || runeLength(displayName) > 100) {
+      errors.push(`${field('display_name')}: cần từ 1 đến 100 ký tự`)
+    }
+    if (!Number.isInteger(timeout) || timeout < 5 || timeout > 60) {
+      errors.push(`${field('ready_check_timeout_sec')}: cần số nguyên từ 5 đến 60`)
     }
 
-    const displayLength = runeLength(draft.display_name.trim())
-    if (displayLength < 1 || displayLength > 100) {
-      errors.push(`${field('display_name')}: độ dài phải từ 1 đến 100`)
+    const schema = selectSchema(draft, schemas)
+    if (!schema) {
+      errors.push(`${field('algorithm')}: hãy chọn thuật toán được hỗ trợ`)
+      return
     }
-
-    const values = {} as Record<NumericModeField, number>
-    let numbersOK = true
-    for (const def of numericFields) {
-      const value = parseNumber(draft[def.key])
-      if (value === null) {
-        errors.push(`${field(def.key)}: phải là số`)
-        numbersOK = false
-        continue
-      }
-      if (def.integer && !Number.isInteger(value)) {
-        errors.push(`${field(def.key)}: phải là số nguyên`)
-        numbersOK = false
-        continue
-      }
-      values[def.key] = value
-    }
-    if (!numbersOK) return
-
-    const range = (key: NumericModeField, min: number, max?: number) => {
-      const value = values[key]
-      if (value < min || (max !== undefined && value > max)) {
-        errors.push(
-          max === undefined
-            ? `${field(key)}: phải >= ${min}`
-            : `${field(key)}: phải nằm trong khoảng ${min} đến ${max}`,
-        )
+    const config: Record<string, AlgorithmValue> = {}
+    for (const def of schema.fields) {
+      if (!fieldVisible(draft, def, schema)) continue
+      const raw = fieldValue(draft, def)
+      if (def.type === 'number' || def.type === 'integer') {
+        const value = typeof raw === 'boolean' || raw === '' ? NaN : Number(raw)
+        if (!Number.isFinite(value) || (def.type === 'integer' && !Number.isInteger(value)) ||
+          (def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)) {
+          errors.push(`${field('algorithm_config.' + def.key)}: giá trị không hợp lệ`)
+          continue
+        }
+        config[def.key] = value
+      } else {
+        config[def.key] = raw
       }
     }
-    range('team_count', 1, 100)
-    range('players_per_team', 1, 100)
-    range('initial_mmr_range', 0)
-    range('expand_step', 0)
-    range('expand_interval_sec', 1)
-    range('max_mmr_range', 0)
-    range('max_wait_sec', 5, 3600)
-    range('ready_check_timeout_sec', 5, 60)
-
-    if (values.max_mmr_range < values.initial_mmr_range) {
-      errors.push(`${field('max_mmr_range')}: phải >= initial_mmr_range`)
+    for (const def of schema.fields) {
+      if (!def.zero_or_greater_than) continue
+      const value = config[def.key]
+      const threshold = config[def.zero_or_greater_than]
+      if (typeof value === 'number' && typeof threshold === 'number' && value !== 0 && value <= threshold) {
+        errors.push(`${field('algorithm_config.' + def.key)}: phải bằng 0 hoặc lớn hơn ${def.zero_or_greater_than}`)
+      }
     }
-    if (values.team_count * values.players_per_team > 200) {
-      errors.push(`${field('players_per_team')}: team_count * players_per_team không được vượt quá 200`)
-    }
-
     modes.push({
-      mode_id: modeID,
-      display_name: draft.display_name.trim(),
-      enabled: draft.enabled,
-      team_count: values.team_count,
-      players_per_team: values.players_per_team,
-      initial_mmr_range: values.initial_mmr_range,
-      expand_step: values.expand_step,
-      expand_interval_sec: values.expand_interval_sec,
-      max_mmr_range: values.max_mmr_range,
-      max_wait_sec: values.max_wait_sec,
-      allow_bot_fill: draft.allow_bot_fill,
-      ready_check_enabled: draft.ready_check_enabled,
-      ready_check_timeout_sec: values.ready_check_timeout_sec,
+      ...draft, mode_id: modeID, display_name: displayName, ready_check_timeout_sec: timeout,
+      algorithm: schema.id, algorithm_config: config,
     })
   })
   return { errors, modes }
+}
+
+function AlgorithmInput({ def, value, onChange }: {
+  def: AlgorithmField
+  value: AlgorithmValue
+  onChange: (value: AlgorithmValue) => void
+}) {
+  if (def.type === 'boolean') {
+    return <label className="checkbox"><input type="checkbox" checked={value === true}
+      onChange={(event) => onChange(event.target.checked)} />{def.label}</label>
+  }
+  if (def.type === 'select') {
+    return <label>{def.label}<select value={String(value)} onChange={(event) => onChange(event.target.value)}>
+      {def.options?.map((option) => <option key={option}>{option}</option>)}
+    </select></label>
+  }
+  return <label>{def.label}<input type="number" value={String(value)} min={def.min} max={def.max}
+    step={def.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>
 }
 
 export interface GameFormValue {
@@ -208,8 +154,47 @@ export function GameForm({
   const [modes, setModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
   const [clientErrors, setClientErrors] = useState<string[]>([])
 
+  const [schemas, setSchemas] = useState<AlgorithmSchema[]>([])
+  const [schemaError, setSchemaError] = useState('')
+  const [schemaAttempt, setSchemaAttempt] = useState(0)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    request<AlgorithmSchema[]>('/api/admin/algorithms', { signal: abort.signal })
+      .then((result) => {
+        if (!abort.signal.aborted) {
+          setSchemas(result)
+          if (result.length === 0) setSchemaError('Chưa có thuật toán ghép trận.')
+        }
+      })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted) setSchemaError(errorMessage(error))
+      })
+    return () => abort.abort()
+  }, [schemaAttempt])
+
   function updateMode(index: number, patch: Partial<ModeDraft>) {
     setModes((current) => current.map((mode, i) => (i === index ? { ...mode, ...patch } : mode)))
+  }
+
+  function renderAlgorithmConfig(mode: ModeDraft, index: number) {
+    const schema = selectSchema(mode, schemas)
+    if (!schema) return null
+    const groups = new Map<string, AlgorithmField[]>()
+    for (const def of schema.fields) {
+      if (fieldVisible(mode, def, schema)) groups.set(def.group, [...(groups.get(def.group) ?? []), def])
+    }
+    return Array.from(groups, ([group, fields]) => (
+      <fieldset key={group} className="mode-card">
+        <legend>{group}</legend>
+        <div className="grid-3">
+          {fields.map((def) => <AlgorithmInput key={def.key} def={def} value={fieldValue(mode, def)}
+            onChange={(value) => updateMode(index, {
+              algorithm_config: { ...mode.algorithm_config, [def.key]: value },
+            })} />)}
+        </div>
+      </fieldset>
+    ))
   }
 
   function addMode() {
@@ -230,7 +215,7 @@ export function GameForm({
     if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
     const nameLength = runeLength(name.trim())
     if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
-    const checked = validateModes(modes)
+    const checked = validateModes(modes, schemas)
     errors.push(...checked.errors)
     setClientErrors(errors)
     if (errors.length > 0) return
@@ -303,32 +288,28 @@ export function GameForm({
               <label className="checkbox">
                 <input
                   type="checkbox"
-                  checked={mode.allow_bot_fill}
-                  onChange={(e) => updateMode(index, { allow_bot_fill: e.target.checked })}
-                />
-                Cho phép bot lấp chỗ
-              </label>
-              <label className="checkbox">
-                <input
-                  type="checkbox"
                   checked={mode.ready_check_enabled}
                   onChange={(e) => updateMode(index, { ready_check_enabled: e.target.checked })}
                 />
                 Ready check
               </label>
             </div>
-            {numericFields.map((def) => (
-              <label key={def.key}>
-                {def.label}
-                <input
-                  type="number"
-                  step={def.step}
-                  value={mode[def.key]}
-                  onChange={(e) => updateMode(index, { [def.key]: e.target.value })}
-                />
-              </label>
-            ))}
+            <label>
+              Thời gian Ready Check (giây)
+              <input type="number" min={5} max={60} value={mode.ready_check_timeout_sec}
+                onChange={(event) => updateMode(index, { ready_check_timeout_sec: event.target.value })} />
+            </label>
+            <label>
+              Thuật toán ghép trận
+              <select value={selectSchema(mode, schemas)?.id ?? mode.algorithm}
+                onChange={(event) => updateMode(index, { algorithm: event.target.value, algorithm_config: {} })}
+                disabled={schemas.length === 0}>
+                {!selectSchema(mode, schemas) && <option value={mode.algorithm}>{mode.algorithm || 'Đang tải'}</option>}
+                {schemas.map((schema) => <option key={schema.id} value={schema.id}>{schema.name}</option>)}
+              </select>
+            </label>
           </div>
+          {renderAlgorithmConfig(mode, index)}
           <div className="actions actions-end">
             <button type="button" className="btn btn-small btn-danger-outline" onClick={() => removeMode(index)}>
               Xóa mode
@@ -347,10 +328,17 @@ export function GameForm({
         </div>
       )}
       <ErrorMessage message={apiError} />
+      {schemaError && <div>
+        <ErrorMessage message={schemaError} />
+        <button type="button" className="btn" onClick={() => {
+          setSchemaError('')
+          setSchemaAttempt((attempt) => attempt + 1)
+        }}>Tải lại thuật toán</button>
+      </div>}
 
       {!readOnly && (
         <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || schemas.length === 0}>
             {busy ? 'Đang lưu…' : submitLabel}
           </button>
           {onCancel && (

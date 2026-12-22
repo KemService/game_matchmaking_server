@@ -101,16 +101,24 @@ Mở một game từ danh sách để vào `/games/<game_id>`. Trang có ba tab:
 
 ### Cấu hình mode
 
-Mỗi mode có các trường:
+Mỗi mode có `mode_id`, `display_name`, `enabled`, `ready_check_enabled` và `ready_check_timeout_sec` (5–60 giây). Ready Check hiện chỉ được lưu. Chọn `algorithm` để Admin hiển thị các thông số trong `algorithm_config`. Hiện có thuật toán `mmr`.
 
-| Trường | Ý nghĩa | Ràng buộc |
-|---|---|---|
-| `mode_id` | Định danh mode mà Game Client gửi trong `find_match` | Khớp `^[a-z0-9][a-z0-9_-]{1,63}$`, không trùng trong cùng game |
-| `display_name` | Tên hiển thị | 1–100 ký tự |
-| `enabled` | Bật hoặc tắt mode | |
-| `team_count` | Số đội trong một trận. `1` nghĩa là mọi người chung một nhóm | 1–100 |
-| `players_per_team` | Số người mỗi đội. Số người trong lobby bằng `team_count × players_per_team` | 1–100; tích với `team_count` không quá 200 |
-| `initial_mmr_range` | Độ lệch MMR tối đa được chấp nhận khi vừa vào hàng đợi | Không âm |
+| Trường MMR | Ý nghĩa |
+|---|---|
+| `team_count`, `players_per_team` | Mỗi giá trị từ 1 đến 100. Sức chứa trận là tích hai giá trị, tối đa 200. |
+| `team_balance_method` | `round_robin` chia lần lượt theo MMR giảm dần, `snake_draft` đảo chiều mỗi lượt, `random` chia ngẫu nhiên. |
+| `initial_mmr_range`, `expand_step` | Khoảng chênh lệch ban đầu và mức tăng mỗi chu kỳ. Cả hai đều không âm. |
+| `expand_interval_sec`, `max_mmr_range` | Chu kỳ nới ít nhất 1 giây. Khoảng tối đa không nhỏ hơn khoảng ban đầu. |
+| `max_wait_sec` | Giới hạn tổng thời gian tìm trận, từ 0 đến 3600 giây. Giá trị 0 cho phép chờ không giới hạn. |
+| `allow_bot_fill` | Cho phép thêm bot khi thiếu chỗ. |
+| `bot_fill_after_sec` | Số giây chờ trước khi có thể thêm bot. Giá trị 0 cho phép thêm ngay. Nếu đặt giới hạn chờ dương, giới hạn phải lớn hơn mốc thêm bot. |
+| `min_real_players` | Số người thật phù hợp tối thiểu để thêm bot, từ 1 đến sức chứa trận. |
+| `bot_distribution` | `balanced` chia đều, `random` chọn ngẫu nhiên, `concentrated` dồn bot vào ít đội nhất. |
+| `allow_full_bot_team` | Khi tắt, mỗi đội cần ít nhất một người thật. |
+
+Các thiết lập bổ sung bot chỉ áp dụng khi bật `allow_bot_fill`. Mỗi trận luôn cần ít nhất một người thật.
+
+Độ lệch MMR tối đa được chấp nhận khi vừa vào hàng đợi | Không âm |
 | `expand_step` | Mức tăng độ lệch MMR sau mỗi chu kỳ nới | Không âm |
 | `expand_interval_sec` | Số giây chờ giữa hai lần nới | Ít nhất 1 |
 | `max_mmr_range` | Độ lệch MMR tối đa sau khi nới | Không nhỏ hơn `initial_mmr_range` |
@@ -125,13 +133,17 @@ Mỗi mode có các trường:
 min(max_mmr_range, initial_mmr_range + expand_step × floor(wait / expand_interval_sec))
 ```
 
-Hai người chơi được ghép khi cả hai đều chấp nhận độ lệch MMR giữa họ. Người chờ lâu hơn được ưu tiên. Các thành viên được chia vào các đội sao cho MMR giữa các đội cân bằng.
+Hai người chơi được ghép khi cả hai đều chấp nhận độ lệch MMR giữa họ. Người chờ lâu hơn được ưu tiên. Mỗi cặp người chơi trong nhóm phải đạt điều kiện này. Người đã được chọn được chia đội theo `team_balance_method`.
 
 Ví dụ: mode có `initial_mmr_range = 100`, `expand_step = 50`, `expand_interval_sec = 10`. Hai người có MMR 1000 và 1180 lệch nhau 180. Lúc mới vào, độ lệch cho phép là 100 nên chưa ghép. Sau 20 giây, độ lệch cho phép là 200 nên hai người được ghép.
 
-Khi ticket chờ quá `max_wait_sec` và mode không bật `allow_bot_fill`, Game Client nhận lỗi `QUEUE_TIMEOUT`.
+Khi đạt giới hạn chờ dương, ticket còn trong hàng đợi nhận lỗi `QUEUE_TIMEOUT`. Nếu chưa đủ người thật ở mốc thêm bot, ticket tiếp tục chờ đến giới hạn này hoặc đến khi ghép được.
 
 Nếu `user_data` thiếu `mmr` hoặc `mmr` không phải số, MMR dùng để ghép là 0.
+
+### Thêm thuật toán trong mã nguồn
+
+Tạo package Go trong `internal/matchmaking/algorithms` và triển khai `matchmaking.Algorithm`. Khai báo schema, kiểm tra cấu hình, chọn thuộc tính người chơi và trả về bộ ghép trận có chính sách thời gian chờ. Đăng ký package trong `internal/matchmaking/registry` rồi build và triển khai đồng bộ các dịch vụ Go. Admin tự sinh form cho trường số nguyên, số, boolean và danh sách chọn. API đọc schema là `GET /api/admin/algorithms`.
 
 ### Xóa game
 
@@ -139,7 +151,7 @@ Xóa game cũng xóa Registration Key và máy chủ của game đó. Nếu game
 
 ### Thay đổi có hiệu lực ngay
 
-Thay đổi game, mode và máy chủ được áp dụng mà không cần khởi động lại dịch vụ. Nếu game bị tắt hoặc bị xóa, hoặc mode bị tắt, các ticket đang chờ của game hoặc mode đó bị hủy và Game Client nhận lỗi.
+Thay đổi game, mode và máy chủ được áp dụng khi các dịch vụ nhận cập nhật. Ticket đang chờ dùng cấu hình mới và giữ thời điểm vào hàng đợi ban đầu. Nếu game bị tắt hoặc bị xóa, hoặc mode bị tắt, các ticket đang chờ của game hoặc mode đó bị hủy và Game Client nhận lỗi.
 
 ## Registration Key
 

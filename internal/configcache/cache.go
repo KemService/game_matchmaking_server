@@ -210,11 +210,10 @@ func (c *Cache) Reload(ctx context.Context) error {
 
 	gameMap := make(map[string]Game, len(redisGames))
 	for _, g := range redisGames {
-		var modes []games.Mode
-		if len(g.Modes) > 0 {
-			if err := json.Unmarshal(g.Modes, &modes); err != nil {
-				return fmt.Errorf("decode modes of game %s: %w", g.GameID, err)
-			}
+		modes, err := games.ParseModes(g.Modes)
+		if err != nil {
+			// Keep the game visible while invalid modes stay unavailable.
+			c.logger.Warn("game modes unavailable", "game_id", g.GameID, "error", err.Error())
 		}
 		gameCode := g.GameCode
 		if gameCode == "" {

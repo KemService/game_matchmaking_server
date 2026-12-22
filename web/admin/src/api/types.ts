@@ -14,14 +14,8 @@ export interface Mode {
   mode_id: string
   display_name: string
   enabled: boolean
-  team_count: number
-  players_per_team: number
-  initial_mmr_range: number
-  expand_step: number
-  expand_interval_sec: number
-  max_mmr_range: number
-  max_wait_sec: number
-  allow_bot_fill: boolean
+  algorithm: string
+  algorithm_config: Record<string, AlgorithmValue>
   ready_check_enabled: boolean
   ready_check_timeout_sec: number
 }
@@ -162,4 +156,25 @@ export interface ErrorEnvelope {
     message: string
     details?: Record<string, unknown>
   }
+}
+
+export type AlgorithmValue = string | number | boolean
+
+export interface AlgorithmField {
+  key: string
+  label: string
+  group: string
+  type: 'number' | 'integer' | 'boolean' | 'select'
+  default: AlgorithmValue
+  min?: number
+  max?: number
+  options?: string[]
+  enabled_by?: string
+  zero_or_greater_than?: string
+}
+
+export interface AlgorithmSchema {
+  id: string
+  name: string
+  fields: AlgorithmField[]
 }

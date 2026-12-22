@@ -25,7 +25,6 @@ import (
 
 const (
 	resultExtension = "mm.result"
-	botFillExtraSec = 30
 	sweepLockTTL    = 5 * time.Second
 
 	CodeQueueTimeout      = tickets.CodeQueueTimeout
@@ -194,6 +193,19 @@ func (d *Director) cycle(ctx context.Context) error {
 		return err
 	}
 	sort.Strings(members)
+	// A queue can receive a ticket while another cycle removes its idle index entry.
+	// Include queues with Redis waiting states even if the index entry disappeared.
+	indexed := make(map[string]bool, len(members))
+	for _, member := range members {
+		indexed[member] = true
+	}
+	for key := range groups {
+		member := redisstore.QueueMember(key.gameID, key.mode, key.region)
+		if !indexed[member] {
+			members = append(members, member)
+		}
+	}
+	sort.Strings(members)
 	now := d.now().Unix()
 	for _, member := range members {
 		gameID, mode, region, ok := redisstore.ParseQueueMember(member)
@@ -237,10 +249,11 @@ func (d *Director) queueEnabled(gameID, modeID string) bool {
 }
 
 type matchResult struct {
-	GameID string               `json:"game_id"`
-	Mode   string               `json:"mode"`
-	Region string               `json:"region"`
-	Teams  []matchfunction.Team `json:"teams"`
+	UpdatedAt time.Time            `json:"config_updated_at"`
+	GameID    string               `json:"game_id"`
+	Mode      string               `json:"mode"`
+	Region    string               `json:"region"`
+	Teams     []matchfunction.Team `json:"teams"`
 }
 
 func parseMatch(m *pb.Match, fallback queueKey) (matchResult, error) {
@@ -329,36 +342,59 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 	if err != nil {
 		return err
 	}
+	game, ok := d.cache.Game(key.gameID)
+	if !ok || game.Status != "enabled" || result.GameID != key.gameID || result.Mode != key.mode || result.Region != key.region {
+		return nil
+	}
+	mode, ok := game.FindMode(key.mode)
+	if !ok || !mode.Enabled {
+		return nil
+	}
+	matcher, err := mode.Matcher()
+	if err != nil {
+		return err
+	}
+	policy := matcher.QueuePolicy()
+	now := d.now().Unix()
+	valid := result.UpdatedAt.Equal(game.UpdatedAt)
 	var players []lobbyPlayer
+	var real []*tickets.State
+	var refs []redisstore.TicketRef
+	var activate []string
+	seen := map[string]bool{}
 	for _, team := range result.Teams {
 		for _, member := range team.Members {
 			p := lobbyPlayer{member: member, team: team.Team}
 			if !member.IsBot {
-				if member.TicketID == "" {
-					continue
-				}
 				st, err := d.tickets.GetByOMTicketID(ctx, member.TicketID)
 				if errors.Is(err, tickets.ErrNotFound) {
-					d.logger.Warn("match ticket has no public ticket mapping", "om_ticket_id", member.TicketID)
-				} else if err != nil {
-					return err
-				} else {
-					p.state = st
-					p.ticketID = st.TicketID
-					if p.member.UserID == "" {
-						p.member.UserID = st.UserID
-					}
+					valid = false
+					continue
 				}
+				if err != nil {
+					return err
+				}
+				if st.State != tickets.StateQueued || st.GameID != key.gameID || st.Mode != key.mode || st.Region != key.region || policy.Expired(now, st.QueuedAt) {
+					valid = false
+					continue
+				}
+				if seen[st.TicketID] {
+					valid = false
+					continue
+				}
+				seen[st.TicketID] = true
+				p.state = st
+				p.ticketID = st.TicketID
+				p.member.UserID = st.UserID
+				real = append(real, st)
+				refs = append(refs, redisstore.TicketRef{ID: st.TicketID, OMID: st.OMTicketID})
+				activate = append(activate, st.OMTicketID)
 			}
 			players = append(players, p)
 		}
 	}
-
-	var real []*tickets.State
-	for _, p := range players {
-		if !p.member.IsBot && p.state != nil {
-			real = append(real, p.state)
-		}
+	if !valid {
+		return d.om.ActivateTickets(ctx, activate)
 	}
 	if len(real) == 0 {
 		return nil
@@ -379,14 +415,47 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		return err
 	}
 
-	alloc, err := d.allocator.Allocate(ctx, req)
+	claimed, err := d.redis.TransitionTickets(ctx, refs, tickets.StateQueued, tickets.StateAllocating)
 	if err != nil {
 		return err
 	}
-	if alloc == nil {
-		return d.noServer(ctx, real)
+	if !claimed {
+		var retry []string
+		for _, st := range real {
+			fresh, readErr := d.tickets.GetByOMTicketID(ctx, st.OMTicketID)
+			if errors.Is(readErr, tickets.ErrNotFound) {
+				continue
+			}
+			if readErr != nil {
+				return readErr
+			}
+			if fresh.State == tickets.StateQueued && !policy.Expired(d.now().Unix(), fresh.QueuedAt) {
+				retry = append(retry, fresh.OMTicketID)
+			}
+		}
+		return d.om.ActivateTickets(ctx, retry)
 	}
-	return d.publishMatch(ctx, result, matchID, alloc, players)
+	alloc, err := d.allocator.Allocate(ctx, req)
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err != nil || alloc == nil {
+		restored, restoreErr := d.redis.TransitionTickets(finishCtx, refs, tickets.StateAllocating, tickets.StateQueued)
+		if !restored {
+			return errors.Join(err, restoreErr)
+		}
+		if err != nil {
+			return errors.Join(err, d.om.ActivateTickets(finishCtx, activate))
+		}
+		return d.noServer(finishCtx, real)
+	}
+	matched, err := d.redis.TransitionTickets(finishCtx, refs, tickets.StateAllocating, tickets.StateMatched)
+	if err != nil {
+		return err
+	}
+	if !matched {
+		return errors.New("ticket state changed during allocation")
+	}
+	return d.publishMatch(finishCtx, result, matchID, alloc, players)
 }
 
 type playerView struct {
@@ -467,9 +536,6 @@ func (d *Director) publishMatch(ctx context.Context, result matchResult, matchID
 		if err := d.redis.PublishMatchResult(ctx, p.ticketID, payload); err != nil {
 			errs = append(errs, err)
 		}
-		if err := d.tickets.SetState(ctx, p.ticketID, tickets.StateMatched); err != nil && !errors.Is(err, tickets.ErrNotFound) {
-			errs = append(errs, err)
-		}
 		if err := d.tickets.ClearNoServer(ctx, p.ticketID); err != nil {
 			errs = append(errs, err)
 		}
@@ -525,21 +591,14 @@ func NoServerExpired(now int64, since *int64, graceSec int64) bool {
 	return now-*since >= graceSec
 }
 
-// QueueTimedOut cho biết ticket đã chờ quá giới hạn của mode.
-// Mode bật bot fill được thêm 30 giây để MMF tạo lobby có bot.
-func QueueTimedOut(now, queuedAt int64, maxWaitSec int, allowBotFill bool) bool {
-	limit := int64(maxWaitSec)
-	if allowBotFill {
-		limit += botFillExtraSec
-	}
-	return now-queuedAt > limit
-}
-
-// failTicket publish lỗi, vô hiệu hóa ticket trên Open Match và dọn trạng thái.
 func (d *Director) failTicket(ctx context.Context, st *tickets.State, code string) error {
 	message := tickets.MatchErrorMessage(code)
 	if message == "" {
 		return errors.New("unknown ticket failure code")
+	}
+	claimed, err := d.redis.TransitionTickets(ctx, []redisstore.TicketRef{{ID: st.TicketID, OMID: st.OMTicketID}}, tickets.StateQueued, tickets.StateClosed)
+	if err != nil || !claimed {
+		return err
 	}
 	var errs []error
 	payload, err := json.Marshal(errorResult{Type: "error", TicketID: st.TicketID, Code: code, Message: message})
@@ -600,6 +659,9 @@ func (d *Director) sweep(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
+		if st.State == tickets.StateAllocating {
+			continue
+		}
 		if st.State != tickets.StateQueued && st.State != "" {
 			if err := d.redis.RemoveWaitingTicket(ctx, st.TicketID); err != nil {
 				errs = append(errs, err)
@@ -625,7 +687,12 @@ func (d *Director) sweep(ctx context.Context) error {
 		if queuedAt == 0 {
 			queuedAt = w.QueuedAt
 		}
-		if QueueTimedOut(now, queuedAt, mode.MaxWaitSec, mode.AllowBotFill) {
+		matcher, err := mode.Matcher()
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if matcher.QueuePolicy().Expired(now, queuedAt) {
 			if err := d.failTicket(ctx, st, CodeQueueTimeout); err != nil {
 				errs = append(errs, err)
 			}

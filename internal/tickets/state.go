@@ -13,9 +13,10 @@ import (
 
 // Các trạng thái của ticket.
 const (
-	StateQueued  = "queued"
-	StateMatched = "matched"
-	StateClosed  = "closed"
+	StateQueued     = "queued"
+	StateAllocating = "allocating"
+	StateMatched    = "matched"
+	StateClosed     = "closed"
 )
 
 // Tên field trong hash mm:ticket:{ticket_id}.
@@ -62,7 +63,7 @@ func NewStore(redis *redisstore.Store, ttl time.Duration) *Store {
 }
 
 func validState(state string) bool {
-	return state == StateQueued || state == StateMatched || state == StateClosed
+	return state == StateQueued || state == StateAllocating || state == StateMatched || state == StateClosed
 }
 
 // Save lưu trạng thái ticket và ánh xạ mm:ticket:om:{om_ticket_id}.
@@ -116,7 +117,11 @@ func (s *Store) GetByOMTicketID(ctx context.Context, omTicketID string) (*State,
 	if err != nil {
 		return nil, err
 	}
-	return s.Get(ctx, ticketID)
+	st, err := s.Get(ctx, ticketID)
+	if err == nil && st.OMTicketID != omTicketID {
+		return nil, ErrNotFound
+	}
+	return st, err
 }
 
 // TicketIDByOM trả về public ticket_id tương ứng id ticket của Open Match.

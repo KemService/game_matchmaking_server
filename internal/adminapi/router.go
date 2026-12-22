@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
 	"io"
 	"log/slog"
 	"net"
@@ -163,6 +164,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
 	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
+	mux.HandleFunc("GET /api/admin/algorithms", a.requireAccess(accessRead, a.handleAlgorithms))
 	mux.HandleFunc("GET /api/admin/games", a.requireAccess(accessRead, a.handleListGames))
 	mux.HandleFunc("POST /api/admin/games", a.requireAccess(accessWrite, a.handleCreateGame))
 	mux.HandleFunc("GET /api/admin/games/{game_id}", a.requireAccess(accessRead, a.handleGetGame))
@@ -570,4 +572,8 @@ func (a *API) SeedAdmin(ctx context.Context) error {
 	}
 	a.logger.Info("created initial admin account", "username", a.cfg.AdminInitUser)
 	return nil
+}
+
+func (a *API) handleAlgorithms(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, registry.Schemas())
 }

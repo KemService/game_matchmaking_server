@@ -4,7 +4,7 @@
 - **Tuyệt đối không commit hoặc đưa ra ngoài** file `.env`, secret, mật khẩu, private key, file dump DB hay build artifact (`bin/`, `dist/`, `node_modules/`). Đảm bảo `.gitignore` chặn đủ ngay từ đầu.
 - **Không hardcode** secret, IP, domain hay logic riêng của một game; mọi cấu hình đi qua biến môi trường (khai báo mẫu trong `.env.example`).
 - **Không in ra log hoặc trả về lỗi chi tiết** các dữ liệu nhạy cảm (password, cookie phiên, `MM_REGISTRATION_KEY`, `GAME_SERVER_SECRET`, `join_token`, stack trace nội bộ).
-- **Chống lỗ hổng cơ bản:** Luôn dùng parameterized SQL (không nối chuỗi SQL), validate toàn bộ input từ client/HTTP/WebSocket, không tin `user_id`/`mmr` từ client.
+- **Chống lỗ hổng cơ bản:** Luôn dùng parameterized SQL (không nối chuỗi SQL), validate toàn bộ input từ client/HTTP/WebSocket, không dùng `user_id` từ client. Chỉ dùng `mmr` từ `user_data` do client gửi khi `AUTH_MODE=disabled`, sau khi kiểm tra định dạng.
 - **Không chạy lệnh phá hủy** (`git reset --hard`, `git push --force`, xóa dữ liệu/volume production) khi chưa được hỏi xác nhận.
 
 ## Kỷ luật code
