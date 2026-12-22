@@ -285,13 +285,13 @@ func (a *API) handleDeleteGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	enabled, err := a.repo.CountEnabledServers(ctx, gameID)
+	enabled, err := a.repo.CountOnlineServers(ctx, gameID)
 	if err != nil {
-		a.internalError(w, r, "count enabled servers", err)
+		a.internalError(w, r, "count online servers", err)
 		return
 	}
 	if enabled > 0 {
-		writeError(w, http.StatusConflict, "CONFLICT", "game still has enabled servers; disable or delete them first", nil)
+		writeError(w, http.StatusConflict, "CONFLICT", "game still has online servers; stop or delete them first", nil)
 		return
 	}
 	allServers, err := a.repo.ListAllGameServers(ctx)

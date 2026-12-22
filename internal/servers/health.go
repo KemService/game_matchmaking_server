@@ -2,6 +2,7 @@
 package servers
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -37,6 +38,9 @@ type HealthResult struct {
 }
 
 type HealthMetrics struct {
+	MaxMatches    *uint64 `json:"max_matches,omitempty"`
+	MaxPlayers    *uint64 `json:"max_players,omitempty"`
+	MaxBots       *uint64 `json:"max_bots,omitempty"`
 	ActiveMatches *uint64 `json:"active_matches"`
 	PlayerCount   *uint64 `json:"player_count"`
 	BotCount      *uint64 `json:"bot_count"`
@@ -165,30 +169,10 @@ func NewChecker(secret string, timeout time.Duration, cidrs []string) *Checker {
 
 func strPtr(s string) *string { return &s }
 
-// Check gọi GET health_url để kiểm tra máy chủ còn sống.
-// Kết quả luôn có giá trị; lỗi được ghi trong HealthResult.Error. Client không đi theo redirect.
-// Kết nối dùng đúng địa chỉ IP đã được kiểm tra với CIDR cho phép.
-func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
-	start := time.Now()
-	res := HealthResult{CheckedAt: start.UTC()}
-	fail := func(msg string) HealthResult {
-		res.OK = false
-		res.Error = strPtr(msg)
-		res.LatencyMS = time.Since(start).Milliseconds()
-		return res
-	}
-
-	u, err := ValidateHealthURL(healthURL)
-	if err != nil {
-		return fail(err.Error())
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-
+func (c *Checker) pinnedClient(ctx context.Context, u *url.URL) (*http.Client, error) {
 	addrs, err := ResolveAllowed(ctx, u, c.cidrs)
 	if err != nil {
-		return fail(err.Error())
+		return nil, err
 	}
 	pinned := addrs[0].Unmap().String()
 	port := u.Port()
@@ -218,7 +202,35 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 			return http.ErrUseLastResponse
 		},
 	}
-	defer transport.CloseIdleConnections()
+	return client, nil
+}
+
+// Check gọi GET health_url để kiểm tra máy chủ còn sống.
+// Kết quả luôn có giá trị; lỗi được ghi trong HealthResult.Error. Client không đi theo redirect.
+// Kết nối dùng đúng địa chỉ IP đã được kiểm tra với CIDR cho phép.
+func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
+	start := time.Now()
+	res := HealthResult{CheckedAt: start.UTC()}
+	fail := func(msg string) HealthResult {
+		res.OK = false
+		res.Error = strPtr(msg)
+		res.LatencyMS = time.Since(start).Milliseconds()
+		return res
+	}
+
+	u, err := ValidateHealthURL(healthURL)
+	if err != nil {
+		return fail(err.Error())
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	client, err := c.pinnedClient(ctx, u)
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSpace(healthURL), nil)
 	if err != nil {
@@ -262,4 +274,83 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	res.OK = true
 	res.LatencyMS = time.Since(start).Milliseconds()
 	return res
+}
+
+// Config uses the same address pinning, redirect policy and timeout as health checks.
+func (c *Checker) Config(ctx context.Context, endpoint, method string, body []byte, limit int64) ([]byte, int, error) {
+	return c.control(ctx, "config_url", endpoint, method, body, limit)
+}
+
+func (c *Checker) Admission(ctx context.Context, endpoint, id string, paused bool) error {
+	field := "resume_url"
+	if paused {
+		field = "drain_url"
+	}
+	return c.command(ctx, field, endpoint, id)
+}
+
+func (c *Checker) Lifecycle(ctx context.Context, endpoint, id, action string) error {
+	switch action {
+	case "start", "stop", "reset":
+		return c.command(ctx, action+"_url", endpoint, id)
+	default:
+		return errors.New("invalid lifecycle command")
+	}
+}
+
+func (c *Checker) command(ctx context.Context, field, endpoint, id string) error {
+	body, err := json.Marshal(map[string]string{"server_id": id})
+	if err != nil {
+		return err
+	}
+	data, status, err := c.control(ctx, field, endpoint, http.MethodPost, body, maxHealthBody)
+	if err != nil {
+		return err
+	}
+	if status == http.StatusNoContent {
+		return nil
+	}
+	var reply struct {
+		Success bool `json:"success"`
+	}
+	if status != http.StatusOK || json.Unmarshal(data, &reply) != nil || !reply.Success {
+		return errors.New("command not acknowledged")
+	}
+	return nil
+}
+
+func (c *Checker) control(ctx context.Context, field, endpoint, method string, body []byte, limit int64) ([]byte, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	u, err := ValidateAPIURL(field, endpoint)
+	if err != nil {
+		return nil, 0, err
+	}
+	client, err := c.pinnedClient(ctx, u)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.secret)
+	req.Header.Set("Accept", "application/json")
+	if method == http.MethodPatch || method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, res.StatusCode, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if int64(len(data)) > limit {
+		return nil, 0, errors.New("response too large")
+	}
+	return data, res.StatusCode, err
 }

@@ -192,13 +192,14 @@ func (c *Cache) Reload(ctx context.Context) error {
 			}
 			for _, s := range dbServers {
 				redisServers = append(redisServers, redisstore.ServerConfig{
-					ServerID:  s.ServerID,
-					GameID:    s.GameID,
-					Region:    s.Region,
-					Source:    s.Source,
-					HealthURL: s.HealthURL,
-					AcceptURL: s.AcceptURL,
-					Status:    s.Status,
+					ServerID:        s.ServerID,
+					GameID:          s.GameID,
+					Region:          s.Region,
+					IsApproved:      s.IsApproved,
+					AdmissionPaused: s.AdmissionPaused,
+					HealthURL:       s.HealthURL,
+					AcceptURL:       s.AcceptURL,
+					Status:          s.Status,
 				})
 			}
 			if err := c.redis.RestoreServers(ctx, redisServers); err != nil {

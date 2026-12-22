@@ -383,6 +383,7 @@ tr.row-muted td {
   white-space: nowrap;
 }
 
+.badge-online,
 .badge-enabled {
   background: #dcf5e3;
   color: #166534;
@@ -393,7 +394,7 @@ tr.row-muted td {
   color: #4b5563;
 }
 
-.badge-draining,
+
 .badge-pending,
 .badge-cooldown {
   background: #fef3c7;
@@ -641,3 +642,14 @@ tr.row-muted td {
   background: #dcfce7;
   color: #166534;
 }
+
+.server-summary { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 22px; margin:0 0 16px }
+.server-summary dd { margin:0; text-align:right; overflow-wrap:anywhere }
+.server-toggle { display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid #8794ab40; cursor:pointer }
+.server-toggle input { appearance:none; width:42px; min-width:42px; height:24px; padding:3px; border:0; border-radius:16px; background:#69768b; cursor:pointer }
+.server-toggle input:before { content:""; display:block; width:18px; height:18px; border-radius:50%; background:white }
+.server-toggle input:checked { background:#108353 }
+.server-toggle input:checked:before { transform:translateX(18px) }
+.server-toggle input:disabled { opacity:.55; cursor:not-allowed }
+.server-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px }
+.server-footer { display:flex; justify-content:space-between; border-top:1px solid #8794ab40; padding-top:16px; margin-top:18px }

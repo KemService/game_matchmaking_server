@@ -107,12 +107,20 @@ type RegistrationKey struct {
 
 // GameServer là một dòng của bảng game_servers.
 type GameServer struct {
+	GameName          string
 	ServerID          string
 	GameID            string
 	Region            string
-	Source            string
+	IsApproved        bool
 	HealthURL         string
 	AcceptURL         string
+	ConfigURL         string
+	StartURL          string
+	StopURL           string
+	ResetURL          string
+	DrainURL          string
+	ResumeURL         string
+	AdmissionPaused   bool
 	Status            string
 	Metadata          json.RawMessage
 	RegistrationKeyID *string
@@ -641,13 +649,13 @@ func (r *Repo) TouchRegistrationKey(ctx context.Context, id string, at time.Time
 // game_servers
 // ---------------------------------------------------------------------------
 
-const gameServerColumns = `server_id, game_id, region, source, health_url, accept_url,
+const gameServerColumns = `(SELECT name FROM games WHERE games.game_id=game_servers.game_id),server_id, game_id, region, is_approved, health_url, accept_url, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused,
        status, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at`
 
 func scanGameServer(row pgx.Row) (*GameServer, error) {
 	var s GameServer
 	var metadata []byte
-	if err := row.Scan(&s.ServerID, &s.GameID, &s.Region, &s.Source, &s.HealthURL, &s.AcceptURL,
+	if err := row.Scan(&s.GameName, &s.ServerID, &s.GameID, &s.Region, &s.IsApproved, &s.HealthURL, &s.AcceptURL, &s.ConfigURL, &s.DrainURL, &s.ResumeURL, &s.StartURL, &s.StopURL, &s.ResetURL, &s.AdmissionPaused,
 		&s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt); err != nil {
 		return nil, mapError(err)
 	}
@@ -664,12 +672,12 @@ func (r *Repo) CreateGameServer(ctx context.Context, s GameServer) (*GameServer,
 		metadata = json.RawMessage(`{}`)
 	}
 	created, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
-INSERT INTO game_servers (server_id, game_id, region, source, health_url, accept_url,
-                          status, metadata_json, registration_key_id, last_registered_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10)
+INSERT INTO game_servers (server_id, game_id, region, is_approved, health_url, accept_url,
+                          status, metadata_json, registration_key_id, last_registered_at, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING `+gameServerColumns,
-		s.ServerID, s.GameID, s.Region, s.Source, s.HealthURL, s.AcceptURL,
-		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt))
+		s.ServerID, s.GameID, s.Region, s.IsApproved, s.HealthURL, s.AcceptURL,
+		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL, s.AdmissionPaused))
 	if err != nil {
 		return nil, fmt.Errorf("create game server: %w", err)
 	}
@@ -730,12 +738,13 @@ func (r *Repo) UpdateGameServer(ctx context.Context, s GameServer) (*GameServer,
 	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
 UPDATE game_servers
 SET region = $2, health_url = $3, accept_url = $4,
-    status = $5, metadata_json = $6::jsonb, registration_key_id = $7::uuid,
+    status = $5, config_url = $9, drain_url = $10, resume_url = $11, start_url = $12, stop_url = $13, reset_url = $14,
+    metadata_json = $6::jsonb, registration_key_id = $7::uuid,
     last_registered_at = $8, updated_at = now()
 WHERE server_id = $1
 RETURNING `+gameServerColumns,
 		s.ServerID, s.Region, s.HealthURL, s.AcceptURL,
-		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt))
+		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL))
 	if err != nil {
 		return nil, fmt.Errorf("update game server: %w", err)
 	}
@@ -775,8 +784,8 @@ type ServerFilter struct {
 	GameID string
 	Region string
 	Status string
-	Source string
-	Page   Page
+
+	Page Page
 }
 
 // ListGameServers liệt kê máy chủ có lọc và phân trang.
@@ -786,16 +795,15 @@ func (r *Repo) ListGameServers(ctx context.Context, f ServerFilter) ([]GameServe
 	_, size, offset := f.Page.normalize()
 	where := `WHERE ($1 = '' OR game_id = $1)
   AND ($2 = '' OR region = $2)
-  AND ($3 = '' OR status = $3)
-  AND ($4 = '' OR source = $4)`
-	args := []any{f.GameID, f.Region, f.Status, f.Source}
+  AND ($3 = '' OR status = $3)`
+	args := []any{f.GameID, f.Region, f.Status}
 
 	var total int64
 	if err := r.db.Pool.QueryRow(ctx, `SELECT count(*) FROM game_servers `+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count game servers: %w", mapError(err))
 	}
 	rows, err := r.db.Pool.Query(ctx, `SELECT `+gameServerColumns+` FROM game_servers `+where+`
-ORDER BY server_id LIMIT $5 OFFSET $6`, append(args, size, offset)...)
+ORDER BY server_id LIMIT $4 OFFSET $5`, append(args, size, offset)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list game servers: %w", mapError(err))
 	}
@@ -834,15 +842,15 @@ func (r *Repo) ListAllGameServers(ctx context.Context) ([]GameServer, error) {
 	return collectServers(rows)
 }
 
-// CountEnabledServers đếm máy chủ đang enabled của một game.
-func (r *Repo) CountEnabledServers(ctx context.Context, gameID string) (int64, error) {
+// CountOnlineServers đếm máy chủ đang online của một game.
+func (r *Repo) CountOnlineServers(ctx context.Context, gameID string) (int64, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
 	var n int64
 	if err := r.db.Pool.QueryRow(ctx,
-		`SELECT count(*) FROM game_servers WHERE game_id = $1 AND status = 'enabled'`, gameID,
+		`SELECT count(*) FROM game_servers WHERE game_id = $1 AND status = 'online'`, gameID,
 	).Scan(&n); err != nil {
-		return 0, fmt.Errorf("count enabled servers: %w", mapError(err))
+		return 0, fmt.Errorf("count online servers: %w", mapError(err))
 	}
 	return n, nil
 }
@@ -856,7 +864,7 @@ func (r *Repo) CountServersByStatus(ctx context.Context) (map[string]int64, erro
 		return nil, fmt.Errorf("count servers by status: %w", mapError(err))
 	}
 	defer rows.Close()
-	out := map[string]int64{"enabled": 0, "draining": 0, "disabled": 0, "pending": 0, "offline": 0}
+	out := map[string]int64{"online": 0, "offline": 0}
 	for rows.Next() {
 		var status string
 		var n int64
@@ -1055,4 +1063,85 @@ func readOnly[T any](ctx context.Context, r *Repo, fn func(context.Context, pgx.
 		}
 	}()
 	return fn(ctx, tx)
+}
+
+// PauseAdmission serializes changes with in-flight allocations on this row.
+func (r *Repo) PauseAdmission(ctx context.Context, id string) (*GameServer, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers
+ SET admission_paused=true, updated_at=now()
+ WHERE server_id=$1 AND status='online'
+ RETURNING `+gameServerColumns, id))
+}
+
+// WithAdmission keeps a shared row lock through the bounded accept request.
+// A cache snapshot alone cannot exclude a concurrent drain on another node.
+func (r *Repo) WithAdmission(ctx context.Context, id, game, region, endpoint string, send func(context.Context)) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+	sent := false
+	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+		var allowed bool
+		err := tx.QueryRow(ctx, `SELECT true FROM game_servers WHERE server_id=$1 AND game_id=$2 AND region=$3
+ AND accept_url=$4 AND status='online' AND is_approved AND NOT admission_paused FOR SHARE`, id, game, region, endpoint).Scan(&allowed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		sent = true
+		send(ctx)
+		return nil
+	})
+	return sent, err
+}
+
+// CompleteAdmission serializes remote commands with changes to the same server.
+// Drain has already committed locally. Resume must wait for the remote acknowledgement.
+func (r *Repo) CompleteAdmission(ctx context.Context, id string, paused bool, notify func(context.Context, string) error) (*GameServer, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultTimeout)
+	defer cancel()
+	var saved *GameServer
+	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+		current, err := scanGameServer(tx.QueryRow(ctx, `SELECT `+gameServerColumns+` FROM game_servers
+ WHERE server_id=$1 AND status='online' FOR UPDATE`, id))
+		if err != nil {
+			return err
+		}
+		saved = current
+		if !current.AdmissionPaused {
+			if paused {
+				return ErrConflict
+			}
+			return nil
+		}
+		endpoint := current.ResumeURL
+		if paused {
+			endpoint = current.DrainURL
+		}
+		if err := notify(ctx, endpoint); err != nil {
+			return err
+		}
+		if !paused {
+			saved, err = scanGameServer(tx.QueryRow(ctx, `UPDATE game_servers SET admission_paused=false, updated_at=now() WHERE server_id=$1 RETURNING `+gameServerColumns, id))
+		}
+		return err
+	})
+	return saved, err
+}
+
+func (r *Repo) SetServerApproval(ctx context.Context, id string, approved bool) (*GameServer, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers SET is_approved=$2,updated_at=now() WHERE server_id=$1 RETURNING `+gameServerColumns, id, approved))
+}
+
+// FinishStop never overwrites a registration completed while the command was in flight.
+func (r *Repo) FinishStop(ctx context.Context, s *GameServer) error {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	_, err := r.db.Pool.Exec(ctx, `UPDATE game_servers SET status='offline',updated_at=now() WHERE server_id=$1 AND last_registered_at IS NOT DISTINCT FROM $2`, s.ServerID, s.LastRegisteredAt)
+	return err
 }

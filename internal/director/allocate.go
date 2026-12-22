@@ -24,10 +24,8 @@ import (
 )
 
 const (
-	reasonHealthTimeout = "health_timeout"
-	reasonHealthFailed  = "health_failed"
-	reasonAcceptFail    = "accept_failed"
-	reasonAcceptReject  = "accept_rejected"
+	reasonAcceptFail   = "accept_failed"
+	reasonAcceptReject = "accept_rejected"
 
 	maxAcceptBody = 64 << 10
 
@@ -85,18 +83,33 @@ const (
 
 // ServerStore cập nhật trạng thái máy chủ trong PostgreSQL và ghi audit.
 type ServerStore interface {
+	WithAdmission(context.Context, string, string, string, string, func(context.Context)) (bool, error)
 	GetGameServer(ctx context.Context, serverID string) (*postgres.GameServer, error)
 	UpdateGameServerStatus(ctx context.Context, serverID, status string) (*postgres.GameServer, error)
 	ListAllGameServers(ctx context.Context) ([]postgres.GameServer, error)
 	InsertAuditLog(ctx context.Context, entry postgres.AuditLog) (int64, error)
 }
 
+type allocationState interface {
+	Cooldown(context.Context, string) (string, time.Duration, bool, error)
+	SetCooldown(context.Context, string, string, time.Duration) error
+	IncrementFailures(context.Context, string) (int64, error)
+	ResetFailures(context.Context, string) error
+	PublishConfigChanged(context.Context, redisstore.ConfigChangedEvent) error
+	ReplaceServers(context.Context, []redisstore.ServerConfig) (int64, error)
+}
+
+type allocationCache interface {
+	Servers() []redisstore.ServerConfig
+	Reload(context.Context) error
+}
+
 // Allocator chọn Game Logic Server và hỏi máy chủ có nhận lobby hay không.
 type Allocator struct {
-	redis            *redisstore.Store
-	cache            *configcache.Cache
-	db               ServerStore
-	health           *servers.Checker
+	redis allocationState
+	cache allocationCache
+	db    ServerStore
+
 	secret           string
 	cidrs            []string
 	acceptTimeout    time.Duration
@@ -106,15 +119,15 @@ type Allocator struct {
 }
 
 // NewAllocator tạo bộ chọn máy chủ.
-func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, health *servers.Checker, secret string, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
+func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, secret string, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Allocator{
-		redis:            redis,
-		cache:            cache,
-		db:               db,
-		health:           health,
+		redis: redis,
+		cache: cache,
+		db:    db,
+
 		secret:           secret,
 		cidrs:            cidrs,
 		acceptTimeout:    acceptTimeout,
@@ -129,12 +142,12 @@ type Candidate struct {
 	Server redisstore.ServerConfig
 }
 
-// RankCandidates lọc máy chủ enabled cùng game và region, bỏ máy chủ cooldown,
+// RankCandidates lọc máy chủ online đã duyệt, không tạm dừng, cùng game và region, bỏ máy chủ cooldown,
 // rồi sắp theo server_id.
 func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldown map[string]bool) []Candidate {
 	out := make([]Candidate, 0, len(all))
 	for _, s := range all {
-		if s.Status != "enabled" || s.GameID != gameID || s.Region != region {
+		if s.Status != "online" || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
 			continue
 		}
 		if cooldown[s.ServerID] {
@@ -149,29 +162,15 @@ func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldo
 }
 
 // ShouldMarkOffline cho biết lỗi liên tiếp có đưa máy chủ sang offline hay không.
-// Máy chủ source=auto và source=manual đều tự chuyển offline khi đạt ngưỡng.
-func ShouldMarkOffline(source string, failures, threshold int64) bool {
-	return (source == "auto" || source == "manual") && threshold > 0 && failures >= threshold
-}
-
-// HealthFailureReason phân loại lỗi health thành lý do cooldown.
-func HealthFailureReason(res servers.HealthResult) string {
-	if res.Error != nil && strings.Contains(*res.Error, "timed out") {
-		return reasonHealthTimeout
-	}
-	return reasonHealthFailed
-}
-
-// HealthUsable cho biết máy chủ còn sống.
-func HealthUsable(res servers.HealthResult) bool {
-	return res.OK
+func ShouldMarkOffline(failures, threshold int64) bool {
+	return threshold > 0 && failures >= threshold
 }
 
 func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Candidate, error) {
 	all := a.cache.Servers()
 	cooldown := make(map[string]bool)
 	for _, s := range all {
-		if s.Status != "enabled" || s.GameID != gameID || s.Region != region {
+		if s.Status != "online" || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
 			continue
 		}
 		_, _, active, err := a.redis.Cooldown(ctx, s.ServerID)
@@ -181,17 +180,6 @@ func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Ca
 		cooldown[s.ServerID] = active
 	}
 	return RankCandidates(all, gameID, region, cooldown), nil
-}
-
-func (a *Allocator) saveHealth(ctx context.Context, serverID string, res servers.HealthResult) {
-	data, err := json.Marshal(res)
-	if err != nil {
-		a.logger.Warn("encode health result failed", "server_id", serverID, "error", err.Error())
-		return
-	}
-	if err := a.redis.SetServerHealth(ctx, serverID, data); err != nil {
-		a.logger.Warn("save health result failed", "server_id", serverID, "error", err.Error())
-	}
 }
 
 func (a *Allocator) recordFailure(ctx context.Context, srv redisstore.ServerConfig, reason string) {
@@ -206,7 +194,7 @@ func (a *Allocator) recordFailure(ctx context.Context, srv redisstore.ServerConf
 		return
 	}
 	a.logger.Warn("game server failure", "server_id", srv.ServerID, "reason", reason, "consecutive_failures", failures)
-	if ShouldMarkOffline(srv.Source, failures, a.offlineThreshold) {
+	if ShouldMarkOffline(failures, a.offlineThreshold) {
 		if err := a.markOffline(ctx, srv, failures, reason); err != nil {
 			a.logger.Error("mark server offline failed", "server_id", srv.ServerID, "error", err.Error())
 		}
@@ -224,7 +212,7 @@ func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig
 		}
 		return err
 	}
-	if current.Status != "enabled" {
+	if current.Status != "online" {
 		return nil
 	}
 	updated, err := a.db.UpdateGameServerStatus(ctx, srv.ServerID, "offline")
@@ -288,13 +276,14 @@ func (a *Allocator) listDBServers(ctx context.Context) ([]redisstore.ServerConfi
 	out := make([]redisstore.ServerConfig, 0, len(list))
 	for _, s := range list {
 		out = append(out, redisstore.ServerConfig{
-			ServerID:  s.ServerID,
-			GameID:    s.GameID,
-			Region:    s.Region,
-			Source:    s.Source,
-			HealthURL: s.HealthURL,
-			AcceptURL: s.AcceptURL,
-			Status:    s.Status,
+			ServerID:        s.ServerID,
+			GameID:          s.GameID,
+			Region:          s.Region,
+			IsApproved:      s.IsApproved,
+			AdmissionPaused: s.AdmissionPaused,
+			HealthURL:       s.HealthURL,
+			AcceptURL:       s.AcceptURL,
+			Status:          s.Status,
 		})
 	}
 	return out, nil
@@ -311,17 +300,20 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 			return nil, ctx.Err()
 		}
 		srv := c.Server
-		health := a.health.Check(ctx, srv.HealthURL)
-		a.saveHealth(ctx, srv.ServerID, health)
-		if !HealthUsable(health) {
-			a.recordFailure(ctx, srv, HealthFailureReason(health))
+		var result acceptResult
+		sent, err := a.db.WithAdmission(ctx, srv.ServerID, srv.GameID, srv.Region, srv.AcceptURL, func(locked context.Context) {
+			result = a.postAccept(locked, srv, req)
+		})
+		if err != nil {
+			if !sent || result.outcome != acceptAccepted {
+				return nil, err
+			}
+			// An accepted room must not be allocated again if releasing the lock fails.
+			a.logger.Warn("admission transaction ended after accept", "server_id", srv.ServerID)
+		}
+		if !sent {
 			continue
 		}
-		if err := a.redis.ResetFailures(ctx, srv.ServerID); err != nil {
-			a.logger.Warn("reset server failures failed", "server_id", srv.ServerID, "error", err.Error())
-		}
-
-		result := a.postAccept(ctx, srv, req)
 		switch result.outcome {
 		case acceptAccepted:
 			if err := a.redis.ResetFailures(ctx, srv.ServerID); err != nil {

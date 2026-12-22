@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -57,12 +58,14 @@ func scopeMismatch(w http.ResponseWriter) {
 }
 
 type registerResponse struct {
-	ServerID     string `json:"server_id"`
-	GameID       string `json:"game_id"`
-	Region       string `json:"region"`
-	Source       string `json:"source"`
-	Status       string `json:"status"`
-	RegisteredAt string `json:"registered_at"`
+	ServerID string `json:"server_id"`
+	GameID   string `json:"game_id"`
+	Region   string `json:"region"`
+
+	Status          string `json:"status"`
+	IsApproved      bool   `json:"is_approved"`
+	AdmissionPaused bool   `json:"admission_paused"`
+	RegisteredAt    string `json:"registered_at"`
 }
 
 func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
@@ -101,11 +104,18 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", msg, map[string]string{"field": field})
 	}
 	serverID, present, valid := readStringField(obj, "server_id")
-	if !present || isNull(obj["server_id"]) || !valid || !serverIDPattern.MatchString(serverID) {
+	if !present {
+		var genErr error
+		serverID, genErr = ids.NewServerID()
+		if genErr != nil {
+			a.internalError(w, r, "generate server id", genErr)
+			return
+		}
+	} else if isNull(obj["server_id"]) || !valid || !serverIDPattern.MatchString(serverID) {
 		payloadErr("server_id", "server_id must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 		return
 	}
-	if !present || isNull(obj["game_id"]) {
+	if _, hasGame := obj["game_id"]; !hasGame || isNull(obj["game_id"]) {
 		payloadErr("game_id", "game_id is required")
 		return
 	}
@@ -121,10 +131,6 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !applyServerFields(w, obj, &fields, true, "INVALID_PAYLOAD", a.cfg.DefaultRegion) {
 		return
 	}
-	if !a.checkAPIURLCIDRs(w, r, fields.HealthURL, fields.AcceptURL, "INVALID_PAYLOAD") {
-		return
-	}
-
 	if _, err := a.repo.GetGame(ctx, gameID); err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "GAME_NOT_FOUND", "game not found", nil)
@@ -139,13 +145,20 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "get server", err)
 		return
 	}
+	if present && existing == nil {
+		writeError(w, 404, "SERVER_NOT_FOUND", "unknown server_id", nil)
+		return
+	}
 	if existing != nil {
-		if existing.Source == "manual" || existing.GameID != gameID {
+		if !present || existing.GameID != gameID || existing.Region != fields.Region || (existing.Status != "offline" && !sameEndpoints(existing, fields)) {
 			writeError(w, http.StatusConflict, "SERVER_ID_CONFLICT", "server_id is already used by another server", nil)
 			return
 		}
 	}
 
+	if !a.checkAPIURLCIDRs(w, r, fields, "INVALID_PAYLOAD") {
+		return
+	}
 	if a.apiURLTaken(w, r, fields.HealthURL, fields.AcceptURL, serverID) {
 		return
 	}
@@ -160,20 +173,22 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status := "pending"
-	if key.AutoApprove {
-		status = "enabled"
-	}
 	now := time.Now().UTC()
 	keyID := key.ID
 	record := postgres.GameServer{
 		ServerID:          serverID,
 		GameID:            gameID,
 		Region:            fields.Region,
-		Source:            "auto",
+		IsApproved:        key.AutoApprove,
 		HealthURL:         fields.HealthURL,
 		AcceptURL:         fields.AcceptURL,
-		Status:            status,
+		ConfigURL:         fields.ConfigURL,
+		StartURL:          fields.StartURL,
+		StopURL:           fields.StopURL,
+		ResetURL:          fields.ResetURL,
+		DrainURL:          fields.DrainURL,
+		ResumeURL:         fields.ResumeURL,
+		Status:            "online",
 		Metadata:          fields.Metadata,
 		RegistrationKeyID: &keyID,
 		LastRegisteredAt:  &now,
@@ -198,9 +213,6 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	} else {
 		httpStatus = http.StatusOK
 		beforeStatus = existing.Status
-		if existing.Status == "draining" || existing.Status == "disabled" {
-			record.Status = existing.Status
-		}
 		saved, err = a.repo.UpdateGameServer(ctx, record)
 		if err != nil {
 			if writeAPIURLConflictFromError(w, err) {
@@ -211,6 +223,10 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if err := a.redis.ClearCooldown(ctx, serverID); err != nil {
+		a.internalError(w, r, "clear cooldown", err)
+		return
+	}
 	if err := a.redis.ResetFailures(ctx, serverID); err != nil {
 		a.internalError(w, r, "reset failures", err)
 		return
@@ -260,12 +276,13 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		registeredAt = *saved.LastRegisteredAt
 	}
 	writeJSON(w, httpStatus, registerResponse{
-		ServerID:     saved.ServerID,
-		GameID:       saved.GameID,
-		Region:       saved.Region,
-		Source:       saved.Source,
-		Status:       saved.Status,
-		RegisteredAt: formatTime(registeredAt),
+		ServerID:        saved.ServerID,
+		GameID:          saved.GameID,
+		Region:          saved.Region,
+		Status:          saved.Status,
+		IsApproved:      saved.IsApproved,
+		AdmissionPaused: saved.AdmissionPaused,
+		RegisteredAt:    formatTime(registeredAt),
 	})
 }
 
@@ -295,11 +312,6 @@ func (a *API) handleDeregister(w http.ResponseWriter, r *http.Request) {
 		scopeMismatch(w)
 		return
 	}
-	if current.Source == "manual" {
-		writeError(w, http.StatusConflict, "SERVER_ID_CONFLICT", "manually registered servers cannot be deregistered", nil)
-		return
-	}
-
 	saved := current
 	if current.Status != "offline" {
 		var err error
@@ -327,4 +339,27 @@ func (a *API) handleDeregister(w http.ResponseWriter, r *http.Request) {
 		IPAddress: &ip,
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"server_id": serverID, "status": "offline"})
+}
+
+func sameEndpoints(s *postgres.GameServer, f serverFields) bool {
+	for _, pair := range [][2]string{{s.HealthURL, f.HealthURL}, {s.AcceptURL, f.AcceptURL}, {s.ConfigURL, f.ConfigURL}, {s.StartURL, f.StartURL}, {s.StopURL, f.StopURL}, {s.ResetURL, f.ResetURL}, {s.DrainURL, f.DrainURL}, {s.ResumeURL, f.ResumeURL}} {
+		if pair[0] == pair[1] {
+			continue
+		}
+		a, e := url.Parse(pair[0])
+		b, err := url.Parse(pair[1])
+		if e != nil || err != nil || a.Hostname() == "" || !strings.EqualFold(a.Hostname(), b.Hostname()) || endpointPort(a) != endpointPort(b) {
+			return false
+		}
+	}
+	return true
+}
+func endpointPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }

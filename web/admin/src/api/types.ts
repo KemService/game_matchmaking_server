@@ -66,7 +66,7 @@ export interface RegistrationKeyCreated extends RegistrationKey {
 }
 
 export interface HealthResult {
-  metrics?: { active_matches: number; player_count: number; bot_count: number; status: 'READY' | 'FULL' | 'DRAINING' }
+  metrics?: { max_matches?: number; max_players?: number; max_bots?: number; active_matches: number; player_count: number; bot_count: number; status: 'READY' | 'FULL' | 'DRAINING' }
   ok: boolean
   checked_at: string
   latency_ms: number
@@ -74,15 +74,22 @@ export interface HealthResult {
   error: string | null
 }
 
-export type ServerStatus = 'enabled' | 'draining' | 'disabled' | 'pending' | 'offline'
-export type ServerSource = 'manual' | 'auto'
+export type ServerStatus = 'online' | 'offline'
 
 export interface GameServer {
+  admission_paused: boolean
   server_id: string
   game_id: string
   region: string
-  source: ServerSource
+  game_name: string
+  is_approved: boolean
   health_url: string
+  config_url: string
+  start_url?: string
+  stop_url?: string
+  reset_url?: string
+  drain_url: string
+  resume_url: string
   accept_url: string
   status: ServerStatus
   metadata: Record<string, unknown>
@@ -94,23 +101,6 @@ export interface GameServer {
   last_registered_at: string | null
   created_at: string
   updated_at: string
-}
-
-export interface ServerCreateInput {
-  game_id: string
-  region?: string
-  health_url: string
-  accept_url: string
-  status: 'enabled' | 'disabled'
-  metadata: Record<string, unknown>
-}
-
-export interface ServerPatchInput {
-  region?: string
-  health_url?: string
-  accept_url?: string
-  status?: 'enabled' | 'draining' | 'disabled'
-  metadata?: Record<string, unknown>
 }
 
 export interface PingResponse {

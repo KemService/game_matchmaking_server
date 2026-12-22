@@ -101,6 +101,13 @@ CREATE TABLE IF NOT EXISTS game_servers (
     source               TEXT NOT NULL,
     health_url           TEXT NOT NULL,          -- URL đầy đủ dùng để kiểm tra máy chủ còn sống
     accept_url           TEXT NOT NULL,          -- URL đầy đủ dùng để yêu cầu máy chủ nhận lobby
+    drain_url            TEXT NOT NULL,
+    resume_url           TEXT NOT NULL,
+    config_url           TEXT NOT NULL,
+    start_url        TEXT NOT NULL DEFAULT '',
+    stop_url        TEXT NOT NULL DEFAULT '',
+    reset_url        TEXT NOT NULL DEFAULT '',
+    admission_paused     BOOLEAN NOT NULL DEFAULT false,
     status               TEXT NOT NULL DEFAULT 'enabled',
     metadata_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     registration_key_id  UUID REFERENCES registration_keys (id) ON DELETE SET NULL,
@@ -114,6 +121,13 @@ CREATE TABLE IF NOT EXISTS game_servers (
     CONSTRAINT game_servers_health_url_format CHECK (health_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_accept_url_format CHECK (accept_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_metadata_is_object CHECK (jsonb_typeof(metadata_json) = 'object'),
+    CONSTRAINT game_servers_drain_url_format CHECK (drain_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_resume_url_format CHECK (resume_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_config_url_format CHECK (config_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_start_url_format CHECK (start_url = '' OR start_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_stop_url_format CHECK (stop_url = '' OR stop_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_reset_url_format CHECK (reset_url = '' OR reset_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
+    CONSTRAINT game_servers_distinct_commands CHECK (lower(rtrim(drain_url, '/')) <> lower(rtrim(resume_url, '/'))),
     CONSTRAINT game_servers_manual_not_pending CHECK (NOT (source = 'manual' AND status = 'pending'))
 );
 CREATE INDEX IF NOT EXISTS game_servers_game_region_status_idx ON game_servers (game_id, region, status);

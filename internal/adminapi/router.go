@@ -174,9 +174,15 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/registration-keys/{key_id}", a.requireAccess(accessWrite, a.handleRevokeKey))
 
 	mux.HandleFunc("GET /api/admin/servers", a.requireAccess(accessRead, a.handleListServers))
-	mux.HandleFunc("POST /api/admin/servers", a.requireAccess(accessWrite, a.handleCreateServer))
+	mux.HandleFunc("POST /api/admin/servers/monitor", a.requireAccess(accessRead, a.handleMonitorServers))
 	mux.HandleFunc("GET /api/admin/servers/{server_id}", a.requireAccess(accessRead, a.handleGetServer))
-	mux.HandleFunc("PATCH /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handlePatchServer))
+	for _, action := range []string{"start", "stop", "reset"} {
+		mux.HandleFunc("POST /api/admin/servers/{server_id}/"+action, a.requireAccess(accessWrite, a.handleLifecycle(action)))
+	}
+	mux.HandleFunc("POST /api/admin/servers/{server_id}/drain", a.requireAccess(accessWrite, a.handleAdmission(true)))
+	mux.HandleFunc("POST /api/admin/servers/{server_id}/resume", a.requireAccess(accessWrite, a.handleAdmission(false)))
+	mux.HandleFunc("GET /api/admin/servers/{server_id}/config", a.requireAccess(accessWrite, a.handleServerConfig))
+	mux.HandleFunc("PATCH /api/admin/servers/{server_id}/config", a.requireAccess(accessWrite, a.handleServerConfig))
 	mux.HandleFunc("POST /api/admin/servers/{server_id}/approve", a.requireAccess(accessWrite, a.handleApproveServer))
 	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireAccess(accessWrite, a.handlePingServer))
 	mux.HandleFunc("DELETE /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handleDeleteServer))
@@ -457,13 +463,14 @@ func gameConfig(g postgres.Game) redisstore.GameConfig {
 
 func serverConfig(s postgres.GameServer) redisstore.ServerConfig {
 	return redisstore.ServerConfig{
-		ServerID:  s.ServerID,
-		GameID:    s.GameID,
-		Region:    s.Region,
-		Source:    s.Source,
-		HealthURL: s.HealthURL,
-		AcceptURL: s.AcceptURL,
-		Status:    s.Status,
+		ServerID:        s.ServerID,
+		GameID:          s.GameID,
+		Region:          s.Region,
+		IsApproved:      s.IsApproved,
+		AdmissionPaused: s.AdmissionPaused,
+		HealthURL:       s.HealthURL,
+		AcceptURL:       s.AcceptURL,
+		Status:          s.Status,
 	}
 }
 

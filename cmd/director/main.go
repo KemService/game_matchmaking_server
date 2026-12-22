@@ -19,7 +19,6 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/logging"
 	"github.com/KemNetServices/game_matchmaking_server/internal/openmatch"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
@@ -109,9 +108,8 @@ func run() error {
 		}
 	}()
 
-	health := servers.NewChecker(cfg.GameServerSecret, time.Duration(cfg.HealthcheckTimeoutMS)*time.Millisecond, cfg.RegistrationAllowedControlCIDRs)
 	allocator := director.NewAllocator(
-		rdb, cache, repo, health, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs,
+		rdb, cache, repo, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs,
 		time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond,
 		time.Duration(cfg.ServerCooldownSec)*time.Second,
 		cfg.ServerOfflineFailureThreshold,

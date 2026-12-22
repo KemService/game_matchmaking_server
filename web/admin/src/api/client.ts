@@ -9,8 +9,6 @@ import type {
   PingResponse,
   RegistrationKey,
   RegistrationKeyCreated,
-  ServerCreateInput,
-  ServerPatchInput,
 } from './types'
 
 export class ApiError extends Error {
@@ -149,16 +147,23 @@ export const api = {
     game_id?: string
     region?: string
     status?: string
-    source?: string
     page?: number
     page_size?: number
   }) => request<Page<GameServer>>(`${base}/servers${buildQuery(params)}`),
-  createServer: (body: ServerCreateInput) =>
-    request<GameServer>(`${base}/servers`, { method: 'POST', body }),
-  patchServer: (serverId: string, body: ServerPatchInput) =>
-    request<GameServer>(`${base}/servers/${enc(serverId)}`, { method: 'PATCH', body }),
-  approveServer: (serverId: string) =>
-    request<GameServer>(`${base}/servers/${enc(serverId)}/approve`, { method: 'POST' }),
+  lifecycle: (id: string, action: 'start' | 'stop' | 'reset', confirmed?: string) =>
+    request<void>(`${base}/servers/${enc(id)}/${action}${buildQuery({ confirmed })}`, { method: 'POST' }),
+  changeAdmission: (id: string, action: 'drain' | 'resume') =>
+    request<GameServer>(`${base}/servers/${enc(id)}/${action}`, { method: 'POST' }),
+  getServerConfig: (id: string, signal: AbortSignal) =>
+    request<Record<string, unknown>>(`${base}/servers/${enc(id)}/config`, { signal }),
+  patchServerConfig: (id: string, body: Record<string, unknown>) =>
+    request<{ config: Record<string, unknown> }>(`${base}/servers/${enc(id)}/config`, { method: 'PATCH', body }),
+  approveServer: (serverId: string, is_approved: boolean) =>
+    request<GameServer>(`${base}/servers/${enc(serverId)}/approve`, { method: 'POST', body: { is_approved } }),
+  monitorServers: (server_ids: string[]) =>
+    request<{ servers: Pick<GameServer, 'server_id' | 'last_health'>[] }>(
+      `${base}/servers/monitor`, { method: 'POST', body: { server_ids }, signal: AbortSignal.timeout(30000) },
+    ),
   pingServer: (serverId: string) =>
     request<PingResponse>(`${base}/servers/${enc(serverId)}/ping`, { method: 'POST' }),
   deleteServer: (serverId: string) =>

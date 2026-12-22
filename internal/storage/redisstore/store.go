@@ -122,13 +122,14 @@ type GameConfig struct {
 
 // ServerConfig là nội dung JSON của mỗi field trong mm:cfg:servers.
 type ServerConfig struct {
-	ServerID  string `json:"server_id"`
-	GameID    string `json:"game_id"`
-	Region    string `json:"region"`
-	Source    string `json:"source"`
-	HealthURL string `json:"health_url"`
-	AcceptURL string `json:"accept_url"`
-	Status    string `json:"status"`
+	ServerID        string `json:"server_id"`
+	GameID          string `json:"game_id"`
+	Region          string `json:"region"`
+	IsApproved      bool   `json:"is_approved"`
+	AdmissionPaused bool   `json:"admission_paused"`
+	HealthURL       string `json:"health_url"`
+	AcceptURL       string `json:"accept_url"`
+	Status          string `json:"status"`
 }
 
 // ConfigChangedEvent là payload của mm:events:config.changed.

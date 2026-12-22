@@ -5,7 +5,7 @@ import { ErrorMessage, StatusBadge, formatTime } from '../components/Feedback'
 import { Link } from '../router'
 
 const REFRESH_MS = 5000
-const statuses = ['enabled', 'draining', 'disabled', 'pending', 'offline']
+const statuses = ['online', 'offline']
 
 export function Overview() {
   const [data, setData] = useState<OverviewData | null>(null)

@@ -6,10 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
-
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
@@ -17,11 +14,19 @@ import (
 )
 
 type gameServerResponse struct {
+	GameName            string          `json:"game_name"`
 	ServerID            string          `json:"server_id"`
 	GameID              string          `json:"game_id"`
 	Region              string          `json:"region"`
-	Source              string          `json:"source"`
+	IsApproved          bool            `json:"is_approved"`
 	HealthURL           string          `json:"health_url"`
+	DrainURL            string          `json:"drain_url"`
+	ResumeURL           string          `json:"resume_url"`
+	ConfigURL           string          `json:"config_url"`
+	StartURL            string          `json:"start_url"`
+	StopURL             string          `json:"stop_url"`
+	ResetURL            string          `json:"reset_url"`
+	AdmissionPaused     bool            `json:"admission_paused"`
 	AcceptURL           string          `json:"accept_url"`
 	Status              string          `json:"status"`
 	Metadata            json.RawMessage `json:"metadata"`
@@ -41,12 +46,20 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 		metadata = json.RawMessage(`{}`)
 	}
 	out := gameServerResponse{
+		GameName:          s.GameName,
 		ServerID:          s.ServerID,
 		GameID:            s.GameID,
 		Region:            s.Region,
-		Source:            s.Source,
+		IsApproved:        s.IsApproved,
 		HealthURL:         s.HealthURL,
 		AcceptURL:         s.AcceptURL,
+		ConfigURL:         s.ConfigURL,
+		StartURL:          s.StartURL,
+		StopURL:           s.StopURL,
+		ResetURL:          s.ResetURL,
+		DrainURL:          s.DrainURL,
+		ResumeURL:         s.ResumeURL,
+		AdmissionPaused:   s.AdmissionPaused,
 		Status:            s.Status,
 		Metadata:          metadata,
 		RegistrationKeyID: s.RegistrationKeyID,
@@ -79,37 +92,21 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 	return out, nil
 }
 
-// validStatusTransition kiểm tra chuyển trạng thái bằng PATCH theo docs/admin.md.
-func validStatusTransition(from, to string) bool {
-	if to == "pending" || to == "offline" {
-		return false
-	}
-	if to != "enabled" && to != "draining" && to != "disabled" {
-		return false
-	}
-	if from == to {
-		return from != "pending" && from != "offline"
-	}
-	switch from {
-	case "enabled", "draining", "disabled":
-		return true
-	case "offline":
-		return to == "enabled"
-	default:
-		// pending chỉ chuyển sang enabled qua approve.
-		return false
-	}
-}
-
 type serverFields struct {
 	Region    string
 	HealthURL string
+	DrainURL  string
+	ResumeURL string
+	ConfigURL string
+	StartURL  string
+	StopURL   string
+	ResetURL  string
 	AcceptURL string
 	Metadata  json.RawMessage
 }
 
 // applyServerFields đọc và kiểm tra các trường thông tin máy chủ có trong body.
-// required=true yêu cầu health_url và accept_url.
+// required=true yêu cầu đủ năm URL.
 // client_host, client_port và max_rooms nếu có trong body được bỏ qua.
 func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f *serverFields, required bool, invalidCode string, defaultRegion string) bool {
 	fail := func(field, msg string) bool {
@@ -142,20 +139,39 @@ func applyServerFields(w http.ResponseWriter, obj map[string]json.RawMessage, f 
 	} else if !checkString("region", &f.Region, false, regionPattern.MatchString, "region must match ^[a-z0-9][a-z0-9-]{0,63}$") {
 		return false
 	}
-	if !checkString("health_url", &f.HealthURL, required, func(s string) bool {
-		_, err := servers.ValidateHealthURL(s)
-		return err == nil
-	}, "health_url must be a full http:// or https:// URL, without userinfo, query or fragment") {
-		return false
+	for _, field := range []struct {
+		name string
+		dst  *string
+	}{
+		{"health_url", &f.HealthURL}, {"accept_url", &f.AcceptURL}, {"config_url", &f.ConfigURL},
+		{"drain_url", &f.DrainURL}, {"resume_url", &f.ResumeURL},
+	} {
+		if _, ok := obj[field.name]; !ok && !required {
+			continue
+		}
+		if !checkString(field.name, field.dst, true, func(s string) bool {
+			_, err := servers.ValidateAPIURL(field.name, s)
+			return err == nil
+		}, "invalid "+field.name) {
+			return false
+		}
 	}
-	if !checkString("accept_url", &f.AcceptURL, required, func(s string) bool {
-		_, err := servers.ValidateAcceptURL(s)
-		return err == nil
-	}, "accept_url must be a full http:// or https:// URL, without userinfo, query or fragment") {
-		return false
+	for _, field := range []struct {
+		name string
+		dst  *string
+	}{
+		{"start_url", &f.StartURL}, {"stop_url", &f.StopURL}, {"reset_url", &f.ResetURL},
+	} {
+		if !checkString(field.name, field.dst, false, func(s string) bool {
+			if s == "" {
+				return true
+			}
+			_, err := servers.ValidateAPIURL(field.name, s)
+			return err == nil
+		}, "invalid "+field.name) {
+			return false
+		}
 	}
-	f.HealthURL = strings.TrimSpace(f.HealthURL)
-	f.AcceptURL = strings.TrimSpace(f.AcceptURL)
 	if raw, present := obj["metadata"]; present && !isNull(raw) {
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
@@ -199,13 +215,29 @@ func (a *API) apiURLTaken(w http.ResponseWriter, r *http.Request, healthURL, acc
 	return false
 }
 
-// checkAPIURLCIDRs kiểm tra host của hai URL thuộc CIDR cho phép.
-func (a *API) checkAPIURLCIDRs(w http.ResponseWriter, r *http.Request, healthURL, acceptURL, invalidCode string) bool {
+// checkAPIURLCIDRs kiểm tra host của các URL thuộc CIDR cho phép.
+func (a *API) checkAPIURLCIDRs(w http.ResponseWriter, r *http.Request, fields serverFields, invalidCode string) bool {
+	if servers.NormalizeAPIURL(fields.DrainURL) == servers.NormalizeAPIURL(fields.ResumeURL) {
+		writeError(w, 400, invalidCode, "drain_url and resume_url must differ", nil)
+		return false
+	}
 	for _, item := range []struct{ field, value string }{
-		{"health_url", healthURL},
-		{"accept_url", acceptURL},
+		{"health_url", fields.HealthURL},
+		{"accept_url", fields.AcceptURL},
+		{"config_url", fields.ConfigURL},
+		{"start_url", fields.StartURL},
+		{"stop_url", fields.StopURL},
+		{"reset_url", fields.ResetURL},
+		{"drain_url", fields.DrainURL},
+		{"resume_url", fields.ResumeURL},
 	} {
-		if err := servers.CheckAPIURL(r.Context(), item.field, item.value, a.cfg.RegistrationAllowedControlCIDRs); err != nil {
+		if (item.field == "start_url" || item.field == "stop_url" || item.field == "reset_url") && item.value == "" {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(a.cfg.HealthcheckTimeoutMS)*time.Millisecond)
+		err := servers.CheckAPIURL(ctx, item.field, item.value, a.cfg.RegistrationAllowedControlCIDRs)
+		cancel()
+		if err != nil {
 			if invalidCode == "INVALID_PAYLOAD" {
 				writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error(), map[string]string{"field": item.field})
 			} else {
@@ -225,21 +257,15 @@ func (a *API) handleListServers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	status := q.Get("status")
 	switch status {
-	case "", "enabled", "draining", "disabled", "pending", "offline":
+	case "", "online", "offline":
 	default:
 		validationError(w, "status", "status is invalid")
-		return
-	}
-	source := q.Get("source")
-	if source != "" && source != "manual" && source != "auto" {
-		validationError(w, "source", "source must be manual or auto")
 		return
 	}
 	items, total, err := a.repo.ListGameServers(r.Context(), postgres.ServerFilter{
 		GameID: q.Get("game_id"),
 		Region: q.Get("region"),
 		Status: status,
-		Source: source,
 		Page:   page,
 	})
 	if err != nil {
@@ -292,226 +318,22 @@ func (a *API) handleGetServer(w http.ResponseWriter, r *http.Request) {
 	a.writeServer(w, r, http.StatusOK, s)
 }
 
-func (a *API) handleCreateServer(w http.ResponseWriter, r *http.Request) {
-	obj, ok := decodeObject(w, r, "INVALID_JSON")
-	if !ok {
-		return
-	}
-	if _, present := obj["server_id"]; present {
-		validationError(w, "server_id", "server_id is generated by the server and must not be provided")
-		return
-	}
-	gameID, present, valid := readStringField(obj, "game_id")
-	if !present || isNull(obj["game_id"]) || !valid || !gameIDPattern.MatchString(gameID) {
-		validationError(w, "game_id", "game_id must match ^[a-z0-9][a-z0-9_-]{1,63}$")
-		return
-	}
-	fields := serverFields{Metadata: json.RawMessage(`{}`)}
-	if !applyServerFields(w, obj, &fields, true, "VALIDATION_ERROR", a.cfg.DefaultRegion) {
-		return
-	}
-	status := "enabled"
-	if raw, present := obj["status"]; present && !isNull(raw) {
-		s, _, ok := readStringField(obj, "status")
-		if !ok || (s != "enabled" && s != "disabled") {
-			validationError(w, "status", "status must be enabled or disabled")
-			return
-		}
-		status = s
-	}
-
-	ctx := r.Context()
-	if _, err := a.repo.GetGame(ctx, gameID); err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "NOT_FOUND", "game not found", nil)
-			return
-		}
-		a.internalError(w, r, "get game", err)
-		return
-	}
-	if !a.checkAPIURLCIDRs(w, r, fields.HealthURL, fields.AcceptURL, "VALIDATION_ERROR") {
-		return
-	}
-	if a.apiURLTaken(w, r, fields.HealthURL, fields.AcceptURL, "") {
-		return
-	}
-
-	var created *postgres.GameServer
-	for attempt := 0; attempt < 5; attempt++ {
-		serverID, genErr := ids.NewServerID()
-		if genErr != nil {
-			a.internalError(w, r, "generate server_id", genErr)
-			return
-		}
-		var err error
-		created, err = a.repo.CreateGameServer(ctx, postgres.GameServer{
-			ServerID:  serverID,
-			GameID:    gameID,
-			Region:    fields.Region,
-			Source:    "manual",
-			HealthURL: fields.HealthURL,
-			AcceptURL: fields.AcceptURL,
-			Status:    status,
-			Metadata:  fields.Metadata,
-		})
-		if err == nil {
-			break
-		}
-		if writeAPIURLConflictFromError(w, err) {
-			return
-		}
-		if postgres.IsPrimaryKeyConflict(err, "game_servers") {
-			created = nil
-			continue
-		}
-		if errors.Is(err, postgres.ErrConflict) {
-			writeError(w, http.StatusNotFound, "NOT_FOUND", "game not found", nil)
-			return
-		}
-		a.internalError(w, r, "create server", err)
-		return
-	}
-	if created == nil {
-		a.internalError(w, r, "create server", errors.New("could not generate a unique server_id"))
-		return
-	}
-	if err := a.syncServers(ctx, created.ServerID); err != nil {
-		a.internalError(w, r, "sync server cache", err)
-		return
-	}
-	resp, err := a.toGameServer(ctx, *created)
-	if err != nil {
-		a.internalError(w, r, "load server redis state", err)
-		return
-	}
-	a.audit(ctx, adminAudit(r, "server.create", "server", created.ServerID, map[string]any{"after": resp}))
-	writeJSON(w, http.StatusCreated, resp)
-}
-
-func (a *API) handlePatchServer(w http.ResponseWriter, r *http.Request) {
-	current, ok := a.loadServer(w, r, r.PathValue("server_id"), "NOT_FOUND")
-	if !ok {
-		return
-	}
-	obj, ok := decodeObject(w, r, "INVALID_JSON")
-	if !ok {
-		return
-	}
-	if len(obj) == 0 {
-		validationError(w, "body", "at least one field is required")
-		return
-	}
-	for _, name := range []string{"game_id", "source"} {
-		if raw, present := obj[name]; present {
-			value, _, ok := readStringField(obj, name)
-			currentValue := current.GameID
-			if name == "source" {
-				currentValue = current.Source
-			}
-			if isNull(raw) || !ok || value != currentValue {
-				validationError(w, name, name+" cannot be changed")
-				return
-			}
-		}
-	}
-	if raw, present := obj["server_id"]; present {
-		value, _, ok := readStringField(obj, "server_id")
-		if isNull(raw) || !ok || value != current.ServerID {
-			validationError(w, "server_id", "server_id cannot be changed")
-			return
-		}
-	}
-
-	updated := *current
-	fields := serverFields{
-		Region:    current.Region,
-		HealthURL: current.HealthURL,
-		AcceptURL: current.AcceptURL,
-		Metadata:  current.Metadata,
-	}
-	if !applyServerFields(w, obj, &fields, false, "VALIDATION_ERROR", a.cfg.DefaultRegion) {
-		return
-	}
-	updated.Region = fields.Region
-	updated.HealthURL = fields.HealthURL
-	updated.AcceptURL = fields.AcceptURL
-	updated.Metadata = fields.Metadata
-
-	if raw, present := obj["status"]; present {
-		status, _, ok := readStringField(obj, "status")
-		if isNull(raw) || !ok {
-			validationError(w, "status", "status must be a string")
-			return
-		}
-		switch status {
-		case "enabled", "draining", "disabled", "pending", "offline":
-		default:
-			validationError(w, "status", "status must be enabled, draining or disabled")
-			return
-		}
-		if !validStatusTransition(current.Status, status) {
-			writeError(w, http.StatusConflict, "INVALID_STATUS_TRANSITION",
-				"cannot change server status from "+current.Status+" to "+status, nil)
-			return
-		}
-		updated.Status = status
-	}
-
-	ctx := r.Context()
-	_, healthChanged := obj["health_url"]
-	_, acceptChanged := obj["accept_url"]
-	if healthChanged || acceptChanged {
-		if !a.checkAPIURLCIDRs(w, r, updated.HealthURL, updated.AcceptURL, "VALIDATION_ERROR") {
-			return
-		}
-		if a.apiURLTaken(w, r, updated.HealthURL, updated.AcceptURL, current.ServerID) {
-			return
-		}
-	}
-	saved, err := a.repo.UpdateGameServer(ctx, updated)
-	if err != nil {
-		if writeAPIURLConflictFromError(w, err) {
-			return
-		}
-		if errors.Is(err, postgres.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "NOT_FOUND", "server not found", nil)
-			return
-		}
-		a.internalError(w, r, "update server", err)
-		return
-	}
-	if err := a.syncServers(ctx, saved.ServerID); err != nil {
-		a.internalError(w, r, "sync server cache", err)
-		return
-	}
-	beforeResp, err := a.toGameServer(ctx, *current)
-	if err != nil {
-		a.internalError(w, r, "load server redis state", err)
-		return
-	}
-	afterResp, err := a.toGameServer(ctx, *saved)
-	if err != nil {
-		a.internalError(w, r, "load server redis state", err)
-		return
-	}
-	a.audit(ctx, adminAudit(r, "server.update", "server", saved.ServerID, map[string]any{
-		"before": beforeResp,
-		"after":  afterResp,
-	}))
-	writeJSON(w, http.StatusOK, afterResp)
-}
-
 func (a *API) handleApproveServer(w http.ResponseWriter, r *http.Request) {
 	current, ok := a.loadServer(w, r, r.PathValue("server_id"), "NOT_FOUND")
 	if !ok {
 		return
 	}
-	if current.Status != "pending" {
-		writeError(w, http.StatusConflict, "INVALID_STATUS_TRANSITION", "only pending servers can be approved", nil)
+	obj, ok := decodeObject(w, r, "INVALID_PAYLOAD")
+	if !ok {
+		return
+	}
+	var approved *bool
+	if json.Unmarshal(obj["is_approved"], &approved) != nil || approved == nil {
+		validationError(w, "is_approved", "boolean required")
 		return
 	}
 	ctx := r.Context()
-	saved, err := a.repo.UpdateGameServerStatus(ctx, current.ServerID, "enabled")
+	saved, err := a.repo.SetServerApproval(ctx, current.ServerID, *approved)
 	if err != nil {
 		a.internalError(w, r, "approve server", err)
 		return
@@ -521,8 +343,8 @@ func (a *API) handleApproveServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.audit(ctx, adminAudit(r, "server.approve", "server", saved.ServerID, map[string]any{
-		"before": map[string]string{"status": current.Status},
-		"after":  map[string]string{"status": saved.Status},
+		"before": map[string]bool{"is_approved": current.IsApproved},
+		"after":  map[string]bool{"is_approved": saved.IsApproved},
 	}))
 	a.writeServer(w, r, http.StatusOK, saved)
 }
@@ -552,17 +374,6 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 		if err := a.redis.ResetFailures(ctx, current.ServerID); err != nil {
 			a.internalError(w, r, "reset failures", err)
 			return
-		}
-		if current.Status == "offline" {
-			saved, err = a.repo.UpdateGameServerStatus(ctx, current.ServerID, "enabled")
-			if err != nil {
-				a.internalError(w, r, "enable offline server", err)
-				return
-			}
-			if err := a.syncServers(ctx, saved.ServerID); err != nil {
-				a.internalError(w, r, "sync server cache", err)
-				return
-			}
 		}
 	}
 	resp, err := a.toGameServer(ctx, *saved)

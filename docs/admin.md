@@ -135,7 +135,7 @@ Nếu `user_data` thiếu `mmr` hoặc `mmr` không phải số, MMR dùng để
 
 ### Xóa game
 
-Xóa game cũng xóa Registration Key và máy chủ của game đó. Nếu game còn máy chủ ở trạng thái `enabled`, thao tác xóa bị từ chối. Hãy chuyển các máy chủ đó sang `disabled` hoặc xóa chúng trước.
+Xóa game cũng xóa Registration Key và máy chủ của game đó. Nếu game còn máy chủ ở trạng thái `online`, thao tác xóa bị từ chối. Hãy chuyển các máy chủ đó sang `offline` hoặc xóa chúng trước.
 
 ### Thay đổi có hiệu lực ngay
 
@@ -149,7 +149,7 @@ Khi tạo key:
 
 - Tên: tùy chọn, tối đa 100 ký tự.
 - Region: để trống nghĩa là key dùng được cho mọi region. Nếu nhập region, key chỉ dùng được cho region đó.
-- Tự duyệt: nếu bật, máy chủ tự đăng ký vào trạng thái `enabled`. Nếu tắt, máy chủ vào trạng thái `pending` và chờ Admin duyệt.
+- Tự duyệt: nếu bật, máy chủ mới có `is_approved=true`. Nếu tắt, máy chủ có `is_approved=false` và chờ Admin duyệt.
 
 Key đầy đủ chỉ hiện một lần trong hộp thoại Registration Key mới. Hộp thoại có nút sao chép. Sau khi đóng, danh sách chỉ hiển thị phần đầu và 4 ký tự cuối của key.
 
@@ -161,47 +161,31 @@ Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](ga
 
 ## Máy chủ game
 
-Đường dẫn: `/servers`. Tab Máy chủ trong trang chi tiết game hiển thị máy chủ của riêng game đó.
+Danh sách máy chủ và trang chi tiết game dùng chung bảng Server_Id, Game (tên), game_id, Region, Trạng thái, Cooldown và Thao tác. Chỉ tạo và cập nhật thông tin qua [API đăng ký](game-logic-server.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
 
-Danh sách hiển thị Server ID, game, region, nguồn, Health URL, Accept URL, trạng thái, cooldown và kết quả health gần nhất. Có thể lọc theo game, region, trạng thái và nguồn.
+- **Ping** mở kết quả và cho phép Ping lại. Thành công xóa cooldown và bộ đếm lỗi nhưng không đổi trạng thái. Chỉ đăng ký lại mới đưa máy chủ offline về online.
+- **Manager** hiển thị chi tiết, hai công tắc có xác nhận, cấu hình game, điều khiển vòng đời và xóa.
+- **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
+- **Nhận trận mới** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chưa duyệt vẫn có thể Ping, cấu hình khi online và thực hiện các lệnh vòng đời.
 
-Nguồn có hai giá trị:
+### API quản lý nhận trận và cấu hình
 
-- Thủ công (`manual`): Admin thêm trên trang này.
-- Tự đăng ký (`auto`): Game Logic Server tự đăng ký bằng Registration Key.
+Các đường dẫn dưới đây nối sau `/api/admin/servers/{server_id}`. Cả bốn yêu cầu cần phiên quản trị có quyền ghi. Gửi header `X-Requested-With: XMLHttpRequest` khi thay đổi dữ liệu.
 
-### Thêm máy chủ thủ công
+| Phương thức | Đường dẫn | Kết quả HTTP 200 |
+|---|---|---|
+| POST | `/drain` | Thông tin server với `admission_paused=true` |
+| POST | `/resume` | Thông tin server với `admission_paused=false` |
+| GET | `/config` | Đối tượng JSON được phép chỉnh sửa |
+| PATCH | `/config` | Trường `config` chứa toàn bộ cấu hình hiện tại do game trả về sau khi lưu, kể cả khóa không đổi |
 
-Chọn game, nhập region, Health URL và Accept URL, rồi chọn trạng thái ban đầu là đang bật hoặc đã tắt. Region để trống thì dùng `DEFAULT_REGION`.
+Hai lệnh POST không cần body, chỉ dùng khi online, có thể gọi lặp. Trạng thái khác trả 409. Khi drain thành công, Director không gửi thêm yêu cầu cấp trận dù cache còn cũ. Lượt đang gửi có thể hoàn tất. Trận cũ, người đã có phòng và kết nối lại không bị ảnh hưởng. Nếu đồng bộ Redis thất bại sau khi ghi PostgreSQL, đọc lại trạng thái và thử lại cùng lệnh.
 
-`server_id` được sinh tự động, dạng `srv_` + ULID viết thường.
+Khi tạm dừng, hệ thống chặn cấp trận trước khi gọi game. Khi tiếp tục, hệ thống chờ game xác nhận rồi mới mở lại.
 
-Health URL và Accept URL là URL đầy đủ dùng `http://` hoặc `https://`. Mỗi URL chỉ được thuộc một máy chủ. Nếu URL đã thuộc máy chủ khác, thao tác bị từ chối.
+Khi server đang offline, API cấu hình trả 409. Trong cửa sổ Cấu hình game, sửa JSON rồi chọn Lưu cấu hình. Chỉ khóa cấp cao thay đổi được gửi đi. Không xóa khóa bằng cách bỏ nó khỏi JSON. Xem [hợp đồng cấu hình](game-logic-server.md#cấu-hình-nội-bộ). Lỗi 502 hoặc 504 sau PATCH có thể xảy ra sau khi game đã lưu. Đọc lại trước khi gửi lại.
 
-Thêm thủ công không kiểm tra máy chủ còn sống. Dùng nút Ping để kiểm tra.
-
-### Các thao tác
-
-Tài khoản có quyền Read + Write có các thao tác:
-
-| Thao tác | Tác dụng |
-|---|---|
-| Sửa | Đổi region, Health URL, Accept URL và metadata |
-| Duyệt | Chuyển máy chủ `pending` sang `enabled` |
-| Đổi trạng thái | Chọn `enabled`, `draining` hoặc `disabled` theo các chuyển đổi được phép |
-| Ping | Gọi Health URL để kiểm tra máy chủ còn sống |
-| Xóa | Xóa máy chủ khỏi danh sách |
-
-Chuyển trạng thái:
-
-- `enabled`, `draining` và `disabled` chuyển qua lại với nhau.
-- `pending` chỉ chuyển sang `enabled` bằng nút Duyệt.
-- `offline` chỉ chuyển sang `enabled`.
-- Không thể đặt thủ công trạng thái `pending` hoặc `offline`.
-
-Ping thành công khi máy chủ trả HTTP `200` với [phản hồi Health hợp lệ](game-logic-server.md). Cột Health hiển thị số trận, số người thật, số bot và trạng thái tại thời điểm kiểm tra. Các số liệu chỉ phục vụ giám sát. Ping thành công xóa cooldown và bộ đếm lỗi liên tiếp. Nếu máy chủ đang `offline`, Ping thành công đưa máy chủ về `enabled`. Kết quả Ping được hiển thị ở cột Health gần nhất, kể cả khi kiểm tra thất bại.
-
-Ý nghĩa các trạng thái nằm trong [Tích hợp Game Logic Server](game-logic-server.md#trạng-thái-máy-chủ).
+Áp dụng đầy đủ các migration trong thư mục migrations. Mỗi lần thử cấp trận giữ khóa chia sẻ trên dòng server trong PostgreSQL suốt yêu cầu accept. Theo dõi thời gian chờ và số kết nối khi tăng tải.
 
 ## Audit Log
 
@@ -220,3 +204,24 @@ Cột Thay đổi cho xem dữ liệu trước và sau thao tác. Nhật ký kh�
 Đường dẫn: `/account/password`.
 
 Nhập mật khẩu hiện tại và mật khẩu mới. Mật khẩu mới dài 8–128 ký tự. Sau khi đổi, các phiên đăng nhập khác của cùng tài khoản bị đăng xuất; phiên hiện tại vẫn giữ nguyên.
+
+## Giám sát máy chủ
+
+Admin có quyền đọc mở **Giám sát** (`/monitoring`) sẽ thấy các máy chủ ở trạng thái **Chưa kiểm tra**. Mỗi lần mở lại, tải lại, đổi trang hoặc lọc danh sách, cần bấm nút để lấy số liệu mới. Chọn **Ping** cho một máy chủ hoặc **Ping All** cho tối đa 20 máy chủ đang hiển thị. Trang chỉ kiểm tra khi bấm nút. Hai nút dùng chung thời gian chờ 5 giây theo tài khoản và máy chủ trong `sessionStorage` của tab. Ping All bỏ qua các dòng đang chờ hoặc đang gửi. Các admin có thể kiểm tra độc lập.
+
+`POST /api/admin/servers/monitor` nhận `{"server_ids":["GS-01","GS-02"]}` gồm 1–20 mã khác nhau và trả về `servers` với `server_id` và `last_health` của lần kiểm tra vừa yêu cầu cho từng dòng. Lệnh này giữ nguyên trạng thái phân trận, cooldown và bộ đếm lỗi. Máy chủ offline cần đăng ký lại.
+
+Trang Giám sát chỉ giữ kết quả trong bộ nhớ của lần xem hiện tại. Nếu kiểm tra thất bại, các chỉ số của máy chủ đó trở về dấu gạch ngang. Tổng người chơi và trận chỉ tính các máy chủ kết nối được trên trang hiện tại. API giám sát không ghi kết quả vào Redis hoặc PostgreSQL.
+
+## Điều khiển Game Logic Server
+
+
+Các lệnh POST yêu cầu quyền ghi và URL tương ứng. Thiếu URL hoặc sai trạng thái trả 409. Kết quả thành công trả 204.
+
+| Lệnh | Điều kiện | Sau khi thành công |
+|---|---|---|
+| `/api/admin/servers/{server_id}/start` | offline | Chờ đăng ký lại |
+| `/api/admin/servers/{server_id}/stop` | online | offline |
+| `/api/admin/servers/{server_id}/reset` | online | offline cho đến khi đăng ký lại |
+
+Stop và Reset luôn kiểm tra Health mới. Nếu không xác định đủ ba số liệu, API trả 502 và chặn lệnh. Nếu còn trận, người chơi hoặc bot, API trả 409 `SERVER_BUSY`. Chỉ sau khi admin xác nhận, gửi lại cùng lệnh với tham số truy vấn `confirmed` lấy từ `error.details.confirmation`. Nếu số liệu thay đổi và vẫn còn hoạt động, cần xác nhận lại.

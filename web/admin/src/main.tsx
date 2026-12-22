@@ -13,6 +13,7 @@ import { Login } from './pages/Login'
 import { Overview } from './pages/Overview'
 import { PendingApproval } from './pages/PendingApproval'
 import { Register } from './pages/Register'
+import { Monitoring } from './pages/Monitoring'
 import { Servers } from './pages/Servers'
 import { navigate, useLocation } from './router'
 import './styles.css'
@@ -33,6 +34,7 @@ function routeContent(path: string) {
     const gameId = decodeParam(detail[1])
     return <GameDetail key={gameId} gameId={gameId} />
   }
+  if (path === '/monitoring') return <Monitoring />
   if (path === '/servers') return <Servers />
   if (path === '/audit-logs') return <AuditLogs />
   if (path === '/admin-users') return <AdminUsers pendingOnly={false} />

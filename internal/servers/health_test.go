@@ -9,6 +9,31 @@ import (
 	"time"
 )
 
+func TestLifecycle(t *testing.T) {
+	c := NewChecker(t.Name(), time.Second, nil)
+	for _, action := range []string{"start", "stop", "reset"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != `{"server_id":"gs1"}` || r.Method != "POST" ||
+				r.URL.Path != "/custom/"+action+"-game" || r.Header.Get("Authorization") != "Bearer "+t.Name() {
+				t.Error("unexpected command")
+			}
+			if action == "stop" {
+				w.WriteHeader(204)
+				return
+			}
+			if _, err := fmt.Fprintf(w, `{"success":%t}`, action != "reset"); err != nil {
+				t.Error(err)
+			}
+		}))
+		err := c.Lifecycle(t.Context(), srv.URL+"/custom/"+action+"-game", "gs1", action)
+		srv.Close()
+		if (err != nil) != (action == "reset") {
+			t.Errorf("unexpected acknowledgement for %s", action)
+		}
+	}
+}
+
 func TestHealth(t *testing.T) {
 	for _, status := range []string{"READY", "FULL", "DRAINING", "unknown", "legacy", "unavailable"} {
 		t.Run(status, func(t *testing.T) {
@@ -39,5 +64,29 @@ func TestHealth(t *testing.T) {
 				t.Error("incorrect metrics")
 			}
 		})
+	}
+}
+
+func TestOptionalCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		extra string
+		valid bool
+	}{
+		{`,"max_bots":0`, true}, {`,"max_matches":50,"max_players":200,"max_bots":0`, true},
+		{`,"max_players":-1`, false}, {`,"max_matches":"50"`, false}, {`,"max_bots":1.5`, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, err := fmt.Fprintf(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":"READY"%s}}`, tc.extra); err != nil {
+				t.Error(err)
+			}
+		}))
+		got := NewChecker(t.Name(), time.Second, nil).Check(t.Context(), srv.URL)
+		srv.Close()
+		if got.OK != tc.valid {
+			t.Errorf("unexpected result for %s", tc.extra)
+		}
+		if got.OK && (got.Metrics.MaxBots == nil || *got.Metrics.MaxBots != 0) {
+			t.Error("missing explicit zero")
+		}
 	}
 }

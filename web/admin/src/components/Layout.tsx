@@ -9,6 +9,7 @@ const menu = [
   { to: '/', label: 'Tổng quan' },
   { to: '/games', label: 'Game' },
   { to: '/servers', label: 'Máy chủ game' },
+  { to: '/monitoring', label: 'Giám sát' },
   { to: '/audit-logs', label: 'Audit Log' },
 ]
 

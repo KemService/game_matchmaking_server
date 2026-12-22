@@ -129,7 +129,7 @@ export function Pagination({
 const statusLabels: Record<string, string> = {
   enabled: 'Đang bật',
   disabled: 'Đã tắt',
-  draining: 'Đang rút',
+  online: 'Online',
   pending: 'Chờ duyệt',
   active: 'Đang hoạt động',
   offline: 'Offline',

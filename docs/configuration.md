@@ -27,7 +27,7 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `POSTGRES_PASSWORD` | `change_me_postgres_password` | Mật khẩu PostgreSQL |
 | `REDIS_PASSWORD` | `change_me_redis_password` | Mật khẩu Redis. Redis bật `requirepass` vì `om-core` luôn gửi mật khẩu |
 | `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu tài khoản root đầu tiên, tối thiểu 8 ký tự |
-| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health và Accept của các Game Logic Server |
+| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health, Accept, Config, Drain và Resume của các Game Logic Server |
 
 ### Chung
 
@@ -98,11 +98,11 @@ Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản A
 
 | Biến | Mặc định | Mô tả |
 |---|---|---|
-| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health và Accept của các Game Logic Server |
+| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health, Accept, Config, Drain và Resume của các Game Logic Server |
 | `HEALTHCHECK_TIMEOUT_MS` | `1500` | Thời gian chờ khi gọi `GET <health_url>`, tính bằng mili giây |
 | `ACCEPT_TIMEOUT_MS` | `3000` | Thời gian chờ khi gọi `POST <accept_url>`, tính bằng mili giây |
 | `SERVER_COOLDOWN_SEC` | `20` | Thời gian cooldown sau khi máy chủ lỗi, tính bằng giây. Khuyến nghị 15–30 |
-| `SERVER_OFFLINE_FAILURE_THRESHOLD` | `3` | Số lần lỗi liên tiếp trước khi máy chủ `auto` hoặc `manual` chuyển sang `offline` |
+| `SERVER_OFFLINE_FAILURE_THRESHOLD` | `3` | Số lần lỗi liên tiếp trước khi máy chủ chuyển sang `offline` |
 | `NO_SERVER_REQUEUE_GRACE_SEC` | `15` | Thời gian chờ cấp phòng trước khi Game Client nhận `NO_SERVER_AVAILABLE`, tính bằng giây |
 | `REGISTRATION_ALLOWED_CONTROL_CIDRS` | rỗng | Danh sách CIDR được phép cho host của `health_url` và `accept_url`, cách nhau bởi dấu phẩy, ví dụ `10.0.0.0/8,172.16.0.0/12`. Để trống nghĩa là cho phép mọi địa chỉ, chỉ nên dùng trong mạng tin cậy |
 | `REGISTRATION_RATE_LIMIT_IP_PER_MIN` | `30` | Số request tự đăng ký và hủy đăng ký tối đa mỗi phút từ một IP |
@@ -132,7 +132,7 @@ PostgreSQL lưu dữ liệu bền vững. Schema được tạo bởi [`migratio
 | `admin_users` | Tài khoản Admin: tên đăng nhập, mật khẩu đã băm bằng Argon2id, vai trò root hoặc admin, trạng thái `pending`, `active` hoặc `disabled`, quyền `can_read` và `can_write` |
 | `games` | Game: `game_id`, `game_code`, tên, mô tả, trạng thái `enabled` hoặc `disabled`, và cấu hình mode trong `modes_json` |
 | `registration_keys` | Registration Key của từng game: tên, region giới hạn, giá trị băm SHA-256 của key, phần đầu và 4 ký tự cuối, tùy chọn tự duyệt, thời điểm thu hồi. Key gốc không được lưu |
-| `game_servers` | Game Logic Server: `server_id`, game, region, nguồn `manual` hoặc `auto`, `health_url`, `accept_url`, trạng thái và metadata |
+| `game_servers` | Game Logic Server: `server_id`, game, region, `is_approved`, `health_url`, `accept_url`, `drain_url`, `resume_url`, `config_url`, `start_url`, `stop_url`, `reset_url` (tùy chọn), `status`, `admission_paused` và metadata |
 | `audit_logs` | Nhật ký thao tác: tác nhân, hành động, đối tượng, thay đổi, IP và thời gian |
 
 Xóa một game sẽ xóa Registration Key và máy chủ của game đó.
@@ -164,3 +164,7 @@ Khi Admin tạo, sửa hoặc xóa game, hoặc khi danh sách máy chủ game t
 PostgreSQL là nguồn dữ liệu gốc. Nếu cache trên Redis bị mất, các dịch vụ dựng lại cache từ PostgreSQL.
 
 Thay đổi máy chủ do tự đăng ký, hủy đăng ký hoặc tự chuyển sang `offline` cũng được đồng bộ theo cách này.
+
+### Chuyển đổi sang trạng thái server online và offline
+
+Migration 002 yêu cầu bảng game_servers trống. Dừng các dịch vụ ghi dữ liệu, dọn một lần các bản ghi server cũ cùng cache cấu hình server, Health, cooldown và bộ đếm lỗi tương ứng. Giữ dữ liệu game, Registration Key và tài khoản. Không xóa toàn bộ Redis. Sau khi áp dụng migration, các server cũ phải bỏ ID cũ, đăng ký mới và lưu ID được cấp.

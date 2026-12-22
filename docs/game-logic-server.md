@@ -4,15 +4,15 @@ Game Logic Server là máy chủ chạy logic trận đấu của từng game. M
 
 Game Logic Server cần:
 
-1. Cung cấp hai endpoint HTTP: một endpoint kiểm tra máy chủ còn sống và một endpoint nhận lobby.
-2. Được đưa vào danh sách máy chủ, bằng cách tự đăng ký với Registration Key hoặc được Admin thêm thủ công.
+1. Cung cấp đủ năm endpoint HTTP cho Health, Accept, Drain, Resume và Config.
+2. Tự đăng ký với Registration Key khi khởi chạy.
 3. Kiểm tra `join_token` khi Game Client vào phòng.
 
 Game Logic Server không gửi heartbeat hay gia hạn định kỳ.
 
 ## Xác thực các lời gọi tới Game Logic Server
 
-Mọi request từ Matchmaking Server tới hai endpoint của Game Logic Server có header:
+Mọi request từ Matchmaking Server tới các endpoint của Game Logic Server có header:
 
 ```http
 Authorization: Bearer <GAME_SERVER_SECRET>
@@ -20,19 +20,40 @@ Authorization: Bearer <GAME_SERVER_SECRET>
 
 Giá trị phải trùng `GAME_SERVER_SECRET` trong `.env`. Nếu thiếu hoặc sai secret, Game Logic Server trả `401`. Nên so sánh secret theo cách không phụ thuộc thời gian.
 
-Matchmaking Server không đi theo redirect khi gọi hai endpoint này.
+Matchmaking Server không đi theo redirect khi gọi các endpoint này.
 
 Mỗi phản hồi có `success` (boolean), `code` và `message` (chuỗi), `data` (object hoặc null). Matchmaking xử lý theo mã và HTTP status. Các lỗi trả `success=false` và `data=null`. Dùng 400 `INVALID_REQUEST`, 401 `UNAUTHORIZED`, 500 `INTERNAL_ERROR` hoặc 503 `SERVICE_UNAVAILABLE` tùy nguyên nhân.
 
+## Tạm dừng và tiếp tục nhận trận
+
+Khi tạo máy chủ hoặc đăng ký lại, gửi đủ năm URL. Hai địa chỉ `drain_url` và `resume_url` phải khác nhau. Không gửi URL rỗng hoặc null.
+
+Admin API gửi `POST` với cùng xác thực Bearer như Health, timeout `HEALTHCHECK_TIMEOUT_MS` và body JSON dạng `{"server_id":"GS-01"}`. Server kiểm tra đúng mã máy chủ và xử lý được cả lệnh lặp.
+
+- Với `drain_url`, ngừng nhận trận mới và giữ nguyên quyền tham gia hoặc kết nối lại các trận đã cấp. Matchmaking đã chặn phân bổ và đồng bộ cache trước khi gửi lệnh.
+- Với `resume_url`, mở lại việc nhận trận. Matchmaking chờ xác nhận rồi mới cho phép phân bổ.
+
+Trả HTTP 204 không có nội dung hoặc HTTP 200 với `{"success":true}` sau khi hoàn tất. Nếu kết nối lỗi, hết thời gian, bị chuyển hướng hoặc thiếu xác nhận, Matchmaking giữ tạm dừng. Có thể gửi lại lệnh để đồng bộ sau khi khắc phục sự cố.
+
+## Cấu hình nội bộ
+
+Khai báo `config_url` khi đăng ký hoặc thêm máy chủ trong Admin. Dùng URL HTTP(S) đầy đủ, không chứa thông tin đăng nhập, query hay fragment. Áp dụng cùng quy tắc CIDR, xác thực Bearer và timeout `HEALTHCHECK_TIMEOUT_MS` như Health. Admin API không theo chuyển hướng.
+
+- `GET <config_url>` trả HTTP 200 cùng đối tượng JSON chỉ gồm các trường được phép quản trị.
+- `PATCH <config_url>` nhận một đối tượng JSON. Game kiểm tra toàn bộ thay đổi trước khi lưu, thay nguyên giá trị từng khóa cấp cao được gửi và giữ nguyên khóa vắng mặt. Khi lưu thành công, trả HTTP 200 với trường `config` chứa toàn bộ cấu hình hiện tại được phép quản trị, gồm cả các khóa không đổi và giá trị đã chuẩn hóa. Phản hồi thiếu `config` hoặc có `config` không phải đối tượng JSON sẽ khiến Admin API trả 502. Game tự quyết định thời điểm áp dụng từng thay đổi.
+- Ví dụ với cấu hình `{"limit":8,"rules":{"mode":"a"}}`, gửi `{"limit":10}` thì phản hồi là `{"config":{"limit":10,"rules":{"mode":"a"}}}`.
+
+Giới hạn 1 MiB mỗi chiều và tối đa 64 cấp lồng nhau. Game phải lọc theo danh sách trường được phép và loại bỏ thông tin xác thực, bí mật và dữ liệu nội bộ trước khi trả JSON. Admin API chặn thêm các tên trường nhạy cảm phổ biến. Phản hồi 400, 409, 422 từ game được chuyển thành lỗi chung cùng mã HTTP. Lỗi kết nối hoặc phản hồi không hợp lệ trả 502, hết thời gian trả 504. Audit chỉ ghi thao tác cập nhật, không lưu nội dung JSON.
+
 ## Kiểm tra trạng thái bằng `GET <health_url>`
 
-Không gửi body. Khi đăng ký, khi Admin bấm Ping và trước khi giao trận, trả HTTP 200 với JSON như sau.
+Không gửi body. Khi đăng ký hoặc khi admin bấm Ping hay Ping All, trả HTTP 200 với JSON như sau.
 
 ```json
-{"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"status":"READY"}}
+{"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}
 ```
 
-Ba số nguyên không âm lần lượt đếm trận đang chạy, người thật và bot. Trạng thái `READY`, `FULL` hoặc `DRAINING` đều hợp lệ. Các chỉ số chỉ dùng giám sát. Director vẫn gọi Accept nếu Health thành công. HTTP khác 200, timeout hoặc phản hồi sai cấu trúc khiến kiểm tra thất bại.
+Ba số nguyên không âm bắt buộc `active_matches`, `player_count`, `bot_count` lần lượt đếm trận đang chạy, người thật và bot. Ba trường tùy chọn độc lập `max_matches`, `max_players`, `max_bots` là giới hạn tương ứng trên toàn máy chủ (số nguyên không âm). Có thể bỏ qua giới hạn chưa biết. Giá trị 0 được giữ nguyên. Trạng thái `READY`, `FULL` hoặc `DRAINING` đều hợp lệ. Các chỉ số chỉ dùng giám sát. Director gọi thẳng Accept khi phân trận. HTTP khác 200, timeout hoặc phản hồi sai cấu trúc khiến kiểm tra thất bại.
 
 ## Nhận trận bằng `POST <accept_url>`
 
@@ -93,14 +114,7 @@ Nếu token hết hạn mà người chơi chưa vào, Game Logic Server tự x�
 
 ## Đưa máy chủ vào danh sách
 
-Có hai cách:
-
-| | Tự đăng ký (`source=auto`) | Thêm thủ công (`source=manual`) |
-|---|---|---|
-| Người thực hiện | Game Logic Server gọi API một lần khi khởi động | Admin trên trang Máy chủ game |
-| Xác thực | Registration Key của game | Phiên đăng nhập Admin |
-| `server_id` | Game Logic Server tự gửi, và nên giữ ổn định qua các lần khởi động lại | Server tự sinh dạng `srv_` + ULID viết thường |
-| Trạng thái ban đầu | `enabled` nếu key bật tự duyệt; `pending` nếu key yêu cầu Admin duyệt | `enabled` hoặc `disabled` theo lựa chọn của Admin |
+Lần đầu, bỏ trường `server_id`. Matchmaking cấp ID trong phản hồi 201. Phía game phải lưu ID bên ngoài tiến trình và cấp lại cho instance mới. Nếu đã có ID, gửi ID đó cùng Registration Key hợp lệ khi khởi động lại. Client cũ tự đặt ID cần đổi trước khi triển khai.
 
 ### Registration Key
 
@@ -108,7 +122,7 @@ Admin tạo Registration Key trong trang chi tiết của game, ở tab Registra
 
 - Key chỉ hiển thị đầy đủ một lần lúc tạo. Hãy sao chép và lưu key ngay.
 - Key thuộc một game. Key có thể giới hạn thêm một `region`.
-- Key có tùy chọn tự duyệt. Nếu tắt, máy chủ tự đăng ký bằng key đó vào trạng thái `pending` và chờ Admin duyệt.
+- Tự duyệt chỉ áp dụng lần đầu. Khi tắt, máy chủ chờ phê duyệt với `is_approved=false`.
 - Key đã thu hồi bị từ chối. Máy chủ đã đăng ký bằng key đó giữ nguyên trạng thái.
 
 ### Tự đăng ký: `POST /api/internal/servers/register`
@@ -124,21 +138,32 @@ Authorization: Bearer mm_reg_<Registration Key>
 Content-Type: application/json
 
 {
-  "server_id": "gs-sg-01",
   "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
   "region": "ap-southeast",
   "health_url": "http://gs-sg-01:9000/internal/health",
   "accept_url": "http://gs-sg-01:9000/internal/rooms/accept",
+  "drain_url": "http://gs-sg-01:9000/internal/drain",
+  "resume_url": "http://gs-sg-01:9000/internal/resume",
+  "config_url": "http://gs-sg-01:9000/internal/config",
+  "start_url": "http://gs-sg-01:9000/internal/lifecycle/start",
+  "stop_url": "http://gs-sg-01:9000/internal/lifecycle/stop",
+  "reset_url": "http://gs-sg-01:9000/internal/lifecycle/reset",
   "metadata": { "version": "1.0.0" }
 }
 ```
 
 | Trường | Kiểu | Bắt buộc | Ràng buộc |
 |---|---|---|---|
-| `server_id` | string | Có | Khớp `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`. Giữ nguyên qua các lần khởi động lại để đăng ký lại nhận ra cùng máy chủ |
+| `server_id` | string | Chỉ khi đăng ký lại | Dùng đúng ID đã được cấp. Lần đầu phải bỏ hẳn trường này. Giá trị rỗng hoặc null bị từ chối. |
 | `game_id` | string | Có | Phải trùng game của Registration Key |
 | `region` | string | Không | Mặc định `DEFAULT_REGION`. Nếu key giới hạn region thì phải trùng region đó |
 | `health_url` | string | Có | URL đầy đủ dùng `http://` hoặc `https://`, không chứa userinfo, query hoặc fragment |
+| `start_url` | string | Không | Endpoint POST start |
+| `stop_url` | string | Không | Endpoint POST stop |
+| `reset_url` | string | Không | Endpoint POST reset |
+| `config_url` | string | Có | Endpoint GET và PATCH cấu hình JSON |
+| `drain_url` | string | Có | Endpoint POST ngừng nhận trận, đi kèm `resume_url` |
+| `resume_url` | string | Có | Endpoint POST tiếp tục nhận trận, đi kèm `drain_url` |
 | `accept_url` | string | Có | URL đầy đủ dùng `http://` hoặc `https://`, không chứa userinfo, query hoặc fragment |
 | `metadata` | object | Không | JSON object tùy ý, được lưu và hiển thị trên trang Admin |
 
@@ -153,17 +178,14 @@ Tạo mới trả `201`. Đăng ký lại cùng `server_id` trả `200`:
   "server_id": "gs-sg-01",
   "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
   "region": "ap-southeast",
-  "source": "auto",
-  "status": "enabled",
+  "is_approved": true,
+  "admission_paused": false,
+  "status": "online",
   "registered_at": "2026-12-21T04:10:00Z"
 }
 ```
 
-Khi đăng ký lại, `region`, `health_url`, `accept_url` và `metadata` được cập nhật. Trạng thái mới theo cấu hình tự duyệt của key, trừ khi Admin đã đặt máy chủ ở `draining` hoặc `disabled`; khi đó trạng thái được giữ nguyên. Máy chủ đang `offline` trở lại `enabled` hoặc `pending` khi tự đăng ký lại.
-
-Nếu response có `status` là `"pending"`, máy chủ chưa nhận lobby cho tới khi Admin duyệt. Không cần gọi lại đăng ký.
-
-Nếu `REGISTRATION_ALLOWED_CONTROL_CIDRS` có giá trị, host của `health_url` và `accept_url` phải thuộc một trong các CIDR đó.
+Đăng ký lại giữ ID, game, region, `is_approved` và `admission_paused`. Server cập nhật URL và metadata theo dữ liệu mới sau khi kiểm tra Health. Khi online, mỗi URL phải giữ host và port tương ứng, có thể đổi đường dẫn. Đăng ký thành công đặt trạng thái online và xóa cooldown, bộ đếm lỗi.
 
 ### Hủy đăng ký khi tắt êm: `POST /api/internal/servers/deregister`
 
@@ -183,9 +205,8 @@ Response `200`:
 { "server_id": "gs-sg-01", "status": "offline" }
 ```
 
-- Máy chủ `source=auto` chuyển sang `offline`.
+- Máy chủ chuyển sang `offline`.
 - Máy chủ đã `offline` vẫn trả `200`.
-- Máy chủ `source=manual` không hủy đăng ký bằng API này và nhận `409 SERVER_ID_CONFLICT`.
 - `server_id` không tồn tại nhận `404 SERVER_NOT_FOUND`.
 - Key phải thuộc đúng game của máy chủ, và đúng region nếu key giới hạn region.
 
@@ -219,45 +240,36 @@ Lỗi HTTP có dạng:
 | 401 | `REGISTRATION_KEY_REVOKED` | Key đã bị thu hồi |
 | 403 | `REGISTRATION_KEY_SCOPE_MISMATCH` | Key thuộc game khác, hoặc key giới hạn region khác |
 | 404 | `GAME_NOT_FOUND` | `game_id` không tồn tại |
-| 404 | `SERVER_NOT_FOUND` | Hủy đăng ký với `server_id` không tồn tại |
-| 409 | `SERVER_ID_CONFLICT` | `server_id` đã thuộc máy chủ thủ công hoặc máy chủ của game khác; hoặc hủy đăng ký máy chủ thủ công |
+| 404 | `SERVER_NOT_FOUND` | Đăng ký lại hoặc hủy đăng ký với ID không tồn tại |
+| 409 | `SERVER_ID_CONFLICT` | Sai game, region hoặc host và port không khớp khi đang online |
 | 409 | `CONFLICT` | `health_url` hoặc `accept_url` đã thuộc máy chủ khác |
 | 422 | `SERVER_HEALTHCHECK_FAILED` | Kiểm tra `GET <health_url>` lúc đăng ký thất bại. `details.reason` mô tả lỗi |
 | 429 | `RATE_LIMITED` | Vượt `REGISTRATION_RATE_LIMIT_IP_PER_MIN` request mỗi phút từ một IP |
 | 500 | `INTERNAL_ERROR` | Lỗi nội bộ |
 
-## Thêm máy chủ thủ công
-
-Admin thêm máy chủ trên trang Máy chủ game. Máy chủ thủ công có `source=manual`, và `server_id` được sinh tự động. Khi thêm thủ công, hệ thống không gọi kiểm tra health. Admin dùng nút Ping để kiểm tra máy chủ.
-
-Chi tiết thao tác nằm trong [Hướng dẫn trang Admin](admin.md).
-
 ## Phát hiện máy chủ chết
 
 Game Logic Server không gửi heartbeat. Hệ thống biết máy chủ không còn dùng được qua các lần kiểm tra khi cần cấp phòng:
 
-1. Khi cần cấp phòng, `director` chọn các máy chủ `enabled` cùng `game_id` và `region`, bỏ máy chủ đang cooldown, rồi thử theo thứ tự `server_id`.
-2. `director` gọi `GET <health_url>`. Nếu máy chủ còn sống, bộ đếm lỗi liên tiếp về 0 và `director` gọi `POST <accept_url>`.
-3. Nếu health thất bại, hoặc accept thất bại theo cách bị coi là máy chủ đã chết, máy chủ bị đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây, và bộ đếm lỗi liên tiếp tăng thêm 1. Trong thời gian cooldown, máy chủ bị bỏ qua.
-4. Khi máy chủ `auto` hoặc `manual` đang `enabled` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
-5. Máy chủ `auto` tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
+1. Khi cần cấp phòng, `director` chọn các máy chủ `online` đã duyệt và không tạm dừng cùng `game_id` và `region`, bỏ máy chủ đang cooldown, rồi thử theo thứ tự `server_id`.
+2. `director` xác nhận quyền nhận trận trong PostgreSQL trước khi gọi `POST <accept_url>`. Nếu máy chủ trả `SERVER_FULL` hoặc `DRAINING`, Director thử máy chủ tiếp theo mà không phạt. Khi hết thời gian chờ, Director ghi nhận lỗi rồi thử máy chủ tiếp theo với cùng `match_id` nếu còn thời gian. Máy chủ đã nhận trận nhưng mất phản hồi cần tự dọn trận không có người tham gia.
+3. Nếu Accept thất bại theo cách bị coi là máy chủ đã chết, máy chủ bị đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây, và bộ đếm lỗi liên tiếp tăng thêm 1. Trong thời gian cooldown, máy chủ bị bỏ qua.
+4. Khi máy chủ đang `online` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
+5. Máy chủ tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
 
-Bộ đếm lỗi liên tiếp về 0 khi health thành công, khi máy chủ chấp nhận lobby, khi Ping thành công hoặc khi máy chủ tự đăng ký lại.
+Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi Ping trên trang Máy chủ game thành công hoặc khi máy chủ tự đăng ký lại.
 
-Máy chủ đang `offline` trở lại `enabled` khi:
-
-- Admin bấm Ping và máy chủ còn sống;
-- Admin đổi trạng thái sang `enabled`;
-- máy chủ `auto` tự đăng ký lại.
 
 ## Trạng thái máy chủ
 
-| Trạng thái | Ý nghĩa | Được chọn để cấp phòng |
-|---|---|---|
-| `enabled` | Đang hoạt động | Có |
-| `draining` | Không nhận lobby mới; trận đang chạy vẫn tiếp tục | Không |
-| `disabled` | Admin đã tắt | Không |
-| `pending` | Máy chủ tự đăng ký đang chờ Admin duyệt | Không |
-| `offline` | Đã hủy đăng ký hoặc lỗi liên tiếp đủ ngưỡng | Không |
+Chỉ đăng ký lại thành công đưa máy chủ offline trở về online. Ping, Start và phê duyệt không thay đổi trạng thái. Stop và Reset thành công chuyển sang offline. Khi Reset, instance mới phải đăng ký lại. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis.
 
-Cooldown là trạng thái tạm trên Redis và không thay đổi trạng thái đã lưu. Máy chủ đang cooldown bị bỏ qua cho tới khi hết thời gian cooldown.
+## API điều khiển vòng đời
+
+Khai báo từng URL đầy đủ khi đăng ký hoặc đăng ký lại. Admin API gửi POST trực tiếp đến URL tương ứng, không tự nối đường dẫn. Bỏ qua URL nào khi đăng ký lại sẽ tắt lệnh đó. Ví dụ
+
+- `/internal/lifecycle/start` khởi động phần xử lý game.
+- `/internal/lifecycle/stop` dừng phần xử lý game và giữ API điều khiển hoạt động.
+- `/internal/lifecycle/reset` khởi động lại phần xử lý game, giữ cấu hình và dữ liệu lưu trữ.
+
+Kiểm tra Bearer token như với drain và đối chiếu JSON `{"server_id":"gs-sg-01"}` với ID của máy chủ. Trả HTTP 204 hoặc HTTP 200 với `{"success":true}` khi xác nhận. Giữ nguyên cờ tạm dừng nhận trận. Nếu trận đang chạy không thể kết thúc an toàn, từ chối lệnh bằng HTTP 409.
