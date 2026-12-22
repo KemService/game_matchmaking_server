@@ -101,7 +101,7 @@ Mở một game từ danh sách để vào `/games/<game_id>`. Trang có ba tab:
 
 ### Cấu hình mode
 
-Mỗi mode có `mode_id`, `display_name`, `enabled`, `ready_check_enabled` và `ready_check_timeout_sec` (5–60 giây). Ready Check hiện chỉ được lưu. Chọn `algorithm` để Admin hiển thị các thông số trong `algorithm_config`. Hiện có thuật toán `mmr`.
+Mỗi mode có `mode_id`, `display_name`, `enabled`, `ready_check_enabled` và `ready_check_timeout_sec` (5–60 giây). Ready Check hiện chỉ được lưu. Chọn `algorithm` để Admin hiển thị các thông số trong `algorithm_config`. Admin mặc định dùng `mmr` cho mode mới. Chọn `fifo` để ghép theo thứ tự vào hàng.
 
 | Trường MMR | Ý nghĩa |
 |---|---|
@@ -140,6 +140,12 @@ Ví dụ: mode có `initial_mmr_range = 100`, `expand_step = 50`, `expand_interv
 Khi đạt giới hạn chờ dương, ticket còn trong hàng đợi nhận lỗi `QUEUE_TIMEOUT`. Nếu chưa đủ người thật ở mốc thêm bot, ticket tiếp tục chờ đến giới hạn này hoặc đến khi ghép được.
 
 Nếu `user_data` thiếu `mmr` hoặc `mmr` không phải số, MMR dùng để ghép là 0.
+
+### Thuật toán FIFO
+
+Máy chủ cấp số thứ tự khi tạo vé trong từng hàng đợi của game, mode và khu vực. FIFO dùng số này để ưu tiên các vé hợp lệ, kể cả khi chúng đến trong cùng một giây. Vé giữ số thứ tự ban đầu khi được tạo lại do thử lại.
+
+FIFO dùng các thiết lập về đội, thời gian chờ và bot trong bảng trên. Khi thiếu chỗ, FIFO thêm bot nếu bật `allow_bot_fill`, vé hợp lệ đầu hàng đã chờ đủ `bot_fill_after_sec` và nhóm đạt `min_real_players`. Nếu tắt `allow_full_bot_team`, mỗi đội cần ít nhất một người thật.
 
 ### Thêm thuật toán trong mã nguồn
 

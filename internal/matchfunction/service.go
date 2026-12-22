@@ -56,11 +56,12 @@ type profileParams struct {
 }
 
 type ticketMeta struct {
-	UserID   string   `json:"user_id"`
-	GameID   string   `json:"game_id"`
-	Mode     string   `json:"mode"`
-	Region   string   `json:"region"`
-	QueuedAt *float64 `json:"queued_at"`
+	UserID        string   `json:"user_id"`
+	GameID        string   `json:"game_id"`
+	Mode          string   `json:"mode"`
+	Region        string   `json:"region"`
+	QueuedAt      *float64 `json:"queued_at"`
+	QueueSequence int64    `json:"queue_sequence"`
 }
 
 // Run nhận stream các chunk của profile, gom ticket theo pool rồi trả stream match.
@@ -274,6 +275,7 @@ func convertTicket(t *pb.Ticket) matchmaking.Ticket {
 				if out.Region == "" {
 					out.Region = meta.Region
 				}
+				out.QueueSequence = meta.QueueSequence
 				if meta.QueuedAt != nil {
 					out.QueuedAt = int64(*meta.QueuedAt)
 					hasQueuedAt = true

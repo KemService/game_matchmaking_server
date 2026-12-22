@@ -7,13 +7,14 @@ import (
 
 // Ticket là dữ liệu ticket đã được tách khỏi protobuf để thuật toán không phụ thuộc mạng.
 type Ticket struct {
-	ID         string
-	UserID     string
-	GameID     string
-	Mode       string
-	Region     string
-	Attributes json.RawMessage
-	QueuedAt   int64
+	ID            string
+	UserID        string
+	GameID        string
+	Mode          string
+	Region        string
+	Attributes    json.RawMessage
+	QueuedAt      int64
+	QueueSequence int64
 }
 
 // Member là một thành viên trong đội của kết quả ghép.

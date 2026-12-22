@@ -652,7 +652,14 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 
 	// 9. Tạo và kích hoạt ticket.
 	queuedAt := time.Now().Unix()
-	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, queuedAt, s.opts.TicketStateTTL)
+	sequence, err := s.redis.NextQueueSequence(ctx, msg.GameID, msg.Mode, region)
+	if err != nil {
+		c.releaseLock(msg.GameID, info.UserID, ticketID)
+		s.logger.Error("allocate queue sequence failed")
+		c.sendError(CodeInternalError, "internal server error", nil)
+		return
+	}
+	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, queuedAt, sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("build ticket failed", "error", err.Error())
@@ -679,16 +686,17 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		}
 	}
 	if err := s.tickets.Save(ctx, tickets.State{
-		TicketID:   ticketID,
-		OMTicketID: omID,
-		UserID:     info.UserID,
-		GameID:     msg.GameID,
-		Mode:       msg.Mode,
-		Region:     region,
-		MMR:        mmr,
-		QueuedAt:   queuedAt,
-		FrontendID: s.opts.FrontendID,
-		State:      tickets.StateQueued,
+		TicketID:      ticketID,
+		OMTicketID:    omID,
+		UserID:        info.UserID,
+		GameID:        msg.GameID,
+		Mode:          msg.Mode,
+		Region:        region,
+		MMR:           mmr,
+		QueuedAt:      queuedAt,
+		QueueSequence: sequence,
+		FrontendID:    s.opts.FrontendID,
+		State:         tickets.StateQueued,
 	}); err != nil {
 		cleanupOM()
 		s.logger.Error("save ticket state failed", "error", err.Error())
@@ -764,15 +772,16 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 	go c.maintainTicket(subCtx, t)
 }
 
-func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, queuedAt int64, ttl time.Duration) (*pb.Ticket, error) {
+func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, queuedAt, queueSequence int64, ttl time.Duration) (*pb.Ticket, error) {
 	meta, err := json.Marshal(struct {
-		UserID   string  `json:"user_id"`
-		GameID   string  `json:"game_id"`
-		Mode     string  `json:"mode"`
-		Region   string  `json:"region"`
-		MMR      float64 `json:"mmr"`
-		QueuedAt int64   `json:"queued_at"`
-	}{userID, gameID, mode, region, mmr, queuedAt})
+		UserID        string  `json:"user_id"`
+		GameID        string  `json:"game_id"`
+		Mode          string  `json:"mode"`
+		Region        string  `json:"region"`
+		MMR           float64 `json:"mmr"`
+		QueuedAt      int64   `json:"queued_at"`
+		QueueSequence int64   `json:"queue_sequence"`
+	}{userID, gameID, mode, region, mmr, queuedAt, queueSequence})
 	if err != nil {
 		return nil, fmt.Errorf("encode mm.meta: %w", err)
 	}
@@ -911,7 +920,7 @@ func (c *conn) rotateTicket(parent context.Context, t *activeTicket, ttl time.Du
 	if err != nil || st.State != tickets.StateQueued {
 		return "", err
 	}
-	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.queuedAt, ttl)
+	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.queuedAt, st.QueueSequence, ttl)
 	if err != nil {
 		return "", err
 	}

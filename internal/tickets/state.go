@@ -28,6 +28,7 @@ const (
 	fieldRegion        = "region"
 	fieldMMR           = "mmr"
 	fieldQueuedAt      = "queued_at"
+	fieldQueueSequence = "queue_sequence"
 	fieldFrontendID    = "frontend_id"
 	fieldState         = "state"
 	fieldNoServerSince = "no_server_since"
@@ -46,6 +47,7 @@ type State struct {
 	Region        string
 	MMR           float64
 	QueuedAt      int64
+	QueueSequence int64
 	FrontendID    string
 	State         string
 	NoServerSince *int64
@@ -78,15 +80,16 @@ func (s *Store) Save(ctx context.Context, st State) error {
 		return fmt.Errorf("invalid ticket state %q", st.State)
 	}
 	fields := map[string]string{
-		fieldOMTicketID: st.OMTicketID,
-		fieldUserID:     st.UserID,
-		fieldGameID:     st.GameID,
-		fieldMode:       st.Mode,
-		fieldRegion:     st.Region,
-		fieldMMR:        strconv.FormatFloat(st.MMR, 'f', -1, 64),
-		fieldQueuedAt:   strconv.FormatInt(st.QueuedAt, 10),
-		fieldFrontendID: st.FrontendID,
-		fieldState:      st.State,
+		fieldOMTicketID:    st.OMTicketID,
+		fieldUserID:        st.UserID,
+		fieldGameID:        st.GameID,
+		fieldMode:          st.Mode,
+		fieldRegion:        st.Region,
+		fieldMMR:           strconv.FormatFloat(st.MMR, 'f', -1, 64),
+		fieldQueuedAt:      strconv.FormatInt(st.QueuedAt, 10),
+		fieldQueueSequence: strconv.FormatInt(st.QueueSequence, 10),
+		fieldFrontendID:    st.FrontendID,
+		fieldState:         st.State,
 	}
 	if st.NoServerSince != nil {
 		fields[fieldNoServerSince] = strconv.FormatInt(*st.NoServerSince, 10)
@@ -198,6 +201,13 @@ func decode(ticketID string, fields map[string]string) (*State, error) {
 			return nil, fmt.Errorf("parse ticket queued_at: %w", err)
 		}
 		st.QueuedAt = queuedAt
+	}
+	if v := fields[fieldQueueSequence]; v != "" {
+		sequence, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("parse ticket queue_sequence: %w", err)
+		}
+		st.QueueSequence = sequence
 	}
 	if v, ok := fields[fieldNoServerSince]; ok && v != "" {
 		since, err := strconv.ParseInt(v, 10, 64)

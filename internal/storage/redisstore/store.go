@@ -828,6 +828,13 @@ func (s *Store) DeleteOMTicketMapping(ctx context.Context, omTicketID string) er
 	return s.del(ctx, "delete om ticket mapping", KeyTicketOM(omTicketID))
 }
 
+// NextQueueSequence establishes admission order across frontend instances.
+func (s *Store) NextQueueSequence(ctx context.Context, gameID, mode, region string) (int64, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return s.client.Incr(ctx, "mm:queue:sequence:"+QueueMember(gameID, mode, region)).Result()
+}
+
 // AddWaitingTicket thêm ticket vào mm:tickets:waiting với score là queued_at.
 func (s *Store) AddWaitingTicket(ctx context.Context, ticketID string, queuedAt int64) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)

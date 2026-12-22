@@ -40,7 +40,7 @@ func TestTeamAndBotCombinations(t *testing.T) {
 				for _, fullBots := range []bool{false, true} {
 					cfg := Config{TeamCount: 3, PlayersPerTeam: 3, TeamBalanceMethod: team, ExpandIntervalSec: 10,
 						InitialMMRRange: 100, MaxMMRRange: 100, AllowBotFill: true, MinRealPlayers: 1, BotDistribution: bots, AllowFullBotTeam: fullBots}
-					for n := cfg.minRealPlayers(); n <= 9; n++ {
+					for n := cfg.lobbyConfig().MinHumans(); n <= 9; n++ {
 						matches := cfg.Match(players(n), matchmaking.Params{GameID: "game", Mode: "mode", Region: "region"})
 						if len(matches) != 1 {
 							t.Fatalf("got %d matches for %d players", len(matches), n)

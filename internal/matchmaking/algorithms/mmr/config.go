@@ -3,9 +3,11 @@ package mmr
 import (
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
 )
 
 const ID = "mmr"
@@ -30,97 +32,45 @@ type Config struct {
 
 func bound(n float64) *float64 { return &n }
 
-var schema = matchmaking.Schema{ID: ID, Name: "MMR", Fields: []matchmaking.Field{
-	{Key: "team_count", Label: "Số đội", Group: "Đội", Type: "integer", Default: 2, Min: bound(1), Max: bound(100)},
-	{Key: "players_per_team", Label: "Người mỗi đội", Group: "Đội", Type: "integer", Default: 1, Min: bound(1), Max: bound(100)},
-	{Key: "team_balance_method", Label: "Phương pháp chia đội", Group: "Đội", Type: "select", Default: "round_robin", Options: []string{"round_robin", "snake_draft", "random"}},
-	{Key: "initial_mmr_range", Label: "Khoảng MMR ban đầu", Group: "MMR", Type: "number", Default: 100, Min: bound(0)},
-	{Key: "expand_step", Label: "Mức tăng khoảng MMR", Group: "MMR", Type: "number", Default: 50, Min: bound(0)},
-	{Key: "expand_interval_sec", Label: "Chu kỳ mở rộng (giây)", Group: "MMR", Type: "integer", Default: 10, Min: bound(1), Max: bound(math.MaxInt32)},
-	{Key: "max_mmr_range", Label: "Khoảng MMR tối đa", Group: "MMR", Type: "number", Default: 600, Min: bound(0)},
-	{Key: "max_wait_sec", Label: "Chờ tối đa (giây, 0 là không giới hạn)", Group: "Thời gian và bot", Type: "integer", Default: 60, Min: bound(0), Max: bound(3600), ZeroOrGreaterThan: "bot_fill_after_sec"},
-	{Key: "allow_bot_fill", Label: "Cho phép bổ sung bot", Group: "Thời gian và bot", Type: "boolean", Default: false},
-	{Key: "bot_fill_after_sec", Label: "Thêm bot sau (giây)", Group: "Thời gian và bot", Type: "integer", Default: 30, Min: bound(0), Max: bound(3600), EnabledBy: "allow_bot_fill"},
-	{Key: "min_real_players", Label: "Số người thật tối thiểu", Group: "Thời gian và bot", Type: "integer", Default: 1, Min: bound(1), Max: bound(200), EnabledBy: "allow_bot_fill"},
-	{Key: "bot_distribution", Label: "Phân bổ bot", Group: "Thời gian và bot", Type: "select", Default: "balanced", Options: []string{"balanced", "random", "concentrated"}, EnabledBy: "allow_bot_fill"},
-	{Key: "allow_full_bot_team", Label: "Cho phép đội toàn bot", Group: "Thời gian và bot", Type: "boolean", Default: true, EnabledBy: "allow_bot_fill"},
-}}
+var schema = matchmaking.Schema{ID: ID, Name: "MMR", Fields: slices.Concat(
+	lobby.TeamFields,
+	[]matchmaking.Field{
+		{Key: "initial_mmr_range", Label: "Khoảng MMR ban đầu", Group: "MMR", Type: "number", Default: 100, Min: bound(0)},
+		{Key: "expand_step", Label: "Mức tăng khoảng MMR", Group: "MMR", Type: "number", Default: 50, Min: bound(0)},
+		{Key: "expand_interval_sec", Label: "Chu kỳ mở rộng (giây)", Group: "MMR", Type: "integer", Default: 10, Min: bound(1), Max: bound(math.MaxInt32)},
+		{Key: "max_mmr_range", Label: "Khoảng MMR tối đa", Group: "MMR", Type: "number", Default: 600, Min: bound(0)},
+	},
+	lobby.WaitFields,
+)}
 
 func (Algorithm) Schema() matchmaking.Schema { return schema }
 
-func invalid(field, message string) error {
-	return &matchmaking.ConfigError{Field: field, Message: message}
-}
-
 func (Algorithm) ParseConfig(raw json.RawMessage) (matchmaking.Matcher, error) {
-	var values map[string]any
-	if err := json.Unmarshal(raw, &values); err != nil || values == nil {
-		return nil, invalid("", "must be an object")
-	}
-	known := make(map[string]bool, len(schema.Fields))
-	for _, field := range schema.Fields {
-		known[field.Key] = true
-		v, exists := values[field.Key]
-		if !exists {
-			v = field.Default
-			values[field.Key] = v
-		}
-		switch field.Type {
-		case "integer", "number":
-			n, ok := v.(float64)
-			if i, isInt := v.(int); isInt {
-				n, ok = float64(i), true
-			}
-			if !ok || (field.Type == "integer" && math.Trunc(n) != n) || (field.Min != nil && n < *field.Min) || (field.Max != nil && n > *field.Max) {
-				return nil, invalid(field.Key, "invalid numeric value")
-			}
-			if field.Type == "integer" {
-				values[field.Key] = int(n)
-			}
-		case "boolean":
-			if _, ok := v.(bool); !ok {
-				return nil, invalid(field.Key, "must be a boolean")
-			}
-		case "select":
-			valid := false
-			for _, option := range field.Options {
-				if v == option {
-					valid = true
-					break
-				}
-			}
-			if !valid {
-				return nil, invalid(field.Key, "unsupported option")
-			}
-		}
-	}
-	for k := range values {
-		if !known[k] {
-			return nil, invalid(k, "unknown field")
-		}
-	}
-	data, err := json.Marshal(values)
-	if err != nil {
-		return nil, err
-	}
 	var cfg Config
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := lobby.ParseConfig(raw, schema.Fields, &cfg); err != nil {
 		return nil, err
 	}
-	size := cfg.TeamCount * cfg.PlayersPerTeam
-	if size > 200 {
-		return nil, invalid("players_per_team", "lobby size must not exceed 200")
+	if err := cfg.lobbyConfig().Validate(); err != nil {
+		return nil, err
 	}
 	if cfg.MaxMMRRange < cfg.InitialMMRRange {
-		return nil, invalid("max_mmr_range", "must be >= initial_mmr_range")
-	}
-	if cfg.AllowBotFill && cfg.MinRealPlayers > size {
-		return nil, invalid("min_real_players", "must not exceed lobby size")
-	}
-	if cfg.AllowBotFill && cfg.MaxWaitSec != 0 && cfg.MaxWaitSec <= cfg.BotFillAfterSec {
-		return nil, invalid("max_wait_sec", "must be 0 or greater than bot_fill_after_sec")
+		return nil, &matchmaking.ConfigError{Field: "max_mmr_range", Message: "must be >= initial_mmr_range"}
 	}
 	return cfg, nil
+}
+
+func (c Config) lobbyConfig() lobby.Config {
+	return lobby.Config{
+		TeamCount:         c.TeamCount,
+		PlayersPerTeam:    c.PlayersPerTeam,
+		TeamBalanceMethod: c.TeamBalanceMethod,
+		MaxWaitSec:        c.MaxWaitSec,
+		AllowBotFill:      c.AllowBotFill,
+		BotFillAfterSec:   c.BotFillAfterSec,
+		MinRealPlayers:    c.MinRealPlayers,
+		BotDistribution:   c.BotDistribution,
+		AllowFullBotTeam:  c.AllowFullBotTeam,
+	}
 }
 
 func (c Config) QueuePolicy() matchmaking.QueuePolicy {

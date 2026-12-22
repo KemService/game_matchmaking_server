@@ -45,7 +45,7 @@ func TestAlgorithmModesRoundTrip(t *testing.T) {
 	schema := httptest.NewRecorder()
 	api.handleAlgorithms(schema, httptest.NewRequest(http.MethodGet, "/api/admin/algorithms", nil))
 	var algorithms []matchmaking.Schema
-	if err := json.Unmarshal(schema.Body.Bytes(), &algorithms); err != nil || len(algorithms) != 1 || algorithms[0].ID != "mmr" || len(algorithms[0].Fields) != 13 {
+	if err := json.Unmarshal(schema.Body.Bytes(), &algorithms); err != nil || len(algorithms) != 2 || algorithms[0].ID != "mmr" || len(algorithms[0].Fields) != 13 || algorithms[1].ID != "fifo" {
 		t.Fatalf("unexpected algorithm schema: %v", err)
 	}
 	body := fmt.Sprintf(`{"game_code":%q,"name":"Mode config test","status":"enabled","modes":[

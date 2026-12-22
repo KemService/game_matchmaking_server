@@ -96,7 +96,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if initial.MMR != 1500 || initial.UserID == "forged" {
+	if initial.MMR != 1500 || initial.UserID == "forged" || initial.QueueSequence <= 0 {
 		t.Fatal("unexpected player data")
 	}
 	distinct := map[string]bool{initial.OMTicketID: true}
@@ -112,7 +112,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if current.TicketID != queued.TicketID || current.QueuedAt != queued.QueuedAt || current.State != tickets.StateQueued {
+		if current.TicketID != queued.TicketID || current.QueuedAt != queued.QueuedAt || current.QueueSequence != initial.QueueSequence || current.State != tickets.StateQueued {
 			t.Fatal("ticket identity or state changed")
 		}
 		distinct[current.OMTicketID] = true
