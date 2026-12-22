@@ -77,17 +77,17 @@ func (u *AdminUser) IsRoot() bool {
 
 // Game là một dòng của bảng games.
 type Game struct {
-	AutoMatchDisabled bool            `json:"auto_match_disabled"`
-	RoomsEnabled      bool            `json:"rooms_enabled"`
-	RoomModes         json.RawMessage `json:"room_modes"`
-	GameID            string          `json:"game_id"`
-	GameCode          string          `json:"game_code"`
-	Name              string          `json:"name"`
-	Description       string          `json:"description"`
-	Status            string          `json:"status"`
-	Modes             json.RawMessage `json:"modes"`
-	CreatedAt         time.Time       `json:"created_at"`
-	UpdatedAt         time.Time       `json:"updated_at"`
+	SoloMatchDisabled  bool            `json:"solo_match_disabled"`
+	CustomMatchEnabled bool            `json:"custom_match_enabled"`
+	CustomMatchModes   json.RawMessage `json:"custom_match_modes"`
+	GameID             string          `json:"game_id"`
+	GameCode           string          `json:"game_code"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description"`
+	Status             string          `json:"status"`
+	Modes              json.RawMessage `json:"modes"`
+	CreatedAt          time.Time       `json:"created_at"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 // RegistrationKey là một dòng của bảng registration_keys.
@@ -387,7 +387,7 @@ const gameColumns = `game_id, game_code, name, description, status, modes_json, 
 func scanGame(row pgx.Row) (*Game, error) {
 	var g Game
 	var modes []byte
-	if err := row.Scan(&g.GameID, &g.GameCode, &g.Name, &g.Description, &g.Status, &modes, &g.AutoMatchDisabled, &g.RoomsEnabled, &g.RoomModes, &g.CreatedAt, &g.UpdatedAt); err != nil {
+	if err := row.Scan(&g.GameID, &g.GameCode, &g.Name, &g.Description, &g.Status, &modes, &g.SoloMatchDisabled, &g.CustomMatchEnabled, &g.CustomMatchModes, &g.CreatedAt, &g.UpdatedAt); err != nil {
 		return nil, mapError(err)
 	}
 	g.Modes = json.RawMessage(modes)
@@ -405,7 +405,7 @@ func (r *Repo) CreateGame(ctx context.Context, g Game) (*Game, error) {
 	created, err := scanGame(r.db.Pool.QueryRow(ctx, `
 INSERT INTO games (game_id, game_code, name, description, status, modes_json, auto_match_disabled, rooms_enabled, room_modes_json)
 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, COALESCE($9::jsonb, '[]'::jsonb))
-RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes), g.AutoMatchDisabled, g.RoomsEnabled, []byte(g.RoomModes)))
+RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes), g.SoloMatchDisabled, g.CustomMatchEnabled, []byte(g.CustomMatchModes)))
 	if err != nil {
 		return nil, fmt.Errorf("create game: %w", err)
 	}
@@ -435,7 +435,7 @@ func (r *Repo) UpdateGame(ctx context.Context, g Game) (*Game, error) {
 UPDATE games
 SET game_code = $2, name = $3, description = $4, status = $5, modes_json = $6::jsonb, auto_match_disabled = $7, rooms_enabled = $8, room_modes_json = COALESCE($9::jsonb, '[]'::jsonb), updated_at = now()
 WHERE game_id = $1
-RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes), g.AutoMatchDisabled, g.RoomsEnabled, []byte(g.RoomModes)))
+RETURNING `+gameColumns, g.GameID, g.GameCode, g.Name, g.Description, g.Status, []byte(modes), g.SoloMatchDisabled, g.CustomMatchEnabled, []byte(g.CustomMatchModes)))
 	if err != nil {
 		return nil, fmt.Errorf("update game: %w", err)
 	}

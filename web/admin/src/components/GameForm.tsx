@@ -126,9 +126,9 @@ export interface GameFormValue {
   description: string
   status: GameStatus
   modes: Mode[]
-  auto_match_disabled?: boolean
-  rooms_enabled?: boolean
-  room_modes?: Mode[]
+  solo_match_disabled?: boolean
+  custom_match_enabled?: boolean
+  custom_match_modes?: Mode[]
 }
 
 export function GameForm({
@@ -154,17 +154,17 @@ export function GameForm({
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [status, setStatus] = useState<GameStatus>(initial.status)
-  const [autoEnabled, setAutoEnabled] = useState(!initial.auto_match_disabled)
-  const [roomsEnabled, setRoomsEnabled] = useState(initial.rooms_enabled === true)
-  const [modeTab, setModeTab] = useState<'auto' | 'rooms'>('auto')
-  const [autoModes, setAutoModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
-  const [roomModes, setRoomModes] = useState<ModeDraft[]>((initial.room_modes ?? []).map(toDraft))
-  const [autoSchemas, setAutoSchemas] = useState<AlgorithmSchema[]>([])
-  const [roomSchemas, setRoomSchemas] = useState<AlgorithmSchema[]>([])
-  const editingRooms = modeTab === 'rooms'
-  const modes = editingRooms ? roomModes : autoModes
-  const setModes = editingRooms ? setRoomModes : setAutoModes
-  const schemas = editingRooms ? roomSchemas : autoSchemas
+  const [soloMatchEnabled, setSoloMatchEnabled] = useState(!initial.solo_match_disabled)
+  const [customMatchEnabled, setCustomMatchEnabled] = useState(initial.custom_match_enabled === true)
+  const [modeTab, setModeTab] = useState<'solo' | 'custom'>('solo')
+  const [soloMatchModes, setSoloMatchModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
+  const [customMatchModes, setCustomMatchModes] = useState<ModeDraft[]>((initial.custom_match_modes ?? []).map(toDraft))
+  const [soloMatchSchemas, setSoloMatchSchemas] = useState<AlgorithmSchema[]>([])
+  const [customMatchSchemas, setCustomMatchSchemas] = useState<AlgorithmSchema[]>([])
+  const editingCustomMatches = modeTab === 'custom'
+  const modes = editingCustomMatches ? customMatchModes : soloMatchModes
+  const setModes = editingCustomMatches ? setCustomMatchModes : setSoloMatchModes
+  const schemas = editingCustomMatches ? customMatchSchemas : soloMatchSchemas
   const [clientErrors, setClientErrors] = useState<string[]>([])
 
   const [schemaError, setSchemaError] = useState('')
@@ -173,12 +173,12 @@ export function GameForm({
   useEffect(() => {
     const abort = new AbortController()
     Promise.all([
-      request<AlgorithmSchema[]>('/api/admin/algorithms', { signal: abort.signal }),
-      request<AlgorithmSchema[]>('/api/admin/room-algorithms', { signal: abort.signal }),
-    ]).then(([result, roomResult]) => {
+      request<AlgorithmSchema[]>('/api/admin/solo-match-algorithms', { signal: abort.signal }),
+      request<AlgorithmSchema[]>('/api/admin/custom-match-algorithms', { signal: abort.signal }),
+    ]).then(([result, customMatchResult]) => {
         if (!abort.signal.aborted) {
-          setAutoSchemas(result)
-          setRoomSchemas(roomResult)
+          setSoloMatchSchemas(result)
+          setCustomMatchSchemas(customMatchResult)
           if (result.length === 0) setSchemaError('Chưa có thuật toán ghép trận.')
         }
       })
@@ -214,7 +214,7 @@ export function GameForm({
 
   function addMode() {
     const next = defaultMode()
-    if (editingRooms) next.ready_check_timeout_sec = 30
+    if (editingCustomMatches) next.ready_check_timeout_sec = 30
     next.mode_id = ''
     next.display_name = ''
     setModes((current) => [...current, toDraft(next)])
@@ -231,9 +231,9 @@ export function GameForm({
     if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
     const nameLength = runeLength(name.trim())
     if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
-    const checked = validateModes(autoModes, autoSchemas, autoEnabled, 'modes')
-    const checkedRooms = validateModes(roomModes, roomSchemas, roomsEnabled, 'room_modes')
-    errors.push(...checked.errors, ...checkedRooms.errors)
+    const checked = validateModes(soloMatchModes, soloMatchSchemas, soloMatchEnabled, 'modes')
+    const checkedCustomMatches = validateModes(customMatchModes, customMatchSchemas, customMatchEnabled, 'custom_match_modes')
+    errors.push(...checked.errors, ...checkedCustomMatches.errors)
     setClientErrors(errors)
     if (errors.length > 0) return
 
@@ -243,9 +243,9 @@ export function GameForm({
       description,
       status,
       modes: checked.modes,
-      room_modes: checkedRooms.modes,
-      auto_match_disabled: !autoEnabled,
-      rooms_enabled: roomsEnabled,
+      custom_match_modes: checkedCustomMatches.modes,
+      solo_match_disabled: !soloMatchEnabled,
+      custom_match_enabled: customMatchEnabled,
     }
     onSubmit(body)
   }
@@ -284,22 +284,22 @@ export function GameForm({
 
       <div className="checkbox-group">
         <label className="checkbox">
-          <input type="checkbox" checked={autoEnabled} onChange={(event) => setAutoEnabled(event.target.checked)} />
-          Bật tìm trận tự động
+          <input type="checkbox" checked={soloMatchEnabled} onChange={(event) => setSoloMatchEnabled(event.target.checked)} />
+          Bật Solo Match
         </label>
         <label className="checkbox">
-          <input type="checkbox" checked={roomsEnabled} onChange={(event) => setRoomsEnabled(event.target.checked)} />
-          Bật phòng tùy chọn
+          <input type="checkbox" checked={customMatchEnabled} onChange={(event) => setCustomMatchEnabled(event.target.checked)} />
+          Bật Custom Match
         </label>
       </div>
 
       </fieldset>
 
       <div className="actions" role="tablist" aria-label="Loại mode">
-        <button type="button" role="tab" aria-selected={!editingRooms} aria-controls="game-mode-panel"
-          className={editingRooms ? 'btn' : 'btn btn-primary'} onClick={() => setModeTab('auto')}>Tìm trận tự động</button>
-        <button type="button" role="tab" aria-selected={editingRooms} aria-controls="game-mode-panel"
-          className={editingRooms ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('rooms')}>Phòng tùy chọn</button>
+        <button type="button" role="tab" aria-selected={!editingCustomMatches} aria-controls="game-mode-panel"
+          className={editingCustomMatches ? 'btn' : 'btn btn-primary'} onClick={() => setModeTab('solo')}>Solo Match</button>
+        <button type="button" role="tab" aria-selected={editingCustomMatches} aria-controls="game-mode-panel"
+          className={editingCustomMatches ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('custom')}>Custom Match</button>
       </div>
       <div id="game-mode-panel" role="tabpanel">
       <fieldset className="form-fields" disabled={readOnly}>
@@ -383,7 +383,7 @@ export function GameForm({
 
       {!readOnly && (
         <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy || autoSchemas.length === 0 || roomSchemas.length === 0}>
+          <button type="submit" className="btn btn-primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0}>
             {busy ? 'Đang lưu…' : submitLabel}
           </button>
           {onCancel && (

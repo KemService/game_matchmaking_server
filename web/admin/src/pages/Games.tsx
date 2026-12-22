@@ -82,9 +82,9 @@ export function Games() {
         description: game.description,
         status: game.status === 'enabled' ? 'disabled' : 'enabled',
         modes: game.modes,
-        auto_match_disabled: game.auto_match_disabled,
-        rooms_enabled: game.rooms_enabled,
-        room_modes: game.room_modes,
+        solo_match_disabled: game.solo_match_disabled,
+        custom_match_enabled: game.custom_match_enabled,
+        custom_match_modes: game.custom_match_modes,
       })
       reload()
     } catch (err) {

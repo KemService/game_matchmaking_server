@@ -88,7 +88,7 @@ func ParseModes(data []byte) ([]Mode, error) {
 	return parseModes(data, false)
 }
 
-func ParseRoomModes(data []byte) ([]Mode, error) {
+func ParseCustomMatchModes(data []byte) ([]Mode, error) {
 	return parseModes(data, true)
 }
 
@@ -182,7 +182,7 @@ func parseMode(i int, item json.RawMessage, room bool) (Mode, error) {
 	mode.AlgorithmConfig = fields["algorithm_config"]
 	var configErr error
 	if room {
-		_, configErr = mode.RoomRules()
+		_, configErr = mode.CustomMatchRules()
 	} else {
 		_, configErr = mode.Matcher()
 	}

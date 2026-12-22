@@ -26,15 +26,15 @@ type Source interface {
 
 // Game là cấu hình game trong cache.
 type Game struct {
-	AutoMatchDisabled bool            `json:"auto_match_disabled"`
-	RoomsEnabled      bool            `json:"rooms_enabled"`
-	RoomModes         json.RawMessage `json:"room_modes"`
-	GameID            string          `json:"game_id"`
-	GameCode          string          `json:"game_code"`
-	Name              string          `json:"name"`
-	Status            string          `json:"status"`
-	Modes             []games.Mode    `json:"modes"`
-	UpdatedAt         time.Time       `json:"updated_at"`
+	SoloMatchDisabled  bool            `json:"solo_match_disabled"`
+	CustomMatchEnabled bool            `json:"custom_match_enabled"`
+	CustomMatchModes   json.RawMessage `json:"custom_match_modes"`
+	GameID             string          `json:"game_id"`
+	GameCode           string          `json:"game_code"`
+	Name               string          `json:"name"`
+	Status             string          `json:"status"`
+	Modes              []games.Mode    `json:"modes"`
+	UpdatedAt          time.Time       `json:"updated_at"`
 }
 
 // FindMode tìm mode theo mode_id.
@@ -175,7 +175,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			}
 			for _, g := range dbGames {
 				cfg := redisstore.GameConfig{
-					GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
+					GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
 					GameCode:  g.GameCode,
 					Name:      g.Name,
 					Status:    g.Status,
@@ -214,7 +214,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 	gameMap := make(map[string]Game, len(redisGames))
 	for _, g := range redisGames {
 		var modes []games.Mode
-		if !g.AutoMatchDisabled {
+		if !g.SoloMatchDisabled {
 			var err error
 			modes, err = games.ParseModes(g.Modes)
 			if err != nil {
@@ -227,7 +227,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			gameCode = g.GameID
 		}
 		gameMap[g.GameID] = Game{
-			GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
+			GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
 			GameCode:  gameCode,
 			Name:      g.Name,
 			Status:    g.Status,

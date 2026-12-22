@@ -49,18 +49,18 @@ type TicketClient interface {
 
 // Options là cấu hình WebSocket của frontend.
 type Options struct {
-	RoomAllocator       RoomAllocator
-	FrontendID          string
-	AuthEnabled         bool
-	DefaultRegion       string
-	RateLimitIPPerMin   int
-	RateLimitUserPerMin int
-	TicketStateTTL      time.Duration
-	WSMaxMessageBytes   int64
-	WSIdleTimeout       time.Duration
-	WSAllowedOrigins    string
-	TrustProxyHeaders   bool
-	PingInterval        time.Duration
+	CustomMatchAllocator CustomMatchAllocator
+	FrontendID           string
+	AuthEnabled          bool
+	DefaultRegion        string
+	RateLimitIPPerMin    int
+	RateLimitUserPerMin  int
+	TicketStateTTL       time.Duration
+	WSMaxMessageBytes    int64
+	WSIdleTimeout        time.Duration
+	WSAllowedOrigins     string
+	TrustProxyHeaders    bool
+	PingInterval         time.Duration
 }
 
 // Server xử lý WebSocket /ws/matchmaking và health endpoint.
@@ -267,7 +267,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	go c.idleLoop()
 	c.readLoop()
 	c.cancelQueued("disconnect")
-	c.disconnectRoom()
+	c.disconnectCustomMatch()
 }
 
 type activeTicket struct {
@@ -292,12 +292,13 @@ type conn struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	writeMu     sync.Mutex
-	inRoom      atomicBool
-	roomSession string
-	roomSub     *redis.PubSub
-	roomGame    string
-	roomID      string
+	writeMu            sync.Mutex
+	inCustomMatch      atomicBool
+	matchDelivered     atomicBool
+	customMatchSession string
+	customMatchSub     *redis.PubSub
+	customMatchGame    string
+	customMatchID      string
 
 	mu     sync.Mutex
 	ticket *activeTicket
@@ -436,7 +437,7 @@ func (c *conn) idleLoop() {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			if c.hasQueuedTicket() || c.inRoom.Load() {
+			if c.matchDelivered.Load() || c.hasQueuedTicket() || c.inCustomMatch.Load() {
 				continue
 			}
 			idle := time.Since(time.Unix(0, c.lastActivity.Load()))
@@ -473,17 +474,17 @@ func (c *conn) handleMessage(data []byte) {
 		return
 	}
 	switch msg.Type {
-	case "create_room", "join_room", "list_rooms", "leave_room", "kick_room_member", "rotate_room_code", "change_room_team", "add_room_bot", "remove_room_bot", "start_room", "room_ready":
-		c.handleRoom(msg, fields)
-	case "find_match":
-		c.handleFindMatch(msg, fields)
-	case "cancel_match":
+	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready":
+		c.handleCustomMatch(msg, fields)
+	case "find_solo_match":
+		c.handleFindSoloMatch(msg, fields)
+	case "cancel_solo_match":
 		c.touchActivity()
 		if !fieldsAreStrings(fields, "ticket_id") {
 			c.sendError(CodeInvalidPayload, "ticket_id must be a string", nil)
 			return
 		}
-		c.handleCancel(msg)
+		c.handleCancelSoloMatch(msg)
 	case "ping":
 		c.touchActivity()
 		if err := c.writeJSON(PongMessage{Type: "pong", ServerTime: time.Now().Unix()}); err != nil {
@@ -498,14 +499,14 @@ func opContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 10*time.Second)
 }
 
-func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMessage) {
+func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
 	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") {
 		c.sendError(CodeInvalidPayload, "token, game_id, mode and region must be strings", nil)
 		return
 	}
 	if strings.TrimSpace(msg.GameID) == "" || strings.TrimSpace(msg.Mode) == "" {
-		c.sendError(CodeInvalidPayload, "find_match requires game_id and mode", nil)
+		c.sendError(CodeInvalidPayload, "find_solo_match requires game_id and mode", nil)
 		return
 	}
 	s := c.server
@@ -518,14 +519,14 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 			token = c.accessToken
 		} else {
 			if strings.TrimSpace(msg.Token) == "" {
-				c.sendError(CodeInvalidPayload, "find_match requires token until the connection is authenticated", nil)
+				c.sendError(CodeInvalidPayload, "find_solo_match requires token until the connection is authenticated", nil)
 				return
 			}
 			token = msg.Token
 		}
 	} else {
 		if !msg.hasUserData {
-			c.sendError(CodeInvalidPayload, "find_match requires user_data", nil)
+			c.sendError(CodeInvalidPayload, "find_solo_match requires user_data", nil)
 			return
 		}
 		data, ok := userDataObject(msg.UserData)
@@ -554,7 +555,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		return
 	}
 	if !allowed {
-		c.sendError(CodeRateLimited, "too many find_match requests from this address", nil)
+		c.sendError(CodeRateLimited, "too many find_solo_match requests from this address", nil)
 		return
 	}
 
@@ -573,7 +574,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		c.sendError(CodeGameNotFound, "game not found", nil)
 		return
 	}
-	if game.Status != "enabled" || game.AutoMatchDisabled {
+	if game.Status != "enabled" || game.SoloMatchDisabled {
 		c.sendError(CodeGameDisabled, "game is disabled", nil)
 		return
 	}
@@ -636,7 +637,7 @@ func (c *conn) handleFindMatch(msg ClientMessage, fields map[string]json.RawMess
 		return
 	}
 	if !allowed {
-		c.sendError(CodeRateLimited, "too many find_match requests for this user", nil)
+		c.sendError(CodeRateLimited, "too many find_solo_match requests for this user", nil)
 		return
 	}
 
@@ -1004,6 +1005,7 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 		t.ended = true
 		if head.Type == "match_found" {
 			t.matched = true
+			c.matchDelivered.Store(true)
 		}
 	}
 	c.mu.Unlock()
@@ -1071,7 +1073,7 @@ func (c *conn) cleanupTicket(t *activeTicket, deactivate bool) {
 	}
 }
 
-func (c *conn) handleCancel(msg ClientMessage) {
+func (c *conn) handleCancelSoloMatch(msg ClientMessage) {
 	var requested *string
 	if msg.hasTicketID {
 		id := msg.TicketID

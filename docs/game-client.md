@@ -17,7 +17,7 @@ Giới hạn của kết nối:
 |---|---|
 | Frame lớn hơn `WS_MAX_MESSAGE_BYTES`, mặc định 4096 byte | Server đóng kết nối với close code `1009` |
 | Kết nối chưa có ticket và không gửi message hợp lệ trong `WS_IDLE_TIMEOUT_SEC`, mặc định 30 giây | Server đóng kết nối với close code `1008` |
-| `AUTH_MODE=enabled` và kết nối chưa xác thực trong `WS_IDLE_TIMEOUT_SEC` giây kể từ lúc kết nối | Server đóng kết nối với close code `1008`. Trong thời gian này, `ping` và `cancel_match` vẫn được xử lý nhưng không đặt lại idle timeout |
+| `AUTH_MODE=enabled` và kết nối chưa xác thực trong `WS_IDLE_TIMEOUT_SEC` giây kể từ lúc kết nối | Server đóng kết nối với close code `1008`. Trong thời gian này, `ping` và `cancel_solo_match` vẫn được xử lý nhưng không đặt lại idle timeout |
 | `WS_ALLOWED_ORIGINS` khác `*` | Server kiểm tra header `Origin` khi handshake |
 | `frontend` tắt êm | Server đóng kết nối với close code `1012` và hủy các ticket đang chờ |
 
@@ -27,7 +27,7 @@ Khi `AUTH_MODE=disabled`, kết nối được chấp nhận mà không cần x�
 
 ## Message từ client
 
-### `find_match`
+### `find_solo_match`
 
 Yêu cầu tìm trận.
 
@@ -35,7 +35,7 @@ Khi `AUTH_MODE=disabled`, client gửi `user_data`:
 
 ```json
 {
-  "type": "find_match",
+  "type": "find_solo_match",
   "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
   "mode": "duel",
   "region": "ap-southeast",
@@ -43,11 +43,11 @@ Khi `AUTH_MODE=disabled`, client gửi `user_data`:
 }
 ```
 
-Khi `AUTH_MODE=enabled`, `find_match` đầu tiên của kết nối gửi `token`:
+Khi `AUTH_MODE=enabled`, `find_solo_match` đầu tiên của kết nối gửi `token`:
 
 ```json
 {
-  "type": "find_match",
+  "type": "find_solo_match",
   "token": "<user_access_token>",
   "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
   "mode": "duel",
@@ -55,11 +55,11 @@ Khi `AUTH_MODE=enabled`, `find_match` đầu tiên của kết nối gửi `toke
 }
 ```
 
-Các lần `find_match` sau trên cùng kết nối không cần gửi lại `token`.
+Các lần `find_solo_match` sau trên cùng kết nối không cần gửi lại `token`.
 
 | Trường | Kiểu | Bắt buộc | Ghi chú |
 |---|---|---|---|
-| `type` | string | Có | `"find_match"` |
+| `type` | string | Có | `"find_solo_match"` |
 | `game_id` | string | Có | `game_id` của game đã tạo trên trang Admin. Server tự sinh ID này khi tạo game |
 | `mode` | string | Có | `mode_id` trong cấu hình mode của game |
 | `region` | string | Không | Bỏ trống thì dùng `DEFAULT_REGION`, mặc định `ap-southeast`. Định dạng `^[a-z0-9][a-z0-9-]{0,63}$` |
@@ -70,13 +70,13 @@ Các trường khác, ví dụ `user_id` hoặc `mmr` đặt ở cấp ngoài c�
 
 Nếu thành công, server trả `queued`.
 
-### `cancel_match`
+### `cancel_solo_match`
 
 Hủy ticket đang chờ:
 
 ```json
 {
-  "type": "cancel_match",
+  "type": "cancel_solo_match",
   "ticket_id": "tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW"
 }
 ```
@@ -149,7 +149,7 @@ Ticket đã vào hàng đợi:
 | `expires_at` | Thời điểm `join_token` hết hạn, dạng Unix seconds. Là `null` khi Game Logic Server không giới hạn thời hạn của token |
 | `players` | Danh sách người chơi và bot trong lobby. Danh sách này không chứa `join_token` của người khác |
 
-Sau khi gửi `match_found`, server giữ kết nối WebSocket mở. Client tự đóng kết nối khi chuyển sang Game Logic Server.
+Sau khi gửi `match_found`, Matchmaking Server giữ WebSocket đang hoạt động mở trong cả Solo Match và Custom Match. Client quyết định giữ mở hay chủ động đóng khi chuyển sang Game Logic Server.
 
 ### Vào phòng
 
@@ -186,13 +186,13 @@ Giao thức giữa Game Client và Game Logic Server sau khi nhận `match_found
 }
 ```
 
-Khi từ chối `find_match`, server gửi một frame JSON `type: "error"` với `code` và `message` khác rỗng. Client xử lý theo `code` và có thể hiển thị `message`. Trước khi vào hàng chờ, `ticket_id` là null. `ticket_id` có giá trị khi lỗi liên quan tới một ticket đã vào hàng đợi, ví dụ `QUEUE_TIMEOUT`, `NO_SERVER_AVAILABLE`, `GAME_DISABLED` hoặc `INVALID_MODE`. Nếu một Game Logic Server từ chối nhưng Director đang thử server khác, ticket vẫn đang chờ.
+Khi từ chối `find_solo_match`, server gửi một frame JSON `type: "error"` với `code` và `message` khác rỗng. Client xử lý theo `code` và có thể hiển thị `message`. Trước khi vào hàng chờ, `ticket_id` là null. `ticket_id` có giá trị khi lỗi liên quan tới một ticket đã vào hàng đợi, ví dụ `QUEUE_TIMEOUT`, `NO_SERVER_AVAILABLE`, `GAME_DISABLED` hoặc `INVALID_MODE`. Nếu một Game Logic Server từ chối nhưng Director đang thử server khác, ticket vẫn đang chờ.
 
 ## Mã lỗi WebSocket
 
 | `code` | Khi nào xảy ra | Ticket |
 |---|---|---|
-| `INVALID_PAYLOAD` | JSON sai, thiếu trường bắt buộc, sai kiểu, `region` sai định dạng hoặc `type` không được hỗ trợ. Khi `AUTH_MODE=enabled`, kết nối chưa xác thực và `find_match` thiếu `token`. Khi `AUTH_MODE=disabled`, thiếu `user_data` hoặc `user_data` không phải JSON object | Không tạo ticket |
+| `INVALID_PAYLOAD` | JSON sai, thiếu trường bắt buộc, sai kiểu, `region` sai định dạng hoặc `type` không được hỗ trợ. Khi `AUTH_MODE=enabled`, kết nối chưa xác thực và `find_solo_match` thiếu `token`. Khi `AUTH_MODE=disabled`, thiếu `user_data` hoặc `user_data` không phải JSON object | Không tạo ticket |
 | `INVALID_TOKEN` | `user_service` báo token không hợp lệ. Server đóng kết nối với close code `1008` | Không tạo ticket |
 | `USER_BANNED` | `user_service` báo tài khoản bị ban. Server đóng kết nối với close code `1008` | Không tạo ticket |
 | `ALREADY_IN_QUEUE` | Kết nối đã có ticket, hoặc cùng `game_id` và `user_id` đã có ticket ở kết nối khác | Không tạo ticket mới |
@@ -202,10 +202,10 @@ Khi từ chối `find_match`, server gửi một frame JSON `type: "error"` vớ
 | `RATE_LIMITED` | Vượt `RATE_LIMIT_IP_PER_MIN` theo IP hoặc `RATE_LIMIT_USER_PER_MIN` theo `user_id` | Không tạo ticket |
 | `NO_SERVER_AVAILABLE` | Lobby đã được ghép nhưng không cấp được phòng trên Game Logic Server sau `NO_SERVER_REQUEUE_GRACE_SEC` | Hủy ticket |
 | `QUEUE_TIMEOUT` | Ticket chờ quá `max_wait_sec` của mode | Hủy ticket |
-| `TICKET_NOT_FOUND` | `cancel_match` khi không có ticket đang chờ hoặc `ticket_id` không khớp | Không thay đổi |
+| `TICKET_NOT_FOUND` | `cancel_solo_match` khi không có ticket đang chờ hoặc `ticket_id` không khớp | Không thay đổi |
 | `INTERNAL_ERROR` | Lỗi từ `user_service`, `om-core`, Redis hoặc thành phần nội bộ | Nếu ticket đã được tạo thì ticket được dọn |
 
-Khi `find_match` nhận lỗi, kết nối vẫn mở, trừ `INVALID_TOKEN` và `USER_BANNED`.
+Khi `find_solo_match` nhận lỗi, kết nối vẫn mở, trừ `INVALID_TOKEN` và `USER_BANNED`.
 
 ## Đóng kết nối
 
@@ -215,7 +215,7 @@ Mỗi cặp `(game_id, user_id)` chỉ có một ticket đang hoạt động.
 
 ## Tích hợp `user_service`
 
-`user_service` là hệ thống tài khoản bên ngoài repo này. `frontend` chỉ gọi `user_service` khi `AUTH_MODE=enabled`. Mỗi lần `find_match`, `frontend` gọi một lần để xác thực người chơi và lấy `user_data`.
+`user_service` là hệ thống tài khoản bên ngoài repo này. `frontend` chỉ gọi `user_service` khi `AUTH_MODE=enabled`. Mỗi lần `find_solo_match`, `frontend` gọi một lần để xác thực người chơi và lấy `user_data`.
 
 Request gửi `access_token` lấy từ `token` của client và `game_code` của game. `game_code` được cấu hình trên trang Admin cho từng game.
 
@@ -252,30 +252,30 @@ Khi xác thực thành công, `user_id` và `user_data` lấy từ `user_service
 
 Thuật toán MMR đọc `mmr` từ `user_data`. Khi bật xác thực, điểm đến từ User Service. Khi tắt xác thực, điểm đến từ client và server vẫn tự tạo `user_id`. Điểm thiếu hoặc sai kiểu được tính là 0. Khoảng MMR được chấp nhận tăng dần theo thời gian chờ, theo cấu hình mode trên trang Admin.
 
-## Phòng tùy chọn
+## Custom Match
 
-Phòng dùng cùng WebSocket với tìm trận tự động. Mỗi yêu cầu phòng gửi `game_id`. Khi `AUTH_MODE=enabled`, gửi `token` nếu kết nối chưa xác thực. Máy chủ xác thực tài khoản theo game khi tạo phòng, tham gia và lấy danh sách. Client dùng các mã thành viên từ sự kiện phòng để chọn mục tiêu thao tác.
+Phòng dùng cùng WebSocket với Solo Match. Mỗi yêu cầu phòng gửi `game_id`. Khi `AUTH_MODE=enabled`, gửi `token` nếu kết nối chưa xác thực. Máy chủ xác thực tài khoản theo game khi tạo phòng, tham gia và lấy danh sách. Client dùng các mã thành viên từ sự kiện phòng để chọn mục tiêu thao tác.
 
 Ví dụ tạo phòng công khai:
 
 ```json
-{"type":"create_room","game_id":"<game_id>","mode":"duel","public":true}
+{"type":"create_custom_match","game_id":"<game_id>","mode":"duel","public":true}
 ```
 
 | Lệnh | Trường ngoài `type` và `game_id` |
 | --- | --- |
-| `create_room` | `mode`, `public` mặc định `false`, tùy chọn `region` |
-| `list_rooms` | `page` mặc định 1, `page_size` mặc định 20, tối đa 100 |
-| `join_room` | Một trong hai trường `room_id` hoặc `invite_code` |
-| `leave_room`, `rotate_room_code`, `start_room` | `room_id` |
-| `kick_room_member`, `remove_room_bot` | `room_id`, `member_id` |
-| `change_room_team` | `room_id`, `team` (bắt đầu từ 1) |
-| `add_room_bot` | `room_id`, tùy chọn `team`. Máy chủ chọn đội ít thành viên nhất còn chỗ nếu bỏ qua |
-| `room_ready` | `room_id`, `ready_id`, `ready` là boolean |
+| `create_custom_match` | `mode`, `public` mặc định `false`, tùy chọn `region` |
+| `list_custom_matches` | `page` mặc định 1, `page_size` mặc định 20, tối đa 100 |
+| `join_custom_match` | Một trong hai trường `custom_match_id` hoặc `invite_code` |
+| `leave_custom_match`, `rotate_custom_match_code`, `start_custom_match` | `custom_match_id` |
+| `kick_custom_match_member`, `remove_custom_match_bot` | `custom_match_id`, `member_id` |
+| `change_custom_match_team` | `custom_match_id`, `team` (bắt đầu từ 1) |
+| `add_custom_match_bot` | `custom_match_id`, tùy chọn `team`. Máy chủ chọn đội ít thành viên nhất còn chỗ nếu bỏ qua |
+| `custom_match_ready` | `custom_match_id`, `ready_id`, `ready` là boolean |
 
-- `room_list` trả `items`, `page`, `page_size` và `total` cho các phòng công khai đang chờ. Phòng riêng cần mã mời. Mã cũ hết hiệu lực khi chủ phòng đổi mã.
-- `room_updated` chứa `room_id`, `host_id`, `mode`, `region`, `public`, `state` và toàn bộ `members` với `member_id`, `team`, `is_bot` và `ready`. Thay thế danh sách đang hiển thị bằng danh sách này. Máy chủ gửi lại danh sách cho mọi người còn trong phòng sau mỗi thay đổi.
-- `room_invite` gửi riêng cho chủ phòng với `invite_code`. Người bị đá không thể vào lại từ danh sách nhưng có thể dùng mã còn hiệu lực. `room_left` cho biết kết nối đã rời hoặc bị đá.
+- `custom_match_list` trả `items`, `page`, `page_size` và `total` cho các phòng công khai đang chờ. Phòng riêng cần mã mời. Mã cũ hết hiệu lực khi chủ phòng đổi mã.
+- `custom_match_updated` chứa `custom_match_id`, `host_id`, `mode`, `region`, `public`, `state` và toàn bộ `members` với `member_id`, `team`, `is_bot` và `ready`. Thay thế danh sách đang hiển thị bằng danh sách này. Máy chủ gửi lại danh sách cho mọi người còn trong phòng sau mỗi thay đổi.
+- `custom_match_invite` gửi riêng cho chủ phòng với `invite_code`. Người bị đá không thể vào lại từ danh sách nhưng có thể dùng mã còn hiệu lực. `custom_match_left` cho biết kết nối đã rời hoặc bị đá.
 - Trạng thái `ready` có `ready_id` và `ready_deadline` (Unix mili giây). Mọi người chơi thật, kể cả chủ phòng, phải xác nhận. Hết hạn, từ chối hoặc mất thành viên đưa phòng về `waiting`. Chủ phòng có thể bắt đầu lại.
-- Trạng thái `starting` đang cấp máy chủ. `match_found` của phòng có `room_id` thay cho `ticket_id`. Mỗi người nhận `join_token` riêng. Khi cấp máy chủ thất bại, `room_start_failed` báo `ROOM_ALLOCATION_FAILED` và phòng quay về `waiting`. `ROOM_ALLOCATION_UNKNOWN` kết thúc phòng vì chưa xác định được Game Logic Server đã nhận trận hay chưa.
-- Một người chơi chỉ có một luồng chờ cho mỗi game. Các lỗi thường gặp gồm `ALREADY_WAITING`, `ROOMS_DISABLED`, `ROOM_UNAVAILABLE`, `ROOM_FULL`, `ROOM_BUSY`, `ROOM_HOST_REQUIRED`, `ROOM_TEAM_UNAVAILABLE`, `ROOM_BOTS_DISABLED`, `ROOM_START_CONDITIONS_NOT_MET` và `ROOM_READY_EXPIRED`.
+- Trạng thái `starting` đang cấp máy chủ. `match_found` của phòng có `custom_match_id` thay cho `ticket_id`. Mỗi người nhận `join_token` riêng. Khi cấp máy chủ thất bại, `custom_match_start_failed` báo `CUSTOM_MATCH_ALLOCATION_FAILED` và phòng quay về `waiting`. `CUSTOM_MATCH_ALLOCATION_UNKNOWN` kết thúc phòng vì chưa xác định được Game Logic Server đã nhận trận hay chưa.
+- Một người chơi chỉ có một luồng chờ cho mỗi game. Các lỗi thường gặp gồm `ALREADY_WAITING`, `CUSTOM_MATCH_DISABLED`, `CUSTOM_MATCH_UNAVAILABLE`, `CUSTOM_MATCH_FULL`, `CUSTOM_MATCH_BUSY`, `CUSTOM_MATCH_HOST_REQUIRED`, `CUSTOM_MATCH_TEAM_UNAVAILABLE`, `CUSTOM_MATCH_BOTS_DISABLED`, `CUSTOM_MATCH_START_CONDITIONS_NOT_MET` và `CUSTOM_MATCH_READY_EXPIRED`.

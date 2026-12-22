@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// RunRoomCleanup recovers rooms after a frontend process loses its connections
+// RunCustomMatchCleanup recovers rooms after a frontend process loses its connections
 // before their normal WebSocket cleanup runs.
-func (s *Server) RunRoomCleanup(ctx context.Context) {
+func (s *Server) RunCustomMatchCleanup(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -21,7 +21,7 @@ func (s *Server) RunRoomCleanup(ctx context.Context) {
 					return
 				}
 				sweepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				err := s.sweepRooms(sweepCtx, game.GameID)
+				err := s.sweepCustomMatches(sweepCtx, game.GameID)
 				cancel()
 				if err != nil && ctx.Err() == nil {
 					s.logger.Warn("room cleanup failed", "game_id", game.GameID)
@@ -31,9 +31,9 @@ func (s *Server) RunRoomCleanup(ctx context.Context) {
 	}
 }
 
-func (s *Server) sweepRooms(ctx context.Context, game string) error {
+func (s *Server) sweepCustomMatches(ctx context.Context, game string) error {
 	client := s.redis.Client()
-	rooms, err := readRooms(ctx, client, game)
+	rooms, err := readCustomMatches(ctx, client, game)
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (s *Server) sweepRooms(ctx context.Context, game string) error {
 	for _, room := range rooms {
 		for _, member := range room.Members {
 			if !member.Bot {
-				sessions = append(sessions, roomSessionKey(member.Session))
+				sessions = append(sessions, customMatchSessionKey(member.Session))
 			}
 		}
 	}
@@ -60,33 +60,33 @@ func (s *Server) sweepRooms(ctx context.Context, game string) error {
 	now := time.Now().UnixMilli()
 	for _, candidate := range rooms {
 		expired := candidate.Deadline > 0 && candidate.Deadline <= now
-		missing := slices.ContainsFunc(candidate.Members, func(m roomMember) bool { return stale[roomSessionKey(m.Session)] })
+		missing := slices.ContainsFunc(candidate.Members, func(m customMatchMember) bool { return stale[customMatchSessionKey(m.Session)] })
 		if !expired && !missing {
 			continue
 		}
-		err := s.changeRoom(ctx, game, "", func(rooms *[]customRoom) (roomChange, error) {
-			room := findRoom(*rooms, candidate.ID, "")
+		err := s.changeCustomMatch(ctx, game, "", func(rooms *[]customMatch) (customMatchChange, error) {
+			room := findCustomMatch(*rooms, candidate.ID, "")
 			if room == nil {
-				return roomChange{}, nil
+				return customMatchChange{}, nil
 			}
-			change := roomChange{room: room}
-			if room.State == roomStarting && room.Deadline <= now {
-				room.State = roomClosed
+			change := customMatchChange{room: room}
+			if room.State == customMatchStarting && room.Deadline <= now {
+				room.State = customMatchClosed
 				change.release = room.Members
 				for _, member := range room.Members {
 					if !member.Bot {
-						change.events = append(change.events, roomEvent{member.Session, map[string]any{
-							"type": "room_start_failed", "code": "ROOM_ALLOCATION_UNKNOWN", "room_id": room.ID,
+						change.events = append(change.events, customMatchEvent{member.Session, map[string]any{
+							"type": "custom_match_start_failed", "code": "CUSTOM_MATCH_ALLOCATION_UNKNOWN", "custom_match_id": room.ID,
 						}})
 					}
 				}
 				return change, nil
 			}
-			if room.State == roomReady && room.Deadline <= now {
+			if room.State == customMatchReady && room.Deadline <= now {
 				room.resetReady()
 			}
 			for i := len(room.Members) - 1; i >= 0; i-- {
-				if !stale[roomSessionKey(room.Members[i].Session)] {
+				if !stale[customMatchSessionKey(room.Members[i].Session)] {
 					continue
 				}
 				removed := room.remove(i, "disconnected")

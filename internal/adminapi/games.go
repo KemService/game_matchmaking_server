@@ -15,17 +15,17 @@ import (
 )
 
 type gameResponse struct {
-	AutoMatchDisabled bool            `json:"auto_match_disabled"`
-	RoomsEnabled      bool            `json:"rooms_enabled"`
-	RoomModes         json.RawMessage `json:"room_modes"`
-	GameID            string          `json:"game_id"`
-	GameCode          string          `json:"game_code"`
-	Name              string          `json:"name"`
-	Description       string          `json:"description"`
-	Status            string          `json:"status"`
-	Modes             json.RawMessage `json:"modes"`
-	CreatedAt         string          `json:"created_at"`
-	UpdatedAt         string          `json:"updated_at"`
+	SoloMatchDisabled  bool            `json:"solo_match_disabled"`
+	CustomMatchEnabled bool            `json:"custom_match_enabled"`
+	CustomMatchModes   json.RawMessage `json:"custom_match_modes"`
+	GameID             string          `json:"game_id"`
+	GameCode           string          `json:"game_code"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description"`
+	Status             string          `json:"status"`
+	Modes              json.RawMessage `json:"modes"`
+	CreatedAt          string          `json:"created_at"`
+	UpdatedAt          string          `json:"updated_at"`
 }
 
 func toGame(g postgres.Game) gameResponse {
@@ -34,7 +34,7 @@ func toGame(g postgres.Game) gameResponse {
 		modes = json.RawMessage(`[]`)
 	}
 	return gameResponse{
-		GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
+		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
 		GameCode:    g.GameCode,
 		Name:        g.Name,
 		Description: g.Description,
@@ -133,7 +133,7 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 		key   string
 		value *bool
 	}{
-		{"auto_match_disabled", &g.AutoMatchDisabled}, {"rooms_enabled", &g.RoomsEnabled},
+		{"solo_match_disabled", &g.SoloMatchDisabled}, {"custom_match_enabled", &g.CustomMatchEnabled},
 	} {
 		if raw, ok := obj[flag.key]; ok {
 			if isNull(raw) || json.Unmarshal(raw, flag.value) != nil {
@@ -142,27 +142,27 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 			}
 		}
 	}
-	roomRaw := obj["room_modes"]
-	if len(roomRaw) == 0 {
-		roomRaw = json.RawMessage("[]")
+	customMatchRaw := obj["custom_match_modes"]
+	if len(customMatchRaw) == 0 {
+		customMatchRaw = json.RawMessage("[]")
 	}
-	roomModes, err := games.ParseRoomModes(roomRaw)
-	if err != nil || (g.RoomsEnabled && len(roomModes) == 0) {
+	customMatchModes, err := games.ParseCustomMatchModes(customMatchRaw)
+	if err != nil || (g.CustomMatchEnabled && len(customMatchModes) == 0) {
 		message := "at least one room mode is required when rooms are enabled"
 		if err != nil {
 			message = err.Error()
 		}
-		validationError(w, "room_modes", message)
+		validationError(w, "custom_match_modes", message)
 		return g, false
 	}
-	g.RoomModes, err = json.Marshal(roomModes)
+	g.CustomMatchModes, err = json.Marshal(customMatchModes)
 	if err != nil {
-		validationError(w, "room_modes", "invalid room modes")
+		validationError(w, "custom_match_modes", "invalid room modes")
 		return g, false
 	}
 
 	modesRaw, present := obj["modes"]
-	if g.AutoMatchDisabled && (!present || string(bytes.TrimSpace(modesRaw)) == "[]") {
+	if g.SoloMatchDisabled && (!present || string(bytes.TrimSpace(modesRaw)) == "[]") {
 		g.Modes = json.RawMessage("[]")
 		return g, true
 	}
@@ -189,8 +189,8 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 	return g, true
 }
 
-func (a *API) handleRoomAlgorithms(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, games.RoomSchemas())
+func (a *API) handleCustomMatchAlgorithms(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, games.CustomMatchSchemas())
 }
 
 func (a *API) handleListGames(w http.ResponseWriter, r *http.Request) {

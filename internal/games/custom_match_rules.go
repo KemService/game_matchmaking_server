@@ -5,19 +5,19 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
 )
 
-type RoomRules struct {
+type CustomMatchRules struct {
 	TeamCount      int              `json:"team_count"`
 	PlayersPerTeam int              `json:"players_per_team"`
 	AllowBots      bool             `json:"allow_bots"`
 	ValidateStart  func([]int) bool `json:"-"`
 }
 
-type roomAlgorithm struct {
+type customMatchAlgorithm struct {
 	schema   matchmaking.Schema
 	validate func([]int) bool
 }
 
-var roomAlgorithms = []roomAlgorithm{{
+var customMatchAlgorithms = []customMatchAlgorithm{{
 	schema: matchmaking.Schema{ID: "each_team_occupied", Name: "Mỗi đội có thành viên", Fields: append(
 		append([]matchmaking.Field{}, lobby.TeamFields[:2]...),
 		matchmaking.Field{Key: "allow_bots", Label: "Cho phép bot", Group: "Đội", Type: "boolean", Default: false},
@@ -32,20 +32,20 @@ var roomAlgorithms = []roomAlgorithm{{
 	},
 }}
 
-func RoomSchemas() []matchmaking.Schema {
-	schemas := make([]matchmaking.Schema, 0, len(roomAlgorithms))
-	for _, algorithm := range roomAlgorithms {
+func CustomMatchSchemas() []matchmaking.Schema {
+	schemas := make([]matchmaking.Schema, 0, len(customMatchAlgorithms))
+	for _, algorithm := range customMatchAlgorithms {
 		schemas = append(schemas, algorithm.schema)
 	}
 	return schemas
 }
 
-func (m Mode) RoomRules() (RoomRules, error) {
-	for _, algorithm := range roomAlgorithms {
+func (m Mode) CustomMatchRules() (CustomMatchRules, error) {
+	for _, algorithm := range customMatchAlgorithms {
 		if algorithm.schema.ID != m.Algorithm {
 			continue
 		}
-		var rules RoomRules
+		var rules CustomMatchRules
 		if err := lobby.ParseConfig(m.AlgorithmConfig, algorithm.schema.Fields, &rules); err != nil {
 			return rules, err
 		}
@@ -55,5 +55,5 @@ func (m Mode) RoomRules() (RoomRules, error) {
 		rules.ValidateStart = algorithm.validate
 		return rules, nil
 	}
-	return RoomRules{}, &matchmaking.ConfigError{Field: "algorithm", Message: "unsupported room algorithm"}
+	return CustomMatchRules{}, &matchmaking.ConfigError{Field: "algorithm", Message: "unsupported room algorithm"}
 }

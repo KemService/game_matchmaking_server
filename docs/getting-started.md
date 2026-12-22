@@ -50,7 +50,7 @@ flowchart LR
 
 Luồng chính:
 
-1. Game Client mở WebSocket tới `frontend` và gửi `find_match`.
+1. Game Client mở WebSocket tới `frontend` và gửi `find_solo_match`.
 2. Khi `AUTH_MODE=enabled`, `frontend` xác thực người chơi với `user_service`.
 3. `frontend` tạo ticket trên `om-core`.
 4. `director` định kỳ yêu cầu `om-core` gọi `mmf` để ghép các ticket thành lobby.

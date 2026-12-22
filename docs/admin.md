@@ -89,7 +89,7 @@ Bấm tạo game để thêm game mới. Tài khoản chỉ có quyền Read xem
 | Trạng thái | Đang bật (`enabled`) hoặc Đã tắt (`disabled`) |
 | Mode | Ít nhất 1 mode, tối đa 50 mode |
 
-`game_id` do server tự sinh, dạng `game_` + ULID viết thường, và không sửa được. Game Client dùng `game_id` này trong `find_match`.
+`game_id` do server tự sinh, dạng `game_` + ULID viết thường, và không sửa được. Game Client dùng `game_id` này trong `find_solo_match`.
 
 ### Chi tiết game
 
@@ -149,7 +149,7 @@ FIFO dùng các thiết lập về đội, thời gian chờ và bot trong bản
 
 ### Thêm thuật toán trong mã nguồn
 
-Tạo package Go trong `internal/matchmaking/algorithms` và triển khai `matchmaking.Algorithm`. Khai báo schema, kiểm tra cấu hình, chọn thuộc tính người chơi và trả về bộ ghép trận có chính sách thời gian chờ. Đăng ký package trong `internal/matchmaking/registry` rồi build và triển khai đồng bộ các dịch vụ Go. Admin tự sinh form cho trường số nguyên, số, boolean và danh sách chọn. API đọc schema là `GET /api/admin/algorithms`.
+Tạo package Go trong `internal/matchmaking/algorithms` và triển khai `matchmaking.Algorithm`. Khai báo schema, kiểm tra cấu hình, chọn thuộc tính người chơi và trả về bộ ghép trận có chính sách thời gian chờ. Đăng ký package trong `internal/matchmaking/registry` rồi build và triển khai đồng bộ các dịch vụ Go. Admin tự sinh form cho trường số nguyên, số, boolean và danh sách chọn. API đọc schema là `GET /api/admin/solo-match-algorithms`.
 
 ### Xóa game
 
@@ -244,10 +244,10 @@ Các lệnh POST yêu cầu quyền ghi và URL tương ứng. Thiếu URL hoặ
 
 Stop và Reset luôn kiểm tra Health mới. Nếu không xác định đủ ba số liệu, API trả 502 và chặn lệnh. Nếu còn trận, người chơi hoặc bot, API trả 409 `SERVER_BUSY`. Chỉ sau khi admin xác nhận, gửi lại cùng lệnh với tham số truy vấn `confirmed` lấy từ `error.details.confirmation`. Nếu số liệu thay đổi và vẫn còn hoạt động, cần xác nhận lại.
 
-## Cấu hình phòng tùy chọn
+## Cấu hình Custom Match
 
-Khi tạo hoặc chỉnh sửa game, dùng hai công tắc **Tìm trận tự động** và **Phòng tùy chọn**. Tab tương ứng chỉnh danh sách mode và tham số thuật toán riêng. Admin API lưu `auto_match_disabled`, `rooms_enabled` và `room_modes` bên cạnh `modes` của tìm trận tự động.
+Khi tạo hoặc chỉnh sửa game, dùng hai công tắc **Solo Match** và **Custom Match**. Tab tương ứng chỉnh danh sách mode và tham số thuật toán riêng. Admin API lưu `solo_match_disabled`, `custom_match_enabled` và `custom_match_modes` bên cạnh `modes` của Solo Match.
 
-Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/room-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
+Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/custom-match-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
 
 Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend cần `GAME_SERVER_SECRET` để dùng cùng luồng cấp máy chủ trận với Director. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.

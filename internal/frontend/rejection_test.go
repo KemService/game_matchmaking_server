@@ -14,7 +14,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
-func TestFindMatchRejection(t *testing.T) {
+func TestFindSoloMatchRejection(t *testing.T) {
 	server := NewServer(nil, nil, nil, nil, nil, Options{AuthEnabled: true}, nil)
 	srv := httptest.NewServer(http.HandlerFunc(server.handleWS))
 	defer srv.Close()
@@ -25,7 +25,7 @@ func TestFindMatchRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	for _, req := range []string{`{"type":"find_match"}`, `{"type":"find_match","game_id":"g","mode":2}`, `{"type":"find_match","game_id":"g","mode":"m","token":" "}`} {
+	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_id":"g","mode":2}`, `{"type":"find_solo_match","game_id":"g","mode":"m","token":" "}`} {
 		if err := ws.Write(ctx, websocket.MessageText, []byte(req)); err != nil {
 			t.Fatal(err)
 		}

@@ -40,8 +40,8 @@ type Matchmaker interface {
 	DeactivateTickets(ctx context.Context, ticketIDs []string) error
 }
 
-// RoomAllocator cấp phòng cho một match.
-type RoomAllocator interface {
+// CustomMatchAllocator cấp phòng cho một match.
+type CustomMatchAllocator interface {
 	Allocate(ctx context.Context, req AllocateRequest) (*Allocation, error)
 }
 
@@ -58,14 +58,14 @@ type Director struct {
 	tickets   *tickets.Store
 	cache     *configcache.Cache
 	om        Matchmaker
-	allocator RoomAllocator
+	allocator CustomMatchAllocator
 	opts      Options
 	logger    *slog.Logger
 	now       func() time.Time
 }
 
 // New tạo director.
-func New(redis *redisstore.Store, ticketStore *tickets.Store, cache *configcache.Cache, om Matchmaker, allocator RoomAllocator, opts Options, logger *slog.Logger) *Director {
+func New(redis *redisstore.Store, ticketStore *tickets.Store, cache *configcache.Cache, om Matchmaker, allocator CustomMatchAllocator, opts Options, logger *slog.Logger) *Director {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -241,7 +241,7 @@ func (d *Director) cycle(ctx context.Context) error {
 
 func (d *Director) queueEnabled(gameID, modeID string) bool {
 	game, ok := d.cache.Game(gameID)
-	if !ok || game.Status != "enabled" || game.AutoMatchDisabled {
+	if !ok || game.Status != "enabled" || game.SoloMatchDisabled {
 		return false
 	}
 	mode, ok := game.FindMode(modeID)
@@ -343,7 +343,7 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		return err
 	}
 	game, ok := d.cache.Game(key.gameID)
-	if !ok || game.Status != "enabled" || game.AutoMatchDisabled || result.GameID != key.gameID || result.Mode != key.mode || result.Region != key.region {
+	if !ok || game.Status != "enabled" || game.SoloMatchDisabled || result.GameID != key.gameID || result.Mode != key.mode || result.Region != key.region {
 		return nil
 	}
 	mode, ok := game.FindMode(key.mode)
@@ -630,7 +630,7 @@ func (d *Director) failTicket(ctx context.Context, st *tickets.State, code strin
 
 func (d *Director) unavailableCode(st *tickets.State) string {
 	game, ok := d.cache.Game(st.GameID)
-	if !ok || game.Status != "enabled" || game.AutoMatchDisabled {
+	if !ok || game.Status != "enabled" || game.SoloMatchDisabled {
 		return CodeGameDisabled
 	}
 	mode, ok := game.FindMode(st.Mode)

@@ -164,8 +164,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
 	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
-	mux.HandleFunc("GET /api/admin/room-algorithms", a.requireAccess(accessRead, a.handleRoomAlgorithms))
-	mux.HandleFunc("GET /api/admin/algorithms", a.requireAccess(accessRead, a.handleAlgorithms))
+	mux.HandleFunc("GET /api/admin/custom-match-algorithms", a.requireAccess(accessRead, a.handleCustomMatchAlgorithms))
+	mux.HandleFunc("GET /api/admin/solo-match-algorithms", a.requireAccess(accessRead, a.handleSoloMatchAlgorithms))
 	mux.HandleFunc("GET /api/admin/games", a.requireAccess(accessRead, a.handleListGames))
 	mux.HandleFunc("POST /api/admin/games", a.requireAccess(accessWrite, a.handleCreateGame))
 	mux.HandleFunc("GET /api/admin/games/{game_id}", a.requireAccess(accessRead, a.handleGetGame))
@@ -455,7 +455,7 @@ func marshalDiff(diff any) json.RawMessage {
 
 func gameConfig(g postgres.Game) redisstore.GameConfig {
 	return redisstore.GameConfig{
-		GameID: g.GameID, AutoMatchDisabled: g.AutoMatchDisabled, RoomsEnabled: g.RoomsEnabled, RoomModes: g.RoomModes,
+		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
 		GameCode:  g.GameCode,
 		Name:      g.Name,
 		Status:    g.Status,
@@ -575,6 +575,6 @@ func (a *API) SeedAdmin(ctx context.Context) error {
 	return nil
 }
 
-func (a *API) handleAlgorithms(w http.ResponseWriter, _ *http.Request) {
+func (a *API) handleSoloMatchAlgorithms(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, registry.Schemas())
 }

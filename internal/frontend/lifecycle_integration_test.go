@@ -77,7 +77,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 			t.Log(err)
 		}
 	}()
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"},"user_id":"forged"}`, gameID))); err != nil {
+	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"},"user_id":"forged"}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
 	_, raw, err := ws.Read(ctx)
@@ -120,7 +120,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if len(distinct) < 3 {
 		t.Fatalf("only observed %d Open Match IDs", len(distinct))
 	}
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"cancel_match","ticket_id":%q}`, queued.TicketID))); err != nil {
+	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"cancel_solo_match","ticket_id":%q}`, queued.TicketID))); err != nil {
 		t.Fatal(err)
 	}
 	_, raw, err = ws.Read(ctx)
@@ -137,7 +137,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if _, err := store.Get(ctx, queued.TicketID); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("ticket still exists: %v", err)
 	}
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
+	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
 	_, raw, err = ws.Read(ctx)

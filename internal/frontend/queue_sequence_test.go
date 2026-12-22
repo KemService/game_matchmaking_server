@@ -62,7 +62,7 @@ func TestQueueSequenceOnAdmissionAndReplacement(t *testing.T) {
 				t.Log(err)
 			}
 		})
-		if err := wsjson.Write(ctx, ws, map[string]any{"type": "find_match", "game_id": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
+		if err := wsjson.Write(ctx, ws, map[string]any{"type": "find_solo_match", "game_id": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
 			t.Fatal(err)
 		}
 		var queued struct {

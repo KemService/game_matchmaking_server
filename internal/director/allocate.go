@@ -290,13 +290,13 @@ func (a *Allocator) listDBServers(ctx context.Context) ([]redisstore.ServerConfi
 }
 
 // Allocate thử lần lượt các ứng viên. Trả về nil khi không có máy chủ nào cấp được phòng.
-var ErrRoomAllocationUnknown = errors.New("room allocation outcome unknown")
+var ErrCustomMatchAllocationUnknown = errors.New("room allocation outcome unknown")
 
 func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocation, error) {
 	return a.allocate(ctx, req, false)
 }
 
-func (a *Allocator) AllocateRoom(ctx context.Context, req AllocateRequest) (*Allocation, error) {
+func (a *Allocator) AllocateCustomMatch(ctx context.Context, req AllocateRequest) (*Allocation, error) {
 	return a.allocate(ctx, req, true)
 }
 
@@ -317,7 +317,7 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 		if err != nil {
 			if !sent || result.outcome != acceptAccepted {
 				if strict && sent && !result.rejected {
-					return nil, ErrRoomAllocationUnknown
+					return nil, ErrCustomMatchAllocationUnknown
 				}
 				return nil, err
 			}
@@ -345,14 +345,14 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 			continue
 		case acceptBadAddress:
 			if strict {
-				return nil, ErrRoomAllocationUnknown
+				return nil, ErrCustomMatchAllocationUnknown
 			}
 			a.logger.Warn("accept acceptance has invalid client address", "server_id", srv.ServerID, "match_id", req.MatchID,
 				"error", result.detail)
 			continue
 		default:
 			if strict && !result.rejected {
-				return nil, ErrRoomAllocationUnknown
+				return nil, ErrCustomMatchAllocationUnknown
 			}
 			if result.rejected {
 				a.logger.Warn("accept rejected", "server_id", srv.ServerID, "match_id", req.MatchID,

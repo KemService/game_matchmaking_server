@@ -106,28 +106,28 @@ func run() error {
 
 	ticketTTL := time.Duration(cfg.TicketStateTTLSec) * time.Second
 	frontendID := frontend.NewFrontendID()
-	var roomAllocator frontend.RoomAllocator
+	var customMatchAllocator frontend.CustomMatchAllocator
 	if cfg.GameServerSecret != "" {
-		roomAllocator = director.NewAllocator(rdb, cache, repo, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, cfg.ServerOfflineFailureThreshold, logger)
+		customMatchAllocator = director.NewAllocator(rdb, cache, repo, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, cfg.ServerOfflineFailureThreshold, logger)
 	}
 	svc := frontend.NewServer(rdb, tickets.NewStore(rdb, ticketTTL), cache, om, authClient, frontend.Options{
-		RoomAllocator:       roomAllocator,
-		FrontendID:          frontendID,
-		AuthEnabled:         cfg.AuthMode == "enabled",
-		DefaultRegion:       cfg.DefaultRegion,
-		RateLimitIPPerMin:   cfg.RateLimitIPPerMin,
-		RateLimitUserPerMin: cfg.RateLimitUserPerMin,
-		TicketStateTTL:      ticketTTL,
-		WSMaxMessageBytes:   cfg.WSMaxMessageBytes,
-		WSIdleTimeout:       time.Duration(cfg.WSIdleTimeoutSec) * time.Second,
-		WSAllowedOrigins:    cfg.WSAllowedOrigins,
-		TrustProxyHeaders:   cfg.TrustProxyHeaders,
-		PingInterval:        20 * time.Second,
+		CustomMatchAllocator: customMatchAllocator,
+		FrontendID:           frontendID,
+		AuthEnabled:          cfg.AuthMode == "enabled",
+		DefaultRegion:        cfg.DefaultRegion,
+		RateLimitIPPerMin:    cfg.RateLimitIPPerMin,
+		RateLimitUserPerMin:  cfg.RateLimitUserPerMin,
+		TicketStateTTL:       ticketTTL,
+		WSMaxMessageBytes:    cfg.WSMaxMessageBytes,
+		WSIdleTimeout:        time.Duration(cfg.WSIdleTimeoutSec) * time.Second,
+		WSAllowedOrigins:     cfg.WSAllowedOrigins,
+		TrustProxyHeaders:    cfg.TrustProxyHeaders,
+		PingInterval:         20 * time.Second,
 	}, logger)
 
 	mux := http.NewServeMux()
 	svc.Register(mux)
-	go svc.RunRoomCleanup(ctx)
+	go svc.RunCustomMatchCleanup(ctx)
 
 	listener, err := net.Listen("tcp", cfg.FrontendHTTPAddr)
 	if err != nil {
