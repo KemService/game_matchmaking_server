@@ -251,3 +251,13 @@ Khi tạo hoặc chỉnh sửa game, dùng hai công tắc **Solo Match** và **
 Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/custom-match-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
 
 Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend cần `GAME_SERVER_SECRET` để dùng cùng luồng cấp máy chủ trận với Director. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.
+
+## Team Match
+
+Under a game's **Team Match** tab, add a mode and choose an existing Solo Match mode for its shared queue and side size. Choose the `team_mmr` algorithm. Its schema is available at `GET /api/admin/team-match-algorithms`. The game API stores the list in `team_match_modes`.
+
+- `min_members` is the minimum connected roster size. The size of one side from the linked mode is the maximum.
+- `initial_mmr_range`, `expand_step`, `expand_interval_sec` and `max_mmr_range` control the widening compatibility range. Team Match compares the average MMR of a premade team with other entries.
+- `premade_balance_mmr_tolerance` is the extra difference in average MMR between sides allowed when choosing a placement that distributes premade players more evenly.
+
+A premade team must fit entirely on a side. Multiple teams of the same Team Match mode can share a side or face each other. Team Match fills remaining slots with eligible queued players. Where the solo and team algorithms need a common solo player, matchmaking prioritizes the match with the oldest queue entry.

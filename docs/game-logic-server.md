@@ -71,7 +71,7 @@ Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Serve
 }
 ```
 
-Mỗi phần tử có đúng một ID. Người thật đầu tiên theo thứ tự mảng là chủ phòng duy nhất. Mỗi thành viên có token riêng. Tính tổng số thành viên từ độ dài mảng. Director dùng khu vực để chọn server và giữ nguyên danh sách khi thử server khác.
+Mỗi phần tử có đúng một ID. Game Logic Server dùng `is_room_master` để xác định room master. Với Custom Match, trưởng phòng tại thời điểm bắt đầu cấp trận là room master duy nhất. Mỗi thành viên có token riêng. Tính tổng số thành viên từ độ dài mảng. Director dùng khu vực để chọn server và giữ nguyên danh sách khi thử server khác.
 
 ### Chấp nhận lobby
 

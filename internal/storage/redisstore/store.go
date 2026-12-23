@@ -114,6 +114,7 @@ func redisErr(op string, err error) error {
 type GameConfig struct {
 	SoloMatchDisabled  bool            `json:"auto_match_disabled"`
 	CustomMatchEnabled bool            `json:"rooms_enabled"`
+	TeamMatchModes     json.RawMessage `json:"team_match_modes,omitempty"`
 	CustomMatchModes   json.RawMessage `json:"room_modes"`
 	GameID             string          `json:"game_id"`
 	GameCode           string          `json:"game_code"`

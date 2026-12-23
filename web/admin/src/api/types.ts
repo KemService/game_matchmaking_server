@@ -20,6 +20,8 @@ export interface Mode {
   ready_check_timeout_sec: number
 }
 
+export type TeamMatchMode = Omit<Mode, "ready_check_enabled" | "ready_check_timeout_sec"> & { solo_mode_id: string }
+
 export type GameStatus = 'enabled' | 'disabled'
 
 export interface Game {
@@ -32,6 +34,7 @@ export interface Game {
   solo_match_disabled?: boolean
   custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
+  team_match_modes?: TeamMatchMode[]
   created_at: string
   updated_at: string
 }
@@ -45,6 +48,7 @@ export interface GameInput {
   solo_match_disabled?: boolean
   custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
+  team_match_modes?: TeamMatchMode[]
 }
 
 export interface RegistrationKey {

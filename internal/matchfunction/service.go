@@ -18,8 +18,10 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/games"
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
 )
 
 type Team = matchmaking.Team
@@ -117,21 +119,88 @@ func (s *Service) Run(stream pb.MatchMakingFunctionService_RunServer) error {
 			}
 			original[t.GetId()] = t
 			converted := convertTicket(t)
-			attributes, err := algorithm.PlayerAttributes(converted.Attributes)
-			if err != nil {
-				continue
-			}
-			converted.Attributes = attributes
 			tickets = append(tickets, converted)
 		}
 	}
 
-	matches := matcher.Match(tickets, matchmaking.Params{
-		GameID: params.GameID,
-		Mode:   params.Mode,
-		Region: params.Region,
-		Now:    now,
-	})
+	matchParams := matchmaking.Params{GameID: params.GameID, Mode: params.Mode, Region: params.Region, Now: now}
+	teamModes, err := games.ParseTeamMatchModes(game.TeamMatchModes, game.Modes)
+	if err != nil {
+		return status.Error(codes.FailedPrecondition, "invalid Team Match configuration")
+	}
+	shape, err := mode.TeamMatchShape()
+	if err != nil {
+		return status.Error(codes.FailedPrecondition, "invalid lobby dimensions")
+	}
+	var matches []matchmaking.Match
+	for len(tickets) > 0 {
+		solos := make([]matchmaking.Ticket, 0, len(tickets))
+		hasTeam := false
+		for _, t := range tickets {
+			if t.TeamEntry != "" {
+				hasTeam = true
+				continue
+			}
+			attributes, err := algorithm.PlayerAttributes(t.Attributes)
+			if err != nil {
+				continue
+			}
+			t.Attributes = attributes
+			solos = append(solos, t)
+		}
+		soloMatches := matcher.Match(solos, matchParams)
+		if !hasTeam {
+			matches = append(matches, soloMatches...)
+			break
+		}
+		var best matchmaking.Match
+		var oldest *matchmaking.Ticket
+		consider := func(candidate matchmaking.Match) {
+			var first *matchmaking.Ticket
+			for _, side := range candidate.Tickets {
+				for _, ticket := range side {
+					if first == nil || matchmaking.Older(ticket, first) {
+						first = ticket
+					}
+				}
+			}
+			if first != nil && (oldest == nil || matchmaking.Older(first, oldest)) {
+				best, oldest = candidate, first
+			}
+		}
+		for _, candidate := range soloMatches {
+			consider(candidate)
+		}
+		for _, tm := range teamModes {
+			if !tm.Enabled || tm.SoloModeID != params.Mode {
+				continue
+			}
+			cfg, err := teammatch.Parse(tm.AlgorithmConfig, shape.PlayersPerTeam)
+			if err != nil {
+				return status.Error(codes.FailedPrecondition, "invalid Team Match algorithm")
+			}
+			if candidate, ok := cfg.Candidate(tickets, tm.ModeID, shape, matchParams); ok {
+				consider(candidate)
+			}
+		}
+		if oldest == nil {
+			break
+		}
+		matches = append(matches, best)
+		used := make(map[string]bool)
+		for _, side := range best.Tickets {
+			for _, t := range side {
+				used[t.ID] = true
+			}
+		}
+		remaining := make([]matchmaking.Ticket, 0, len(tickets)-len(used))
+		for _, t := range tickets {
+			if !used[t.ID] {
+				remaining = append(remaining, t)
+			}
+		}
+		tickets = remaining
+	}
 	for _, m := range matches {
 		out, err := toProtoMatch(m, original, game.UpdatedAt)
 		if err != nil {
@@ -252,6 +321,9 @@ func convertTicket(t *pb.Ticket) matchmaking.Ticket {
 	out.Mode = args["mode"]
 	out.Region = args["region"]
 	out.UserID = args["user_id"]
+	out.TeamEntry = args["team_entry"]
+	out.TeamMode = args["team_mode"]
+	out.TeamSize, _ = strconv.Atoi(args["team_size"])
 	if raw := t.GetExtensions()[userDataExtension]; raw != nil {
 		if value, err := stringValue(raw); err == nil {
 			out.Attributes = json.RawMessage(value)

@@ -85,6 +85,7 @@ export function Games() {
         solo_match_disabled: game.solo_match_disabled,
         custom_match_enabled: game.custom_match_enabled,
         custom_match_modes: game.custom_match_modes,
+        team_match_modes: game.team_match_modes,
       })
       reload()
     } catch (err) {

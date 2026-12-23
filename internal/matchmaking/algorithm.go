@@ -7,6 +7,9 @@ import (
 
 // Ticket là dữ liệu ticket đã được tách khỏi protobuf để thuật toán không phụ thuộc mạng.
 type Ticket struct {
+	TeamEntry     string
+	TeamMode      string
+	TeamSize      int
 	ID            string
 	UserID        string
 	GameID        string
@@ -94,4 +97,14 @@ type ConfigError struct {
 
 func (e *ConfigError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Field, e.Message)
+}
+
+func Older(a, b *Ticket) bool {
+	if a.QueuedAt != b.QueuedAt {
+		return a.QueuedAt < b.QueuedAt
+	}
+	if a.QueueSequence != b.QueueSequence {
+		return a.QueueSequence < b.QueueSequence
+	}
+	return a.ID < b.ID
 }

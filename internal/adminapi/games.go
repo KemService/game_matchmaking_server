@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
 	"net/http"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 type gameResponse struct {
 	SoloMatchDisabled  bool            `json:"solo_match_disabled"`
 	CustomMatchEnabled bool            `json:"custom_match_enabled"`
+	TeamMatchModes     json.RawMessage `json:"team_match_modes"`
 	CustomMatchModes   json.RawMessage `json:"custom_match_modes"`
 	GameID             string          `json:"game_id"`
 	GameCode           string          `json:"game_code"`
@@ -34,7 +37,7 @@ func toGame(g postgres.Game) gameResponse {
 		modes = json.RawMessage(`[]`)
 	}
 	return gameResponse{
-		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
+		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
 		GameCode:    g.GameCode,
 		Name:        g.Name,
 		Description: g.Description,
@@ -164,7 +167,7 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 	modesRaw, present := obj["modes"]
 	if g.SoloMatchDisabled && (!present || string(bytes.TrimSpace(modesRaw)) == "[]") {
 		g.Modes = json.RawMessage("[]")
-		return g, true
+		return a.parseGameTeamMatchModes(w, obj, g, nil)
 	}
 	if !present {
 		validationError(w, "modes", "modes is required")
@@ -186,7 +189,25 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 		return g, false
 	}
 	g.Modes = encoded
+	return a.parseGameTeamMatchModes(w, obj, g, modes)
+}
+
+func (a *API) parseGameTeamMatchModes(w http.ResponseWriter, obj map[string]json.RawMessage, g postgres.Game, solo []games.Mode) (postgres.Game, bool) {
+	modes, err := games.ParseTeamMatchModes(obj["team_match_modes"], solo)
+	if err != nil {
+		validationError(w, "team_match_modes", err.Error())
+		return g, false
+	}
+	g.TeamMatchModes, err = json.Marshal(modes)
+	if err != nil {
+		validationError(w, "team_match_modes", "invalid Team Match modes")
+		return g, false
+	}
 	return g, true
+}
+
+func (a *API) handleTeamMatchAlgorithms(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, []matchmaking.Schema{teammatch.Schema})
 }
 
 func (a *API) handleCustomMatchAlgorithms(w http.ResponseWriter, _ *http.Request) {

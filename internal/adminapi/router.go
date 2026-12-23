@@ -164,6 +164,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
 	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
+	mux.HandleFunc("GET /api/admin/team-match-algorithms", a.requireAccess(accessRead, a.handleTeamMatchAlgorithms))
 	mux.HandleFunc("GET /api/admin/custom-match-algorithms", a.requireAccess(accessRead, a.handleCustomMatchAlgorithms))
 	mux.HandleFunc("GET /api/admin/solo-match-algorithms", a.requireAccess(accessRead, a.handleSoloMatchAlgorithms))
 	mux.HandleFunc("GET /api/admin/games", a.requireAccess(accessRead, a.handleListGames))
@@ -455,7 +456,7 @@ func marshalDiff(diff any) json.RawMessage {
 
 func gameConfig(g postgres.Game) redisstore.GameConfig {
 	return redisstore.GameConfig{
-		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
+		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
 		GameCode:  g.GameCode,
 		Name:      g.Name,
 		Status:    g.Status,

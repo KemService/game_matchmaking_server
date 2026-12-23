@@ -142,22 +142,31 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	send(guest, map[string]any{"type": "join_custom_match", "invite_code": replacement["invite_code"]})
 	receive(guest, "custom_match_updated")
 	receive(host, "custom_match_updated")
-	send(guest, map[string]any{"type": "leave_custom_match", "custom_match_id": room})
-	receive(guest, "custom_match_left")
+	send(host, map[string]any{"type": "add_custom_match_bot", "custom_match_id": room, "team": 1})
 	receive(host, "custom_match_updated")
-	send(host, map[string]any{"type": "add_custom_match_bot", "custom_match_id": room})
-	receive(host, "custom_match_updated")
-	send(host, map[string]any{"type": "start_custom_match", "custom_match_id": room})
-	ready = receive(host, "custom_match_updated")
-	send(host, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
-	result := receive(host, "match_found")
+	receive(guest, "custom_match_updated")
+	send(host, map[string]any{"type": "leave_custom_match", "custom_match_id": room})
+	receive(host, "custom_match_left")
+	if got := receive(guest, "custom_match_updated")["host_id"]; got != guestID {
+		t.Fatalf("transferred host: got %v, want %v", got, guestID)
+	}
+	send(guest, map[string]any{"type": "start_custom_match", "custom_match_id": room})
+	ready = receive(guest, "custom_match_updated")
+	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
+	result := receive(guest, "match_found")
 	select {
 	case request := <-allocator.requests:
-		if len(request.Players) != 2 || !request.Players[1].IsBot || !request.Players[0].IsRoomMaster {
+		if len(request.Players) != 2 {
 			t.Fatal("invalid allocation roster")
 		}
-		if result["join_token"] != request.Players[0].JoinToken {
-			t.Fatal("host did not receive its own token")
+		for _, player := range request.Players {
+			isHost := player.PlayerID == guestID && !player.IsBot
+			if player.IsRoomMaster != isHost {
+				t.Fatal("only the transferred host should be room master")
+			}
+			if isHost && result["join_token"] != player.JoinToken {
+				t.Fatal("host did not receive its own token")
+			}
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
@@ -172,6 +181,6 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	send(host, map[string]any{"type": "ping"})
-	receive(host, "pong")
+	send(guest, map[string]any{"type": "ping"})
+	receive(guest, "pong")
 }

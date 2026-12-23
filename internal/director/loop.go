@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/games"
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchfunction"
 	"github.com/KemNetServices/game_matchmaking_server/internal/openmatch"
@@ -393,6 +394,52 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 			players = append(players, p)
 		}
 	}
+	// Redis ticket state is authoritative. Reject an incomplete or split team even
+	// if stale Open Match data proposes one.
+	type teamRoster struct {
+		side  int
+		count int
+		size  int
+	}
+	rosters := make(map[string]teamRoster)
+	var teamMode string
+	for _, p := range players {
+		if p.state == nil || p.state.TeamEntry == "" {
+			continue
+		}
+		st := p.state
+		if teamMode == "" {
+			teamMode = st.TeamMode
+		}
+		group, exists := rosters[st.TeamEntry]
+		if !exists {
+			group = teamRoster{side: p.team, size: st.TeamSize}
+		}
+		if group.side != p.team || group.size != st.TeamSize || teamMode != st.TeamMode || st.TeamMode == "" {
+			valid = false
+		}
+		group.count++
+		rosters[st.TeamEntry] = group
+	}
+	for _, roster := range rosters {
+		if roster.count != roster.size {
+			valid = false
+		}
+	}
+	if teamMode != "" {
+		modes, err := games.ParseTeamMatchModes(game.TeamMatchModes, game.Modes)
+		if err != nil {
+			return err
+		}
+		enabled := false
+		for _, m := range modes {
+			if m.ModeID == teamMode && m.Enabled && m.SoloModeID == key.mode {
+				enabled = true
+				break
+			}
+		}
+		valid = valid && enabled
+	}
 	if !valid {
 		return d.om.ActivateTickets(ctx, activate)
 	}
@@ -635,6 +682,18 @@ func (d *Director) unavailableCode(st *tickets.State) string {
 	}
 	mode, ok := game.FindMode(st.Mode)
 	if !ok || !mode.Enabled {
+		return CodeInvalidMode
+	}
+	if st.TeamEntry != "" {
+		modes, err := games.ParseTeamMatchModes(game.TeamMatchModes, game.Modes)
+		if err != nil {
+			return CodeInvalidMode
+		}
+		for _, teamMode := range modes {
+			if teamMode.ModeID == st.TeamMode && teamMode.Enabled && teamMode.SoloModeID == st.Mode {
+				return ""
+			}
+		}
 		return CodeInvalidMode
 	}
 	return ""

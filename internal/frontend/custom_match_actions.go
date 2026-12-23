@@ -217,20 +217,25 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 	tokens := make(map[string]string, len(room.Members))
 	var allocation *director.Allocation
 	var allocationErr error
+	hasRoomMaster := false
 	for _, member := range room.Members {
 		token, err := ids.NewJoinToken()
 		if err != nil {
 			allocationErr = err
 			break
 		}
-		player := director.AllocatePlayer{Team: member.Team, JoinToken: token, IsBot: member.Bot, IsRoomMaster: member.ID == room.Host}
+		player := director.AllocatePlayer{Team: member.Team, JoinToken: token, IsBot: member.Bot, IsRoomMaster: !member.Bot && member.ID == room.Host}
 		if member.Bot {
 			player.BotID = member.ID
 		} else {
 			player.PlayerID = member.ID
 			tokens[member.ID] = token
 		}
+		hasRoomMaster = hasRoomMaster || player.IsRoomMaster
 		players = append(players, player)
+	}
+	if allocationErr == nil && !hasRoomMaster {
+		allocationErr = errors.New("custom match roster has no human host")
 	}
 	if allocationErr == nil {
 		allocation, allocationErr = s.opts.CustomMatchAllocator.AllocateCustomMatch(ctx, director.AllocateRequest{

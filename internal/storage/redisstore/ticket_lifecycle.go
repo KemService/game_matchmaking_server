@@ -54,3 +54,29 @@ func (s *Store) TransitionTickets(ctx context.Context, refs []TicketRef, from, t
 	n, err := s.client.Eval(ctx, script, keys, args...).Int64()
 	return n == 1, err
 }
+
+// CloseQueuedTeamMatch atomically closes every surviving ticket of the search.
+// A ticket may have rotated its Open Match ID since the search started.
+func (s *Store) CloseQueuedTeamMatch(ctx context.Context, ids []string, entry string) (bool, error) {
+	if len(ids) == 0 {
+		return true, nil
+	}
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		keys = append(keys, KeyTicket(id))
+	}
+	const script = `
+ for _,key in ipairs(KEYS) do
+   local status=redis.call('HGET',key,'state')
+   if status and ((status~='queued' and status~='closed') or redis.call('HGET',key,'team_entry')~=ARGV[1]) then return 0 end
+ end
+ for _,key in ipairs(KEYS) do
+   if redis.call('EXISTS',key)==1 then redis.call('HSET',key,'state','closed') end
+ end
+ return 1
+ `
+	n, err := s.client.Eval(ctx, script, keys, entry).Int64()
+	return n == 1, err
+}

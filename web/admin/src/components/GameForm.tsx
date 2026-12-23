@@ -6,6 +6,7 @@ import { ErrorMessage } from './Feedback'
 const modeIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
 interface ModeDraft extends Omit<Mode, 'ready_check_timeout_sec'> {
   ready_check_timeout_sec: string
+  solo_mode_id?: string
 }
 
 function toDraft(mode: Mode): ModeDraft {
@@ -129,6 +130,7 @@ export interface GameFormValue {
   solo_match_disabled?: boolean
   custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
+  team_match_modes?: NonNullable<GameInput["team_match_modes"]>
 }
 
 export function GameForm({
@@ -156,15 +158,21 @@ export function GameForm({
   const [status, setStatus] = useState<GameStatus>(initial.status)
   const [soloMatchEnabled, setSoloMatchEnabled] = useState(!initial.solo_match_disabled)
   const [customMatchEnabled, setCustomMatchEnabled] = useState(initial.custom_match_enabled === true)
-  const [modeTab, setModeTab] = useState<'solo' | 'custom'>('solo')
+  const [modeTab, setModeTab] = useState<'solo' | 'custom' | 'team'>('solo')
   const [soloMatchModes, setSoloMatchModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
   const [customMatchModes, setCustomMatchModes] = useState<ModeDraft[]>((initial.custom_match_modes ?? []).map(toDraft))
+  const [teamMatchModes, setTeamMatchModes] = useState<ModeDraft[]>((initial.team_match_modes ?? []).map((mode) => ({
+    ...toDraft({ ...mode, ready_check_enabled: false, ready_check_timeout_sec: 30 }),
+    solo_mode_id: mode.solo_mode_id,
+  })))
+  const [teamMatchSchemas, setTeamMatchSchemas] = useState<AlgorithmSchema[]>([])
+  const editingTeamMatches = modeTab === 'team'
   const [soloMatchSchemas, setSoloMatchSchemas] = useState<AlgorithmSchema[]>([])
   const [customMatchSchemas, setCustomMatchSchemas] = useState<AlgorithmSchema[]>([])
   const editingCustomMatches = modeTab === 'custom'
-  const modes = editingCustomMatches ? customMatchModes : soloMatchModes
-  const setModes = editingCustomMatches ? setCustomMatchModes : setSoloMatchModes
-  const schemas = editingCustomMatches ? customMatchSchemas : soloMatchSchemas
+  const modes = editingTeamMatches ? teamMatchModes : editingCustomMatches ? customMatchModes : soloMatchModes
+  const setModes = editingTeamMatches ? setTeamMatchModes : editingCustomMatches ? setCustomMatchModes : setSoloMatchModes
+  const schemas = editingTeamMatches ? teamMatchSchemas : editingCustomMatches ? customMatchSchemas : soloMatchSchemas
   const [clientErrors, setClientErrors] = useState<string[]>([])
 
   const [schemaError, setSchemaError] = useState('')
@@ -175,10 +183,12 @@ export function GameForm({
     Promise.all([
       request<AlgorithmSchema[]>('/api/admin/solo-match-algorithms', { signal: abort.signal }),
       request<AlgorithmSchema[]>('/api/admin/custom-match-algorithms', { signal: abort.signal }),
-    ]).then(([result, customMatchResult]) => {
+      request<AlgorithmSchema[]>('/api/admin/team-match-algorithms', { signal: abort.signal }),
+    ]).then(([result, customMatchResult, teamMatchResult]) => {
         if (!abort.signal.aborted) {
           setSoloMatchSchemas(result)
           setCustomMatchSchemas(customMatchResult)
+          setTeamMatchSchemas(teamMatchResult)
           if (result.length === 0) setSchemaError('Chưa có thuật toán ghép trận.')
         }
       })
@@ -188,7 +198,7 @@ export function GameForm({
     return () => abort.abort()
   }, [schemaAttempt])
 
-  function updateMode(index: number, patch: Partial<ModeDraft>) {
+  function updateMode(index: number, patch: Partial<ModeDraft> & { solo_mode_id?: string }) {
     setModes((current) => current.map((mode, i) => (i === index ? { ...mode, ...patch } : mode)))
   }
 
@@ -215,6 +225,7 @@ export function GameForm({
   function addMode() {
     const next = defaultMode()
     if (editingCustomMatches) next.ready_check_timeout_sec = 30
+    if (editingTeamMatches) next.algorithm = teamMatchSchemas[0]?.id ?? ''
     next.mode_id = ''
     next.display_name = ''
     setModes((current) => [...current, toDraft(next)])
@@ -234,6 +245,13 @@ export function GameForm({
     const checked = validateModes(soloMatchModes, soloMatchSchemas, soloMatchEnabled, 'modes')
     const checkedCustomMatches = validateModes(customMatchModes, customMatchSchemas, customMatchEnabled, 'custom_match_modes')
     errors.push(...checked.errors, ...checkedCustomMatches.errors)
+    const checkedTeamMatches = validateModes(teamMatchModes, teamMatchSchemas, false, 'team_match_modes')
+    errors.push(...checkedTeamMatches.errors)
+    const teamModes = checkedTeamMatches.modes.map(({ ready_check_enabled: _ready, ready_check_timeout_sec: _timeout, ...mode }, index) => {
+      const linked = teamMatchModes[index]?.solo_mode_id ?? ''
+      if (!checked.modes.some((solo) => solo.mode_id === linked)) errors.push('Team Match requires a linked Solo Match mode.')
+      return { ...mode, solo_mode_id: linked }
+    })
     setClientErrors(errors)
     if (errors.length > 0) return
 
@@ -244,6 +262,7 @@ export function GameForm({
       status,
       modes: checked.modes,
       custom_match_modes: checkedCustomMatches.modes,
+      team_match_modes: teamModes,
       solo_match_disabled: !soloMatchEnabled,
       custom_match_enabled: customMatchEnabled,
     }
@@ -296,10 +315,12 @@ export function GameForm({
       </fieldset>
 
       <div className="actions" role="tablist" aria-label="Loại mode">
-        <button type="button" role="tab" aria-selected={!editingCustomMatches} aria-controls="game-mode-panel"
-          className={editingCustomMatches ? 'btn' : 'btn btn-primary'} onClick={() => setModeTab('solo')}>Solo Match</button>
+        <button type="button" role="tab" aria-selected={modeTab === "solo"} aria-controls="game-mode-panel"
+          className={modeTab === 'solo' ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('solo')}>Solo Match</button>
         <button type="button" role="tab" aria-selected={editingCustomMatches} aria-controls="game-mode-panel"
           className={editingCustomMatches ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('custom')}>Custom Match</button>
+        <button type="button" role="tab" aria-selected={editingTeamMatches} aria-controls="game-mode-panel"
+          className={editingTeamMatches ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('team')}>Team Match</button>
       </div>
       <div id="game-mode-panel" role="tabpanel">
       <fieldset className="form-fields" disabled={readOnly}>
@@ -327,20 +348,27 @@ export function GameForm({
                 <input type="checkbox" checked={mode.enabled} onChange={(e) => updateMode(index, { enabled: e.target.checked })} />
                 Bật mode
               </label>
-              <label className="checkbox">
+              {!editingTeamMatches && <label className="checkbox">
                 <input
                   type="checkbox"
                   checked={mode.ready_check_enabled}
                   onChange={(e) => updateMode(index, { ready_check_enabled: e.target.checked })}
                 />
                 Ready check
-              </label>
+              </label>}
             </div>
-            <label>
+            {!editingTeamMatches && <label>
               Thời gian Ready Check (giây)
               <input type="number" min={5} max={60} value={mode.ready_check_timeout_sec}
                 onChange={(event) => updateMode(index, { ready_check_timeout_sec: event.target.value })} />
-            </label>
+            </label>}
+            {editingTeamMatches && <label>
+              Solo Match mode
+              <select value={teamMatchModes[index].solo_mode_id ?? ''} onChange={(event) => updateMode(index, { solo_mode_id: event.target.value })}>
+                <option value="">Select a mode</option>
+                {soloMatchModes.map((solo, i) => <option key={i} value={solo.mode_id}>{solo.display_name || solo.mode_id}</option>)}
+              </select>
+            </label>}
             <label>
               Thuật toán ghép trận
               <select value={selectSchema(mode, schemas)?.id ?? mode.algorithm}
@@ -383,7 +411,7 @@ export function GameForm({
 
       {!readOnly && (
         <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0}>
+          <button type="submit" className="btn btn-primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0 || teamMatchSchemas.length === 0}>
             {busy ? 'Đang lưu…' : submitLabel}
           </button>
           {onCancel && (

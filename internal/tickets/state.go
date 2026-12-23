@@ -39,6 +39,9 @@ var ErrNotFound = redisstore.ErrNotFound
 
 // State là trạng thái ticket trên Redis.
 type State struct {
+	TeamEntry     string
+	TeamMode      string
+	TeamSize      int
 	TicketID      string
 	OMTicketID    string
 	UserID        string
@@ -90,6 +93,7 @@ func (s *Store) Save(ctx context.Context, st State) error {
 		fieldQueueSequence: strconv.FormatInt(st.QueueSequence, 10),
 		fieldFrontendID:    st.FrontendID,
 		fieldState:         st.State,
+		"team_entry":       st.TeamEntry, "team_mode": st.TeamMode, "team_size": strconv.Itoa(st.TeamSize),
 	}
 	if st.NoServerSince != nil {
 		fields[fieldNoServerSince] = strconv.FormatInt(*st.NoServerSince, 10)
@@ -202,6 +206,16 @@ func decode(ticketID string, fields map[string]string) (*State, error) {
 		}
 		st.QueuedAt = queuedAt
 	}
+	st.TeamEntry = fields["team_entry"]
+	st.TeamMode = fields["team_mode"]
+	if raw := fields["team_size"]; raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil {
+			return nil, err
+		}
+		st.TeamSize = value
+	}
+
 	if v := fields[fieldQueueSequence]; v != "" {
 		sequence, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -65,13 +66,14 @@ type Options struct {
 
 // Server xử lý WebSocket /ws/matchmaking và health endpoint.
 type Server struct {
-	redis   *redisstore.Store
-	tickets *tickets.Store
-	cache   *configcache.Cache
-	om      TicketClient
-	auth    auth.UserAuthClient
-	opts    Options
-	logger  *slog.Logger
+	teamMatches sync.Map
+	redis       *redisstore.Store
+	tickets     *tickets.Store
+	cache       *configcache.Cache
+	om          TicketClient
+	auth        auth.UserAuthClient
+	opts        Options
+	logger      *slog.Logger
 
 	mu       sync.Mutex
 	conns    map[*conn]struct{}
@@ -266,11 +268,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	go c.pingLoop()
 	go c.idleLoop()
 	c.readLoop()
+	c.disconnectTeamMatch()
 	c.cancelQueued("disconnect")
 	c.disconnectCustomMatch()
 }
 
 type activeTicket struct {
+	team      *teamMatch
+	teamEntry string
+	teamMode  string
+	teamSize  int
 	ticketID  string
 	queuedAt  int64
 	mmr       float64
@@ -286,11 +293,12 @@ type activeTicket struct {
 }
 
 type conn struct {
-	server *Server
-	ws     *websocket.Conn
-	ip     string
-	ctx    context.Context
-	cancel context.CancelFunc
+	teamMatch atomic.Pointer[teamMatch]
+	server    *Server
+	ws        *websocket.Conn
+	ip        string
+	ctx       context.Context
+	cancel    context.CancelFunc
 
 	writeMu            sync.Mutex
 	inCustomMatch      atomicBool
@@ -437,7 +445,7 @@ func (c *conn) idleLoop() {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			if c.matchDelivered.Load() || c.hasQueuedTicket() || c.inCustomMatch.Load() {
+			if c.matchDelivered.Load() || c.teamMatch.Load() != nil || c.hasQueuedTicket() || c.inCustomMatch.Load() {
 				continue
 			}
 			idle := time.Since(time.Unix(0, c.lastActivity.Load()))
@@ -474,9 +482,19 @@ func (c *conn) handleMessage(data []byte) {
 		return
 	}
 	switch msg.Type {
+	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready":
+		c.handleTeamMatch(msg, fields)
 	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready":
+		if c.teamMatch.Load() != nil {
+			c.teamMatchError(teamMatchFailure("TEAM_MATCH_BUSY"))
+			return
+		}
 		c.handleCustomMatch(msg, fields)
 	case "find_solo_match":
+		if c.teamMatch.Load() != nil {
+			c.teamMatchError(teamMatchFailure("TEAM_MATCH_BUSY"))
+			return
+		}
 		c.handleFindSoloMatch(msg, fields)
 	case "cancel_solo_match":
 		c.touchActivity()
@@ -934,6 +952,7 @@ func (c *conn) rotateTicket(parent context.Context, t *activeTicket, ttl time.Du
 	if err != nil {
 		return "", err
 	}
+	t.tagTeam(replacement.GetAttributes().GetStringArgs())
 	id, err := s.om.CreateTicket(ctx, replacement)
 	if err != nil {
 		return "", err
@@ -1017,21 +1036,30 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 		return true
 	}
 
+	if t.team != nil {
+		c.finishResultTicket(t)
+		t.team.result(c, t, head.Type == "match_found")
+	}
 	if head.Type == "error" {
 		c.sendMatchError(t.ticketID, payload)
 	} else if err := c.writeRaw(payload); err != nil {
 		c.server.logger.Debug("write match result failed", "ticket_id", t.ticketID, "error", err.Error())
 	}
+	if t.team == nil {
+		c.finishResultTicket(t)
+	}
+	c.lastActivity.Store(time.Now().UnixNano())
+	return true
+}
+
+func (c *conn) finishResultTicket(t *activeTicket) {
 	c.cleanupTicket(t, false)
 	c.stopSubscription(t)
-
 	c.mu.Lock()
 	if c.ticket == t {
 		c.ticket = nil
 	}
 	c.mu.Unlock()
-	c.lastActivity.Store(time.Now().UnixNano())
-	return true
 }
 
 func (c *conn) stopSubscription(t *activeTicket) {
@@ -1074,6 +1102,10 @@ func (c *conn) cleanupTicket(t *activeTicket, deactivate bool) {
 }
 
 func (c *conn) handleCancelSoloMatch(msg ClientMessage) {
+	if c.teamMatch.Load() != nil {
+		c.teamMatchError(teamMatchFailure("TEAM_MATCH_BUSY"))
+		return
+	}
 	var requested *string
 	if msg.hasTicketID {
 		id := msg.TicketID
@@ -1123,7 +1155,7 @@ func (c *conn) cancelQueued(reason string) {
 	c.closing.Store(true)
 	c.mu.Lock()
 	t := c.ticket
-	if t == nil || t.ended {
+	if t == nil || t.ended || t.team != nil {
 		c.mu.Unlock()
 		return
 	}

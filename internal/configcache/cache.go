@@ -28,6 +28,7 @@ type Source interface {
 type Game struct {
 	SoloMatchDisabled  bool            `json:"solo_match_disabled"`
 	CustomMatchEnabled bool            `json:"custom_match_enabled"`
+	TeamMatchModes     json.RawMessage `json:"team_match_modes"`
 	CustomMatchModes   json.RawMessage `json:"custom_match_modes"`
 	GameID             string          `json:"game_id"`
 	GameCode           string          `json:"game_code"`
@@ -175,7 +176,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			}
 			for _, g := range dbGames {
 				cfg := redisstore.GameConfig{
-					GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
+					GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
 					GameCode:  g.GameCode,
 					Name:      g.Name,
 					Status:    g.Status,
@@ -227,7 +228,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 			gameCode = g.GameID
 		}
 		gameMap[g.GameID] = Game{
-			GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes,
+			GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
 			GameCode:  gameCode,
 			Name:      g.Name,
 			Status:    g.Status,

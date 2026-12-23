@@ -279,3 +279,22 @@ Ví dụ tạo phòng công khai:
 - Trạng thái `ready` có `ready_id` và `ready_deadline` (Unix mili giây). Mọi người chơi thật, kể cả chủ phòng, phải xác nhận. Hết hạn, từ chối hoặc mất thành viên đưa phòng về `waiting`. Chủ phòng có thể bắt đầu lại.
 - Trạng thái `starting` đang cấp máy chủ. `match_found` của phòng có `custom_match_id` thay cho `ticket_id`. Mỗi người nhận `join_token` riêng. Khi cấp máy chủ thất bại, `custom_match_start_failed` báo `CUSTOM_MATCH_ALLOCATION_FAILED` và phòng quay về `waiting`. `CUSTOM_MATCH_ALLOCATION_UNKNOWN` kết thúc phòng vì chưa xác định được Game Logic Server đã nhận trận hay chưa.
 - Một người chơi chỉ có một luồng chờ cho mỗi game. Các lỗi thường gặp gồm `ALREADY_WAITING`, `CUSTOM_MATCH_DISABLED`, `CUSTOM_MATCH_UNAVAILABLE`, `CUSTOM_MATCH_FULL`, `CUSTOM_MATCH_BUSY`, `CUSTOM_MATCH_HOST_REQUIRED`, `CUSTOM_MATCH_TEAM_UNAVAILABLE`, `CUSTOM_MATCH_BOTS_DISABLED`, `CUSTOM_MATCH_START_CONDITIONS_NOT_MET` và `CUSTOM_MATCH_READY_EXPIRED`.
+
+## Team Match
+
+Create a Team Match mode in Admin Web and link it to an enabled Solo Match mode. The link supplies the queue, region, lobby dimensions and maximum wait time. Each Team Match mode identifies its own algorithm and settings. Members from different Team Match modes cannot be included in the same match. The current frontend keeps team membership in memory. Point members of a team at the same frontend instance when using more than one frontend.
+
+All requests include `game_id`. On create or join, send `token` when authentication is enabled and the connection has not authenticated yet. When authentication is disabled, `user_data` may provide the member's numeric `mmr`. The server assigns member identities.
+
+| Request | Additional fields and behavior |
+|---|---|
+| `create_team_match` | `mode` is the Team Match mode ID. Optional `region` defaults to the server region. |
+| `join_team_match` | `invite_code` returned by the team's frontend. |
+| `leave_team_match` | The earliest remaining member becomes leader if needed. Disconnect also removes the member immediately. |
+| `find_team_match` | Leader only. Starts one search for the entire roster. |
+| `cancel_team_match` | Any current team member. Cancels the whole search before the Director reserves it. |
+| `team_match_ready` | Send after returning from a match to the team screen. Every current member must be ready before the next search. |
+
+`team_match_updated` carries the Team Match mode, region, roster readiness, the recipient's zero-based `you_index`, `leader_index`, and whether the team is searching. The leader receives the invite code in the update and the creator also receives `team_match_invite`. The departing client receives `team_match_left` if still connected. Departure during a queued search cancels that search for everyone.
+
+Each member receives their own `queued` and `match_found` messages, including their individual join token. The `mode` in those two messages identifies the linked Solo Match mode used by the Game Logic Server. Team Match preserves the roster and invite code after allocation. Keep the matchmaking WebSocket open while playing to remain in the team. The client controls when it closes the connection. No Game Logic Server callback is required to make the team ready again.
