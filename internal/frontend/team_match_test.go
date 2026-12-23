@@ -3,11 +3,13 @@ package frontend
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
+func TestTeamMatchAcrossFrontends(t *testing.T) {
 	redis := miniredis.RunT(t)
 	db := redisstore.New(redisstore.Options{Addr: redis.Addr()})
 	t.Cleanup(func() {
@@ -45,9 +47,14 @@ func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
 	state := tickets.NewStore(db, time.Minute)
 	om := &teamMatchTestOpenMatch{service: matchfunction.NewService(cache, nil)}
 	frontend := NewServer(db, state, cache, om, nil, Options{TicketStateTTL: time.Minute, RateLimitIPPerMin: 100, RateLimitUserPerMin: 100}, nil)
+	guestOM := &teamMatchFailingTicketClient{TicketClient: om}
+	other := NewServer(db, state, cache, guestOM, nil, frontend.opts, nil)
+	other.opts.FrontendID = NewFrontendID()
 	server := httptest.NewServer(http.HandlerFunc(frontend.handleWS))
+	guestServer := httptest.NewServer(http.HandlerFunc(other.handleWS))
 	t.Cleanup(server.Close)
-	dial := func() *websocket.Conn {
+	t.Cleanup(guestServer.Close)
+	dial := func(server *httptest.Server) *websocket.Conn {
 		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -81,21 +88,62 @@ func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
 			}
 		}
 	}
-	host, guest := dial(), dial()
+	host, guest := dial(server), dial(guestServer)
 	send(host, map[string]any{"type": "create_team_match", "mode": "party", "user_data": map[string]any{"mmr": 1200}})
 	invite := receive(host, "team_match_invite")
 	send(host, map[string]any{"type": "find_team_match"})
 	if e := receive(host, "error")["code"]; e != "TEAM_MATCH_CONDITIONS_NOT_MET" {
 		t.Fatal(e)
 	}
-	send(guest, map[string]any{"type": "join_team_match", "invite_code": invite["invite_code"], "user_data": map[string]any{"mmr": 1600}})
+	for _, invalid := range []string{"tkt_01ARZ3NDEKTSV4RRFFQ69G5FAV", "C001AAAA"} {
+		send(guest, map[string]any{"type": "join_team_match", "invite_code": invalid})
+		if code := receive(guest, "error")["code"]; code != CodeInvalidPayload {
+			t.Fatalf("expected invalid invite payload, got %v", code)
+		}
+	}
+	send(guest, map[string]any{"type": "join_team_match", "invite_code": strings.ToLower(invite["invite_code"].(string)), "user_data": map[string]any{"mmr": 1600}})
 	receive(guest, "team_match_updated")
 	send(guest, map[string]any{"type": "find_team_match"})
 	if e := receive(guest, "error")["code"]; e != "TEAM_MATCH_LEADER_REQUIRED" {
 		t.Fatal(e)
 	}
+	send(guest, map[string]any{"type": "rotate_team_match_code"})
+	if code := receive(guest, "error")["code"]; code != "TEAM_MATCH_LEADER_REQUIRED" {
+		t.Fatal(code)
+	}
+	send(host, map[string]any{"type": "rotate_team_match_code"})
+	rotated := receive(host, "team_match_invite")["invite_code"].(string)
+	send(host, map[string]any{"type": "rotate_team_match_code"})
+	latest := receive(host, "team_match_invite")["invite_code"].(string)
+	if latest == rotated || rotated == invite["invite_code"] {
+		t.Fatal("expected different invite codes after rotating")
+	}
+	for {
+		changed := receive(guest, "team_match_updated")
+		if len(changed["members"].([]any)) == 2 {
+			if _, exposed := changed["invite_code"]; exposed {
+				t.Fatal("only the leader should receive the invite code")
+			}
+			break
+		}
+	}
+	send(guest, map[string]any{"type": "leave_team_match"})
+	receive(guest, "team_match_left")
+	for _, revoked := range []any{invite["invite_code"], rotated} {
+		send(guest, map[string]any{"type": "join_team_match", "invite_code": revoked})
+		if code := receive(guest, "error")["code"]; code != "TEAM_MATCH_UNAVAILABLE" {
+			t.Fatal(code)
+		}
+	}
+	send(guest, map[string]any{"type": "join_team_match", "invite_code": strings.ToLower(latest), "user_data": map[string]any{"mmr": 1600}})
+	receive(guest, "team_match_updated")
 	send(host, map[string]any{"type": "find_team_match"})
 	a, b := receive(host, "queued"), receive(guest, "queued")
+	send(host, map[string]any{"type": "rotate_team_match_code"})
+	queuedInvite := receive(host, "team_match_invite")["invite_code"]
+	if queuedInvite == latest {
+		t.Fatal("expected code rotation during a queued search")
+	}
 	first, err := state.Get(ctx, a["ticket_id"].(string))
 	if err != nil {
 		t.Fatal(err)
@@ -104,20 +152,31 @@ func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.TeamEntry == "" || first.TeamEntry != second.TeamEntry || first.TeamSize != 2 || first.Mode != "five" || first.QueueSequence != second.QueueSequence || first.MMR != 1200 || second.MMR != 1600 {
+	if first.TeamEntry == "" || first.TeamEntry != second.TeamEntry || first.TeamSize != 2 || first.Mode != "five" || first.QueueSequence != second.QueueSequence || first.MMR != 1200 || second.MMR != 1600 || first.FrontendID != frontend.opts.FrontendID || second.FrontendID != other.opts.FrontendID {
 		t.Fatalf("unexpected Team Match admission: %+v / %+v", first, second)
 	}
-	soloA, soloB := dial(), dial()
+	soloA, soloB := dial(server), dial(guestServer)
 	for _, solo := range []*websocket.Conn{soloA, soloB} {
 		send(solo, map[string]any{"type": "find_solo_match", "mode": "five", "user_data": map[string]any{"mmr": 1400}})
 		receive(solo, "queued")
 	}
-	allocator := teamMatchTestAllocator{make(chan director.AllocateRequest, 1)}
+	allocator := teamMatchTestAllocator{requests: make(chan director.AllocateRequest, 1), release: make(chan struct{})}
 	worker := director.New(db, state, cache, om, allocator, director.Options{Interval: 20 * time.Millisecond}, nil)
 	loopCtx, stopWorker := context.WithCancel(ctx)
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); worker.Run(loopCtx) }()
 	t.Cleanup(func() { stopWorker(); <-stopped })
+	var allocated director.AllocateRequest
+	select {
+	case allocated = <-allocator.requests:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	send(guest, map[string]any{"type": "cancel_team_match"})
+	if e := receive(guest, "error")["code"]; e != "TEAM_MATCH_BUSY" {
+		t.Fatal(e)
+	}
+	close(allocator.release)
 	hostMatch, guestMatch := receive(host, "match_found"), receive(guest, "match_found")
 	receive(soloA, "match_found")
 	receive(soloB, "match_found")
@@ -126,22 +185,17 @@ func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
 	if hostMatch["match_id"] != guestMatch["match_id"] || hostMatch["join_token"] == guestMatch["join_token"] {
 		t.Fatal("expected one match with distinct individual join tokens")
 	}
-	select {
-	case allocated := <-allocator.requests:
-		var hostSide, guestSide int
-		for _, player := range allocated.Players {
-			if player.JoinToken == hostMatch["join_token"] {
-				hostSide = player.Team
-			}
-			if player.JoinToken == guestMatch["join_token"] {
-				guestSide = player.Team
-			}
+	var hostSide, guestSide int
+	for _, player := range allocated.Players {
+		if player.JoinToken == hostMatch["join_token"] {
+			hostSide = player.Team
 		}
-		if hostSide == 0 || hostSide != guestSide {
-			t.Fatal("Team Match split the roster in the server allocation")
+		if player.JoinToken == guestMatch["join_token"] {
+			guestSide = player.Team
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	}
+	if hostSide == 0 || hostSide != guestSide {
+		t.Fatal("Team Match split the roster in the server allocation")
 	}
 
 	send(host, map[string]any{"type": "find_team_match"})
@@ -158,31 +212,62 @@ func TestTeamMatchAdmissionAndCancellation(t *testing.T) {
 			break
 		}
 	}
+	guestOM.failCreate.Store(true)
+	send(host, map[string]any{"type": "find_team_match"})
+	if e := receive(host, "error")["code"]; e != CodeInternalError {
+		t.Fatal(e)
+	}
+	// The same roster can retry after a remote frontend fails to prepare.
 	send(host, map[string]any{"type": "find_team_match"})
 	receive(host, "queued")
 	receive(guest, "queued")
+	send(host, map[string]any{"type": "find_team_match"})
+	if e := receive(host, "error")["code"]; e != "TEAM_MATCH_BUSY" {
+		t.Fatal(e)
+	}
 	send(guest, map[string]any{"type": "cancel_team_match"})
 	receive(host, "canceled")
 	receive(guest, "canceled")
 
 	send(host, map[string]any{"type": "find_team_match"})
-	receive(host, "queued")
-	receive(guest, "queued")
-	send(host, map[string]any{"type": "leave_team_match"})
-	receive(host, "canceled")
+	hostTicket := receive(host, "queued")["ticket_id"].(string)
+	guestTicket := receive(guest, "queued")["ticket_id"].(string)
+	if err := host.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
 	receive(guest, "canceled")
-	receive(host, "team_match_left")
-	updated := receive(guest, "team_match_updated")
-	if updated["you_index"] != float64(0) {
-		updated = receive(guest, "team_match_updated")
+	for _, id := range []string{hostTicket, guestTicket} {
+		ticket, err := state.Get(ctx, id)
+		if !errors.Is(err, tickets.ErrNotFound) && (err != nil || ticket.State != tickets.StateClosed) {
+			t.Fatalf("ticket remained open after disconnect: state=%q error=%v", ticket.State, err)
+		}
 	}
-	if updated["you_index"] != float64(0) {
-		t.Fatal("leadership was not transferred")
+	for {
+		updated := receive(guest, "team_match_updated")
+		if updated["you_index"] == float64(0) && len(updated["members"].([]any)) == 1 && updated["searching"] == false {
+			if updated["invite_code"] != queuedInvite {
+				t.Fatal("transferred leader did not receive the current code")
+			}
+			break
+		}
 	}
+
 	send(guest, map[string]any{"type": "find_team_match"})
 	if e := receive(guest, "error")["code"]; e != "TEAM_MATCH_CONDITIONS_NOT_MET" {
 		t.Fatal(e)
 	}
+}
+
+type teamMatchFailingTicketClient struct {
+	TicketClient
+	failCreate atomic.Bool
+}
+
+func (c *teamMatchFailingTicketClient) CreateTicket(ctx context.Context, ticket *pb.Ticket) (string, error) {
+	if c.failCreate.Swap(false) {
+		return "", errors.New("ticket creation failed")
+	}
+	return c.TicketClient.CreateTicket(ctx, ticket)
 }
 
 type teamMatchTestOpenMatch struct {
@@ -230,11 +315,19 @@ func (s *teamMatchTestStream) Send(result *pb.StreamedMmfResponse) error {
 	return nil
 }
 
-type teamMatchTestAllocator struct{ requests chan director.AllocateRequest }
+type teamMatchTestAllocator struct {
+	requests chan director.AllocateRequest
+	release  chan struct{}
+}
 
 func (a teamMatchTestAllocator) Allocate(ctx context.Context, request director.AllocateRequest) (*director.Allocation, error) {
 	select {
 	case a.requests <- request:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-a.release:
 		return &director.Allocation{Host: "localhost", Port: 1234}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()

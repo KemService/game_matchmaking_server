@@ -533,7 +533,7 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		if customMatchID, err = ids.NewMatchID(); err != nil {
 			return err
 		}
-		if code, err = ids.NewJoinToken(); err != nil {
+		if code, err = c.server.newInviteCode(ctx, msg.GameID, customInvitePrefix); err != nil {
 			return err
 		}
 		if public, err = customMatchBool(fields, "public", false); err != nil {
@@ -541,8 +541,15 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		}
 	} else {
 		customMatchID, code = customMatchString(fields, "custom_match_id"), customMatchString(fields, "invite_code")
-		if (customMatchID == "") == (code == "") || len(code) > 128 || len(customMatchID) > 128 {
+		if (customMatchID == "") == (code == "") || len(customMatchID) > 128 {
 			return customMatchError("INVALID_PAYLOAD")
+		}
+		if code != "" {
+			var valid bool
+			code, valid = normalizeInviteCode(code, customInvitePrefix)
+			if !valid {
+				return customMatchError("INVALID_PAYLOAD")
+			}
 		}
 	}
 	var joinedID string

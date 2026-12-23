@@ -30,7 +30,7 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 	case "start_custom_match", "add_custom_match_bot":
 		generated, err = ids.NewMatchID()
 	case "rotate_custom_match_code":
-		generated, err = ids.NewJoinToken()
+		generated, err = c.server.newInviteCode(ctx, msg.GameID, customInvitePrefix)
 	}
 	if err != nil {
 		return err

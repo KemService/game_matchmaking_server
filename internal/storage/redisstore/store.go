@@ -832,6 +832,13 @@ func (s *Store) DeleteOMTicketMapping(ctx context.Context, omTicketID string) er
 	return s.del(ctx, "delete om ticket mapping", KeyTicketOM(omTicketID))
 }
 
+// NextInviteSequence allocates a non-expiring sequence shared by all frontends.
+func (s *Store) NextInviteSequence(ctx context.Context, gameID string, prefix byte) (int64, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return s.client.Incr(ctx, "mm:invite:sequence:"+string(prefix)+":"+gameID).Result()
+}
+
 // NextQueueSequence establishes admission order across frontend instances.
 func (s *Store) NextQueueSequence(ctx context.Context, gameID, mode, region string) (int64, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)

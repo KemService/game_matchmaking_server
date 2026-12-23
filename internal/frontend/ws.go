@@ -66,14 +66,13 @@ type Options struct {
 
 // Server xử lý WebSocket /ws/matchmaking và health endpoint.
 type Server struct {
-	teamMatches sync.Map
-	redis       *redisstore.Store
-	tickets     *tickets.Store
-	cache       *configcache.Cache
-	om          TicketClient
-	auth        auth.UserAuthClient
-	opts        Options
-	logger      *slog.Logger
+	redis   *redisstore.Store
+	tickets *tickets.Store
+	cache   *configcache.Cache
+	om      TicketClient
+	auth    auth.UserAuthClient
+	opts    Options
+	logger  *slog.Logger
 
 	mu       sync.Mutex
 	conns    map[*conn]struct{}
@@ -165,6 +164,7 @@ func (s *Server) Shutdown() {
 			defer wg.Done()
 			c.closing.Store(true)
 			_ = c.ws.Close(websocket.StatusServiceRestart, "service restart")
+			c.disconnectTeamMatch()
 			c.cancelQueued("shutdown")
 		}(c)
 	}
@@ -268,6 +268,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	go c.pingLoop()
 	go c.idleLoop()
 	c.readLoop()
+	c.closing.Store(true)
 	c.disconnectTeamMatch()
 	c.cancelQueued("disconnect")
 	c.disconnectCustomMatch()
@@ -482,7 +483,7 @@ func (c *conn) handleMessage(data []byte) {
 		return
 	}
 	switch msg.Type {
-	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready":
+	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code":
 		c.handleTeamMatch(msg, fields)
 	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready":
 		if c.teamMatch.Load() != nil {
@@ -1037,8 +1038,8 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 	}
 
 	if t.team != nil {
-		c.finishResultTicket(t)
 		t.team.result(c, t, head.Type == "match_found")
+		c.finishResultTicket(t)
 	}
 	if head.Type == "error" {
 		c.sendMatchError(t.ticketID, payload)

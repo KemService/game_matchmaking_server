@@ -101,7 +101,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if listing["total"] != float64(1) {
 		t.Fatalf("public room count: %v", listing["total"])
 	}
-	send(guest, map[string]any{"type": "join_custom_match", "invite_code": invite["invite_code"]})
+	send(guest, map[string]any{"type": "join_custom_match", "invite_code": strings.ToLower(invite["invite_code"].(string))})
 	joined := receive(guest, "custom_match_updated")
 	guestID := joined["members"].([]any)[1].(map[string]any)["member_id"]
 	if got := len(receive(host, "custom_match_updated")["members"].([]any)); got != 2 {
@@ -134,6 +134,10 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	}
 	send(guest, map[string]any{"type": "join_custom_match", "custom_match_id": room})
 	expectError(guest, "CUSTOM_MATCH_UNAVAILABLE")
+	send(guest, map[string]any{"type": "join_custom_match", "invite_code": "C" + strings.Repeat("A", 42)})
+	expectError(guest, CodeInvalidPayload)
+	send(guest, map[string]any{"type": "join_custom_match", "invite_code": "T001AAAA"})
+	expectError(guest, CodeInvalidPayload)
 	send(host, map[string]any{"type": "rotate_custom_match_code", "custom_match_id": room})
 	receive(host, "custom_match_updated")
 	replacement := receive(host, "custom_match_invite")
