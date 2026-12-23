@@ -31,8 +31,6 @@ export interface Game {
   description: string
   status: GameStatus
   modes: Mode[]
-  solo_match_disabled?: boolean
-  custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
   team_match_modes?: TeamMatchMode[]
   created_at: string
@@ -45,8 +43,6 @@ export interface GameInput {
   description: string
   status: GameStatus
   modes: Mode[]
-  solo_match_disabled?: boolean
-  custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
   team_match_modes?: TeamMatchMode[]
 }

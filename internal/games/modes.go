@@ -104,9 +104,6 @@ func parseModes(data []byte, room bool) ([]Mode, error) {
 		}
 		return nil, invalid("modes", "modes must be an array")
 	}
-	if len(raw) < 1 && !room {
-		return nil, invalid("modes", "modes must contain at least 1 item")
-	}
 	if len(raw) > 50 {
 		return nil, invalid("modes", "modes must contain at most 50 items")
 	}

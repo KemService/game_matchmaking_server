@@ -92,7 +92,7 @@ func (s *Service) Run(stream pb.MatchMakingFunctionService_RunServer) error {
 		return nil
 	}
 	mode, found := game.FindMode(params.Mode)
-	if !found || !mode.Enabled || game.Status != "enabled" || game.SoloMatchDisabled {
+	if !found || !mode.Enabled || game.Status != "enabled" {
 		return nil
 	}
 	algorithm, ok := registry.Lookup(mode.Algorithm)

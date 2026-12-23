@@ -1,5 +1,5 @@
 -- migrations/001_init.sql
--- game_matchmaking_server initial schema (idempotent)
+-- game_matchmaking_server initial schema
 
 BEGIN;
 
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 -- ---------------------------------------------------------------------------
 -- admin_users: tài khoản quản trị trang web Admin
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS admin_users (
+CREATE TABLE admin_users (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     username        TEXT NOT NULL,
     password_hash   TEXT NOT NULL,               -- Argon2id (PHC string)
@@ -30,20 +30,19 @@ CREATE TABLE IF NOT EXISTS admin_users (
     CONSTRAINT admin_users_root_permissions CHECK (role <> 'super_admin' OR (can_read AND can_write AND status = 'active' AND is_active)),
     CONSTRAINT admin_users_active_sync CHECK (is_active = (status = 'active'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS admin_users_username_lower_uq ON admin_users (lower(username));
-CREATE UNIQUE INDEX IF NOT EXISTS admin_users_single_root_uq
+CREATE UNIQUE INDEX admin_users_username_lower_uq ON admin_users (lower(username));
+CREATE UNIQUE INDEX admin_users_single_root_uq
     ON admin_users ((role)) WHERE role = 'super_admin';
-CREATE INDEX IF NOT EXISTS admin_users_status_idx ON admin_users (status);
+CREATE INDEX admin_users_status_idx ON admin_users (status);
 
 -- Giữ is_active đồng bộ với status = 'active'.
-CREATE OR REPLACE FUNCTION admin_users_sync_is_active() RETURNS trigger AS $$
+CREATE FUNCTION admin_users_sync_is_active() RETURNS trigger AS $$
 BEGIN
     NEW.is_active := (NEW.status = 'active');
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS admin_users_sync_is_active_trg ON admin_users;
 CREATE TRIGGER admin_users_sync_is_active_trg
     BEFORE INSERT OR UPDATE ON admin_users
     FOR EACH ROW EXECUTE FUNCTION admin_users_sync_is_active();
@@ -51,13 +50,15 @@ CREATE TRIGGER admin_users_sync_is_active_trg
 -- ---------------------------------------------------------------------------
 -- games: danh sách game và cấu hình mode (modes_json)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS games (
+CREATE TABLE games (
     game_id      TEXT PRIMARY KEY,
     game_code    TEXT NOT NULL,                  -- gửi tới user_service khi xác thực người chơi; không cần duy nhất
     name         TEXT NOT NULL,
     description  TEXT NOT NULL DEFAULT '',
     status       TEXT NOT NULL DEFAULT 'enabled',
-    modes_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
+    modes_json            JSONB NOT NULL DEFAULT '[]'::jsonb,
+    room_modes_json       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    team_match_modes_json JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT games_game_id_format CHECK (game_id ~ '^[a-z0-9][a-z0-9_-]{1,63}$'),
@@ -66,12 +67,12 @@ CREATE TABLE IF NOT EXISTS games (
     CONSTRAINT games_status_check CHECK (status IN ('enabled', 'disabled')),
     CONSTRAINT games_modes_is_array CHECK (jsonb_typeof(modes_json) = 'array')
 );
-CREATE INDEX IF NOT EXISTS games_status_idx ON games (status);
+CREATE INDEX games_status_idx ON games (status);
 
 -- ---------------------------------------------------------------------------
 -- registration_keys: khóa cho Game Logic Server tự đăng ký (theo từng game)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS registration_keys (
+CREATE TABLE registration_keys (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     game_id       TEXT NOT NULL REFERENCES games (game_id) ON DELETE CASCADE,
     name          TEXT NOT NULL DEFAULT '',
@@ -88,17 +89,16 @@ CREATE TABLE IF NOT EXISTS registration_keys (
     CONSTRAINT registration_keys_region_format CHECK (region IS NULL OR region ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
     CONSTRAINT registration_keys_name_length CHECK (char_length(name) <= 100)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS registration_keys_key_hash_uq ON registration_keys (key_hash);
-CREATE INDEX IF NOT EXISTS registration_keys_game_id_idx ON registration_keys (game_id);
+CREATE UNIQUE INDEX registration_keys_key_hash_uq ON registration_keys (key_hash);
+CREATE INDEX registration_keys_game_id_idx ON registration_keys (game_id);
 
 -- ---------------------------------------------------------------------------
--- game_servers: danh sách Game Logic Server (manual + auto)
+-- game_servers: danh sách Game Logic Server
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS game_servers (
+CREATE TABLE game_servers (
     server_id            TEXT PRIMARY KEY,
     game_id              TEXT NOT NULL REFERENCES games (game_id) ON DELETE CASCADE,
     region               TEXT NOT NULL,
-    source               TEXT NOT NULL,
     health_url           TEXT NOT NULL,          -- URL đầy đủ dùng để kiểm tra máy chủ còn sống
     accept_url           TEXT NOT NULL,          -- URL đầy đủ dùng để yêu cầu máy chủ nhận lobby
     drain_url            TEXT NOT NULL,
@@ -108,7 +108,8 @@ CREATE TABLE IF NOT EXISTS game_servers (
     stop_url        TEXT NOT NULL DEFAULT '',
     reset_url        TEXT NOT NULL DEFAULT '',
     admission_paused     BOOLEAN NOT NULL DEFAULT false,
-    status               TEXT NOT NULL DEFAULT 'enabled',
+    is_approved          BOOLEAN NOT NULL DEFAULT false,
+    status               TEXT NOT NULL DEFAULT 'offline',
     metadata_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     registration_key_id  UUID REFERENCES registration_keys (id) ON DELETE SET NULL,
     last_registered_at   TIMESTAMPTZ,
@@ -116,8 +117,7 @@ CREATE TABLE IF NOT EXISTS game_servers (
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT game_servers_server_id_format CHECK (server_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'),
     CONSTRAINT game_servers_region_format CHECK (region ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
-    CONSTRAINT game_servers_source_check CHECK (source IN ('manual', 'auto')),
-    CONSTRAINT game_servers_status_check CHECK (status IN ('enabled', 'draining', 'disabled', 'pending', 'offline')),
+    CONSTRAINT game_servers_status_check CHECK (status IN ('online', 'offline')),
     CONSTRAINT game_servers_health_url_format CHECK (health_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_accept_url_format CHECK (accept_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_metadata_is_object CHECK (jsonb_typeof(metadata_json) = 'object'),
@@ -127,20 +127,19 @@ CREATE TABLE IF NOT EXISTS game_servers (
     CONSTRAINT game_servers_start_url_format CHECK (start_url = '' OR start_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_stop_url_format CHECK (stop_url = '' OR stop_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_reset_url_format CHECK (reset_url = '' OR reset_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
-    CONSTRAINT game_servers_distinct_commands CHECK (lower(rtrim(drain_url, '/')) <> lower(rtrim(resume_url, '/'))),
-    CONSTRAINT game_servers_manual_not_pending CHECK (NOT (source = 'manual' AND status = 'pending'))
+    CONSTRAINT game_servers_distinct_commands CHECK (lower(rtrim(drain_url, '/')) <> lower(rtrim(resume_url, '/')))
 );
-CREATE INDEX IF NOT EXISTS game_servers_game_region_status_idx ON game_servers (game_id, region, status);
-CREATE INDEX IF NOT EXISTS game_servers_status_idx ON game_servers (status);
-CREATE UNIQUE INDEX IF NOT EXISTS game_servers_health_url_normalized_uq
+CREATE INDEX game_servers_game_region_status_idx ON game_servers (game_id, region, status);
+CREATE INDEX game_servers_status_idx ON game_servers (status);
+CREATE UNIQUE INDEX game_servers_health_url_normalized_uq
     ON game_servers (lower(rtrim(btrim(health_url), '/')));
-CREATE UNIQUE INDEX IF NOT EXISTS game_servers_accept_url_normalized_uq
+CREATE UNIQUE INDEX game_servers_accept_url_normalized_uq
     ON game_servers (lower(rtrim(btrim(accept_url), '/')));
 
 -- ---------------------------------------------------------------------------
 -- audit_logs: nhật ký thao tác
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS audit_logs (
+CREATE TABLE audit_logs (
     id           BIGSERIAL PRIMARY KEY,
     actor_type   TEXT NOT NULL,
     admin_id     UUID REFERENCES admin_users (id) ON DELETE SET NULL,
@@ -154,9 +153,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     CONSTRAINT audit_logs_actor_type_check CHECK (actor_type IN ('admin', 'game_server', 'system')),
     CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('admin_user', 'game', 'registration_key', 'server'))
 );
-CREATE INDEX IF NOT EXISTS audit_logs_created_at_idx ON audit_logs (created_at DESC);
-CREATE INDEX IF NOT EXISTS audit_logs_target_idx ON audit_logs (target_type, target_id);
-CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs (action);
+CREATE INDEX audit_logs_created_at_idx ON audit_logs (created_at DESC);
+CREATE INDEX audit_logs_target_idx ON audit_logs (target_type, target_id);
+CREATE INDEX audit_logs_action_idx ON audit_logs (action);
 
 INSERT INTO schema_migrations (version) VALUES ('001_init') ON CONFLICT (version) DO NOTHING;
 

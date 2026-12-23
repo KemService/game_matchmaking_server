@@ -13,7 +13,7 @@ function toDraft(mode: Mode): ModeDraft {
   return { ...mode, ready_check_timeout_sec: String(mode.ready_check_timeout_sec) }
 }
 
-export function defaultMode(): Mode {
+function defaultMode(): Mode {
   return {
     mode_id: 'duel',
     display_name: 'Duel 1v1',
@@ -44,10 +44,10 @@ function fieldVisible(mode: ModeDraft, def: AlgorithmField, schema: AlgorithmSch
   return dependency !== undefined && fieldValue(mode, dependency) === true
 }
 
-function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], required: boolean, fieldPrefix: string): { errors: string[]; modes: Mode[] } {
+function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], fieldPrefix: string): { errors: string[]; modes: Mode[] } {
   const errors: string[] = []
   const modes: Mode[] = []
-  if ((required && drafts.length < 1) || drafts.length > 50) errors.push('Cần từ 1 đến 50 mode.')
+  if (drafts.length > 50) errors.push('Tối đa 50 mode.')
   const seen = new Set<string>()
 
   drafts.forEach((draft, i) => {
@@ -127,8 +127,6 @@ export interface GameFormValue {
   description: string
   status: GameStatus
   modes: Mode[]
-  solo_match_disabled?: boolean
-  custom_match_enabled?: boolean
   custom_match_modes?: Mode[]
   team_match_modes?: NonNullable<GameInput["team_match_modes"]>
 }
@@ -156,8 +154,6 @@ export function GameForm({
   const [name, setName] = useState(initial.name)
   const [description, setDescription] = useState(initial.description)
   const [status, setStatus] = useState<GameStatus>(initial.status)
-  const [soloMatchEnabled, setSoloMatchEnabled] = useState(!initial.solo_match_disabled)
-  const [customMatchEnabled, setCustomMatchEnabled] = useState(initial.custom_match_enabled === true)
   const [modeTab, setModeTab] = useState<'solo' | 'custom' | 'team'>('solo')
   const [soloMatchModes, setSoloMatchModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
   const [customMatchModes, setCustomMatchModes] = useState<ModeDraft[]>((initial.custom_match_modes ?? []).map(toDraft))
@@ -242,10 +238,10 @@ export function GameForm({
     if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
     const nameLength = runeLength(name.trim())
     if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
-    const checked = validateModes(soloMatchModes, soloMatchSchemas, soloMatchEnabled, 'modes')
-    const checkedCustomMatches = validateModes(customMatchModes, customMatchSchemas, customMatchEnabled, 'custom_match_modes')
+    const checked = validateModes(soloMatchModes, soloMatchSchemas, 'modes')
+    const checkedCustomMatches = validateModes(customMatchModes, customMatchSchemas, 'custom_match_modes')
     errors.push(...checked.errors, ...checkedCustomMatches.errors)
-    const checkedTeamMatches = validateModes(teamMatchModes, teamMatchSchemas, false, 'team_match_modes')
+    const checkedTeamMatches = validateModes(teamMatchModes, teamMatchSchemas, 'team_match_modes')
     errors.push(...checkedTeamMatches.errors)
     const teamModes = checkedTeamMatches.modes.map(({ ready_check_enabled: _ready, ready_check_timeout_sec: _timeout, ...mode }, index) => {
       const linked = teamMatchModes[index]?.solo_mode_id ?? ''
@@ -263,8 +259,6 @@ export function GameForm({
       modes: checked.modes,
       custom_match_modes: checkedCustomMatches.modes,
       team_match_modes: teamModes,
-      solo_match_disabled: !soloMatchEnabled,
-      custom_match_enabled: customMatchEnabled,
     }
     onSubmit(body)
   }
@@ -298,17 +292,6 @@ export function GameForm({
         <label>
           Mô tả
           <input value={description} onChange={(e) => setDescription(e.target.value)} />
-        </label>
-      </div>
-
-      <div className="checkbox-group">
-        <label className="checkbox">
-          <input type="checkbox" checked={soloMatchEnabled} onChange={(event) => setSoloMatchEnabled(event.target.checked)} />
-          Bật Solo Match
-        </label>
-        <label className="checkbox">
-          <input type="checkbox" checked={customMatchEnabled} onChange={(event) => setCustomMatchEnabled(event.target.checked)} />
-          Bật Custom Match
         </label>
       </div>
 

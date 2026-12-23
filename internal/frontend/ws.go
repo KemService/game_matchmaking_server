@@ -593,7 +593,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		c.sendError(CodeGameNotFound, "game not found", nil)
 		return
 	}
-	if game.Status != "enabled" || game.SoloMatchDisabled {
+	if game.Status != "enabled" || len(game.Modes) == 0 {
 		c.sendError(CodeGameDisabled, "game is disabled", nil)
 		return
 	}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { Game, GameInput } from '../api/types'
 import { ConfirmDialog, ErrorMessage, Modal, Pagination, StatusBadge, formatTime } from '../components/Feedback'
-import { GameForm, defaultMode } from '../components/GameForm'
+import { GameForm } from '../components/GameForm'
 import { useCanWrite } from '../auth'
 import { Link, navigate } from '../router'
 
@@ -82,8 +82,6 @@ export function Games() {
         description: game.description,
         status: game.status === 'enabled' ? 'disabled' : 'enabled',
         modes: game.modes,
-        solo_match_disabled: game.solo_match_disabled,
-        custom_match_enabled: game.custom_match_enabled,
         custom_match_modes: game.custom_match_modes,
         team_match_modes: game.team_match_modes,
       })
@@ -229,7 +227,7 @@ export function Games() {
         <Modal title="Tạo game" onClose={() => setCreating(false)} wide>
           <GameForm
             creating
-            initial={{ game_id: '', game_code: '', name: '', description: '', status: 'enabled', modes: [defaultMode()] }}
+            initial={{ game_id: '', game_code: '', name: '', description: '', status: 'enabled', modes: [] }}
             busy={createBusy}
             apiError={createError}
             submitLabel="Tạo game"

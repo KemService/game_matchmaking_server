@@ -456,7 +456,7 @@ func marshalDiff(diff any) json.RawMessage {
 
 func gameConfig(g postgres.Game) redisstore.GameConfig {
 	return redisstore.GameConfig{
-		GameID: g.GameID, SoloMatchDisabled: g.SoloMatchDisabled, CustomMatchEnabled: g.CustomMatchEnabled, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
+		GameID: g.GameID, CustomMatchModes: g.CustomMatchModes, TeamMatchModes: g.TeamMatchModes,
 		GameCode:  g.GameCode,
 		Name:      g.Name,
 		Status:    g.Status,

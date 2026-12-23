@@ -294,7 +294,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 		}
 	}
 	solo, ok := game.FindMode(mode.SoloModeID)
-	if !ok || !solo.Enabled || game.SoloMatchDisabled {
+	if !ok || !solo.Enabled {
 		return teamMatchFailure(CodeInvalidMode)
 	}
 	shape, err := solo.TeamMatchShape()

@@ -34,7 +34,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	config := redisstore.GameConfig{GameID: "game", Status: "enabled", CustomMatchEnabled: true, SoloMatchDisabled: true,
+	config := redisstore.GameConfig{GameID: "game", Status: "enabled", Modes: json.RawMessage("[]"),
 		CustomMatchModes: json.RawMessage(`[{"mode_id":"duel","display_name":"Duel","enabled":true,"algorithm":"each_team_occupied","algorithm_config":{"players_per_team":2,"allow_bots":true},"ready_check_enabled":true,"ready_check_timeout_sec":30}]`)}
 	if _, err := store.SetGameConfig(ctx, config); err != nil {
 		t.Fatal(err)

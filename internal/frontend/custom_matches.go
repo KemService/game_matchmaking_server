@@ -368,9 +368,13 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 		return
 	}
 	entry := msg.Type == "list_custom_matches" || msg.Type == "create_custom_match" || msg.Type == "join_custom_match"
-	if (entry || msg.Type == "start_custom_match" || msg.Type == "custom_match_ready") && (game.Status != "enabled" || !game.CustomMatchEnabled) {
-		c.customMatchFailure(customMatchError("CUSTOM_MATCH_DISABLED"))
-		return
+	var modes []games.Mode
+	if entry || msg.Type == "start_custom_match" || msg.Type == "custom_match_ready" {
+		modes, err = games.ParseCustomMatchModes(game.CustomMatchModes)
+		if game.Status != "enabled" || err != nil || len(modes) == 0 {
+			c.customMatchFailure(customMatchError("CUSTOM_MATCH_DISABLED"))
+			return
+		}
 	}
 	user := c.userID
 	if s.opts.AuthEnabled {
@@ -409,7 +413,7 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 	case "list_custom_matches":
 		err = c.listCustomMatches(ctx, msg.GameID, fields)
 	case "create_custom_match", "join_custom_match":
-		err = c.enterCustomMatch(ctx, msg, fields, game.CustomMatchModes, user)
+		err = c.enterCustomMatch(ctx, msg, fields, modes, user)
 	default:
 		err = c.updateCustomMatch(ctx, msg, fields, user)
 	}
@@ -481,7 +485,7 @@ func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[st
 	return nil
 }
 
-func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields map[string]json.RawMessage, rawModes json.RawMessage, user string) error {
+func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields map[string]json.RawMessage, modes []games.Mode, user string) error {
 	if err := c.subscribeCustomMatches(ctx); err != nil {
 		return err
 	}
@@ -516,10 +520,6 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		}
 		if !regionPattern.MatchString(region) {
 			return customMatchError("INVALID_PAYLOAD")
-		}
-		modes, err := games.ParseCustomMatchModes(rawModes)
-		if err != nil {
-			return err
 		}
 		for _, candidate := range modes {
 			if candidate.ModeID == msg.Mode && candidate.Enabled {

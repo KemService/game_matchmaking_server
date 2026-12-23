@@ -22,7 +22,7 @@ func (a *activeTicket) tagTeam(args map[string]string) {
 func (t *teamMatch) enqueue(ctx context.Context, leader *conn) error {
 	s := leader.server
 	game, ok := s.cache.Game(t.game)
-	if !ok || game.Status != "enabled" || game.SoloMatchDisabled {
+	if !ok || game.Status != "enabled" || len(game.Modes) == 0 {
 		return teamMatchFailure(CodeGameDisabled)
 	}
 	modes, err := games.ParseTeamMatchModes(game.TeamMatchModes, game.Modes)
