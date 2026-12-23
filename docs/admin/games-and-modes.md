@@ -89,7 +89,7 @@ Khi tạo hoặc chỉnh sửa game, thêm mode trong tab **Solo Match** hoặc 
 
 Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/custom-match-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
 
-Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend cần `GAME_SERVER_SECRET` để dùng cùng luồng cấp máy chủ trận với Director. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.
+Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend dùng mã bí mật riêng của Game Logic Server khi cấp máy chủ trận. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.
 
 ## Team Match
 

@@ -10,7 +10,7 @@ Khi tạo key:
 
 - Tên: tùy chọn, tối đa 100 ký tự.
 - Region: để trống nghĩa là key dùng được cho mọi region. Nếu nhập region, key chỉ dùng được cho region đó.
-- Tự duyệt: nếu bật, máy chủ mới có `is_approved=true`. Nếu tắt, máy chủ có `is_approved=false` và chờ Admin duyệt.
+- Tự duyệt: nếu bật, Matchmaking tự gọi API xác thực sau khi lưu đăng ký. Máy chủ chỉ có `is_approved=true` sau khi API trả `204 No Content`. Nếu tắt, máy chủ chờ Admin duyệt.
 
 Key đầy đủ chỉ hiện một lần trong hộp thoại Registration Key mới. Hộp thoại có nút sao chép. Sau khi đóng, danh sách chỉ hiển thị phần đầu và 4 ký tự cuối của key.
 
@@ -24,10 +24,10 @@ Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](..
 
 Danh sách máy chủ và trang chi tiết game dùng chung bảng Server_Id, Game (tên), game_id, Region, Trạng thái, Cooldown và Thao tác. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
 
-- **Ping** mở kết quả và cho phép Ping lại. Thành công xóa cooldown và bộ đếm lỗi nhưng không đổi trạng thái. Chỉ đăng ký lại mới đưa máy chủ offline về online.
+- **Ping** mở kết quả và cho phép Ping lại. Thành công xóa cooldown và bộ đếm lỗi nhưng không đổi trạng thái. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
 - **Manager** hiển thị chi tiết, hai công tắc có xác nhận, cấu hình game, điều khiển vòng đời và xóa.
 - **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
-- **Nhận trận mới** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chưa duyệt vẫn có thể Ping, cấu hình khi online và thực hiện các lệnh vòng đời.
+- **Nhận trận mới** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.
 
 ### API quản lý nhận trận và cấu hình
 
@@ -55,8 +55,13 @@ Các lệnh POST yêu cầu quyền ghi và URL tương ứng. Thiếu URL hoặ
 
 | Lệnh | Điều kiện | Sau khi thành công |
 |---|---|---|
-| `/api/admin/servers/{server_id}/start` | offline | Chờ đăng ký lại |
+| `/api/admin/servers/{server_id}/start` | offline | Chờ Game Logic Server báo đã bật |
 | `/api/admin/servers/{server_id}/stop` | online | offline |
-| `/api/admin/servers/{server_id}/reset` | online | offline cho đến khi đăng ký lại |
+| `/api/admin/servers/{server_id}/reset` | online | offline cho đến khi Game Logic Server báo đã bật |
 
 Stop và Reset luôn kiểm tra Health mới. Nếu không xác định đủ ba số liệu, API trả 502 và chặn lệnh. Nếu còn trận, người chơi hoặc bot, API trả 409 `SERVER_BUSY`. Chỉ sau khi admin xác nhận, gửi lại cùng lệnh với tham số truy vấn `confirmed` lấy từ `error.details.confirmation`. Nếu số liệu thay đổi và vẫn còn hoạt động, cần xác nhận lại.
+
+
+### Thử lại xác thực
+
+Duyệt thủ công và tự duyệt đều gọi API xác thực trên Game Logic Server. Nếu chưa nhận `204 No Content`, máy chủ chuyển sang **Chờ xác thực**. Lọc theo trạng thái này, mở máy chủ và chọn **Thử lại xác thực**. Matchmaking gửi lại cùng cặp mã đã lưu. Xem [hợp đồng API Game Logic Server](../game-logic-server/registration.md).

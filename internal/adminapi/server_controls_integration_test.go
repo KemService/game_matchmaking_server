@@ -51,7 +51,7 @@ func TestServerControls(t *testing.T) {
 	id := fmt.Sprintf("control_%d", time.Now().UnixNano())
 	commands := make(chan string, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+cfg.GameServerSecret {
+		if r.Header.Get("Authorization") != "Bearer "+id {
 			t.Error("missing auth")
 		}
 		if r.URL.Path == "/health" {
@@ -61,10 +61,8 @@ func TestServerControls(t *testing.T) {
 			return
 		}
 		if r.Method == "POST" {
-			var req struct {
-				ID string `json:"server_id"`
-			}
-			if json.NewDecoder(r.Body).Decode(&req) != nil || req.ID != id {
+			var req map[string]any
+			if json.NewDecoder(r.Body).Decode(&req) != nil || len(req) != 0 {
 				t.Error("wrong control payload")
 			}
 			if r.URL.Path == "/start" || r.URL.Path == "/stop" || r.URL.Path == "/reset" {
@@ -134,56 +132,66 @@ func TestServerControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.repo.CreateRegistrationKey(ctx, postgres.RegistrationKey{GameID: id, Name: "test", KeyHash: ids.HashRegistrationKey(token), KeyPrefix: ids.RegistrationKeyPrefix(token), KeyLast4: ids.RegistrationKeyLast4(token), AutoApprove: true}); err != nil {
+	if _, err := api.repo.CreateRegistrationKey(ctx, postgres.RegistrationKey{GameID: id, Name: "test", KeyHash: ids.HashRegistrationKey(token), KeyPrefix: ids.RegistrationKeyPrefix(token), KeyLast4: ids.RegistrationKeyLast4(token), AutoApprove: false}); err != nil {
 		t.Fatal(err)
 	}
-	payload := map[string]string{"game_id": id, "region": "test", "health_url": srv.URL + "/health", "accept_url": srv.URL + "/join", "config_url": srv.URL + "/cfg", "drain_url": srv.URL + "/pause", "resume_url": srv.URL + "/play"}
-	register := func(want int) registerResponse {
-		t.Helper()
-		body, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatal(err)
+	httpsOrigin := strings.Replace(srv.URL, "http://", "https://", 1)
+	code := strings.Repeat("a", 43)
+	payload := map[string]string{"game_id": id, "region": "test", "verification_code": code, "health_url": httpsOrigin + "/health", "accept_url": httpsOrigin + "/join", "config_url": httpsOrigin + "/cfg", "drain_url": httpsOrigin + "/pause", "resume_url": httpsOrigin + "/play"}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(string(body)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	api.handleRegister(w, req)
+	var registration map[string]any
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &registration) != nil ||
+		registration["status"] != "offline" || registration["is_approved"] != false || registration["server_id"] != nil || registration["server_secret"] != nil {
+		t.Fatal("invalid registration response")
+	}
+	rows, _, err := api.repo.ListGameServers(ctx, postgres.ServerFilter{GameID: id})
+	if err != nil || len(rows) != 1 {
+		t.Fatal("registered server not found", err)
+	}
+	registered := rows[0]
+	if _, err := api.approveRegistration(ctx, registered.ServerID); !errors.Is(err, errVerificationPending) {
+		t.Fatal("expected failed callback to leave verification pending", err)
+	}
+	secretRow, err := api.repo.GetGameServer(ctx, registered.ServerID)
+	if err != nil || secretRow.ServerSecret == "" || secretRow.IsApproved || secretRow.Verified || secretRow.Status != "offline" {
+		t.Fatal("unexpected pending verification state", err)
+	}
+	verified, err := api.repo.VerifyServer(ctx, registered.ServerID, time.Second, func(_ context.Context, pending *postgres.GameServer) error {
+		if pending.ServerSecret != secretRow.ServerSecret || pending.VerificationCode != code {
+			t.Error("retry changed credentials")
 		}
-		req := httptest.NewRequestWithContext(ctx, "POST", "/", strings.NewReader(string(body)))
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
+		return nil
+	})
+	if err != nil || !verified.IsApproved || !verified.Verified || verified.Status != "online" {
+		t.Fatal("verification did not enable admission", err)
+	}
+	for _, endpoint := range []http.HandlerFunc{api.handleDeregister, api.handleServerOnline} {
+		req := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+		req.Header.Set("Authorization", "Bearer "+secretRow.ServerSecret)
 		w := httptest.NewRecorder()
-		api.handleRegister(w, req)
-		if w.Code != want {
-			t.Fatalf("register got %d want %d", w.Code, want)
+		endpoint(w, req)
+		if w.Code != http.StatusNoContent {
+			t.Fatal("expected status acknowledgement", w.Code)
 		}
-		var res registerResponse
-		if want < 300 && json.Unmarshal(w.Body.Bytes(), &res) != nil {
-			t.Fatal("invalid response")
-		}
-		return res
 	}
-	payload["server_id"] = id
-	register(404)
-	delete(payload, "server_id")
-	reg := register(201)
-	if reg.ServerID == "" || reg.Status != "online" || !reg.IsApproved {
-		t.Fatal("new registration")
-	}
-	payload["server_id"] = reg.ServerID
-	if _, err := api.repo.SetServerApproval(ctx, reg.ServerID, false); err != nil {
+	if err := api.repo.DeleteGameServer(ctx, registered.ServerID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := api.repo.PauseAdmission(ctx, reg.ServerID); err != nil {
-		t.Fatal(err)
-	}
-	payload["accept_url"] = srv.URL + "/new-join"
-	if got := register(200); got.IsApproved || !got.AdmissionPaused || got.ServerID != reg.ServerID {
-		t.Fatal("registration flags")
-	}
-	if err := api.repo.DeleteGameServer(ctx, reg.ServerID); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.DeleteServerState(ctx, reg.ServerID); err != nil {
+	if err := store.DeleteServerState(ctx, registered.ServerID); err != nil {
 		t.Fatal(err)
 	}
 	server, err := api.repo.CreateGameServer(ctx, postgres.GameServer{ServerID: id, GameID: id, Region: "test", HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/accept", StartURL: srv.URL + "/start", StopURL: srv.URL + "/stop", ResetURL: srv.URL + "/reset", ConfigURL: srv.URL + "/config", DrainURL: srv.URL + "/drain", ResumeURL: srv.URL + "/resume", Status: "online", IsApproved: true})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET server_secret=$2, verified_at=now() WHERE server_id=$1`, id, id); err != nil {
 		t.Fatal(err)
 	}
 	call := func(method, body string, h http.HandlerFunc, want int) []byte {

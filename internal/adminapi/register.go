@@ -1,6 +1,7 @@
 package adminapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -58,9 +59,8 @@ func scopeMismatch(w http.ResponseWriter) {
 }
 
 type registerResponse struct {
-	ServerID string `json:"server_id"`
-	GameID   string `json:"game_id"`
-	Region   string `json:"region"`
+	GameID string `json:"game_id"`
+	Region string `json:"region"`
 
 	Status          string `json:"status"`
 	IsApproved      bool   `json:"is_approved"`
@@ -103,16 +103,14 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	payloadErr := func(field, msg string) {
 		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", msg, map[string]string{"field": field})
 	}
-	serverID, present, valid := readStringField(obj, "server_id")
-	if !present {
-		var genErr error
-		serverID, genErr = ids.NewServerID()
-		if genErr != nil {
-			a.internalError(w, r, "generate server id", genErr)
-			return
-		}
-	} else if isNull(obj["server_id"]) || !valid || !serverIDPattern.MatchString(serverID) {
-		payloadErr("server_id", "server_id must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+	code, _, valid := readStringField(obj, "verification_code")
+	if !valid || !credentialPattern.MatchString(code) {
+		payloadErr("verification_code", "expected a 43-character base64url value")
+		return
+	}
+	serverID, err := ids.NewServerID()
+	if err != nil {
+		a.internalError(w, r, "generate server id", err)
 		return
 	}
 	if _, hasGame := obj["game_id"]; !hasGame || isNull(obj["game_id"]) {
@@ -140,36 +138,20 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	existing, err := a.repo.GetGameServer(ctx, serverID)
-	if err != nil && !errors.Is(err, postgres.ErrNotFound) {
-		a.internalError(w, r, "get server", err)
+	if _, supplied := obj["server_id"]; supplied {
+		payloadErr("server_id", "server_id is managed by Matchmaking")
 		return
 	}
-	if present && existing == nil {
-		writeError(w, 404, "SERVER_NOT_FOUND", "unknown server_id", nil)
-		return
-	}
-	if existing != nil {
-		if !present || existing.GameID != gameID || existing.Region != fields.Region || (existing.Status != "offline" && !sameEndpoints(existing, fields)) {
-			writeError(w, http.StatusConflict, "SERVER_ID_CONFLICT", "server_id is already used by another server", nil)
+	for _, endpoint := range []string{fields.HealthURL, fields.AcceptURL, fields.ConfigURL, fields.StartURL, fields.StopURL, fields.ResetURL, fields.DrainURL, fields.ResumeURL} {
+		if endpoint != "" && !strings.HasPrefix(endpoint, "https://") {
+			payloadErr("url", "Game Logic Server endpoints must use HTTPS")
 			return
 		}
 	}
-
 	if !a.checkAPIURLCIDRs(w, r, fields, "INVALID_PAYLOAD") {
 		return
 	}
 	if a.apiURLTaken(w, r, fields.HealthURL, fields.AcceptURL, serverID) {
-		return
-	}
-
-	health := a.health.Check(ctx, fields.HealthURL)
-	if !health.OK {
-		reason := "health check failed"
-		if health.Error != nil {
-			reason = *health.Error
-		}
-		writeError(w, http.StatusUnprocessableEntity, "SERVER_HEALTHCHECK_FAILED", "server health check failed", map[string]string{"reason": reason})
 		return
 	}
 
@@ -179,7 +161,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		ServerID:          serverID,
 		GameID:            gameID,
 		Region:            fields.Region,
-		IsApproved:        key.AutoApprove,
+		VerificationCode:  code,
 		HealthURL:         fields.HealthURL,
 		AcceptURL:         fields.AcceptURL,
 		ConfigURL:         fields.ConfigURL,
@@ -188,77 +170,22 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		ResetURL:          fields.ResetURL,
 		DrainURL:          fields.DrainURL,
 		ResumeURL:         fields.ResumeURL,
-		Status:            "online",
+		Status:            "offline",
 		Metadata:          fields.Metadata,
 		RegistrationKeyID: &keyID,
 		LastRegisteredAt:  &now,
 	}
 
-	var saved *postgres.GameServer
-	httpStatus := http.StatusCreated
-	var beforeStatus string
-	if existing == nil {
-		saved, err = a.repo.CreateGameServer(ctx, record)
-		if err != nil {
-			if writeAPIURLConflictFromError(w, err) {
-				return
-			}
-			if errors.Is(err, postgres.ErrConflict) {
-				writeError(w, http.StatusConflict, "SERVER_ID_CONFLICT", "server_id is already used by another server", nil)
-				return
-			}
-			a.internalError(w, r, "create server", err)
-			return
-		}
-	} else {
-		httpStatus = http.StatusOK
-		beforeStatus = existing.Status
-		saved, err = a.repo.UpdateGameServer(ctx, record)
-		if err != nil {
-			if writeAPIURLConflictFromError(w, err) {
-				return
-			}
-			a.internalError(w, r, "update server", err)
-			return
-		}
-	}
-
-	if err := a.redis.ClearCooldown(ctx, serverID); err != nil {
-		a.internalError(w, r, "clear cooldown", err)
-		return
-	}
-	if err := a.redis.ResetFailures(ctx, serverID); err != nil {
-		a.internalError(w, r, "reset failures", err)
-		return
-	}
-	healthData, err := json.Marshal(health)
+	saved, err := a.repo.CreateGameServer(ctx, record)
 	if err != nil {
-		a.internalError(w, r, "encode health result", err)
-		return
-	}
-	if err := a.redis.SetServerHealth(ctx, serverID, healthData); err != nil {
-		a.internalError(w, r, "save health result", err)
-		return
-	}
-	if err := a.syncServers(ctx, serverID); err != nil {
-		a.internalError(w, r, "sync server cache", err)
+		if writeAPIURLConflictFromError(w, err) {
+			return
+		}
+		a.internalError(w, r, "create server", err)
 		return
 	}
 	if err := a.repo.TouchRegistrationKey(ctx, key.ID, now); err != nil {
-		a.logger.Warn("update registration key last_used_at failed", "error", err.Error())
-	}
-
-	diff := map[string]any{
-		"after": map[string]any{
-			"server_id":           saved.ServerID,
-			"game_id":             saved.GameID,
-			"region":              saved.Region,
-			"status":              saved.Status,
-			"registration_key_id": key.ID,
-		},
-	}
-	if existing != nil {
-		diff["before"] = map[string]any{"status": beforeStatus}
+		a.logger.Warn("update registration key last_used_at failed")
 	}
 	ip := clientIP(r)
 	a.audit(ctx, postgres.AuditLog{
@@ -267,16 +194,16 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Action:     "server.auto_register",
 		TargetType: "server",
 		TargetID:   serverID,
-		Diff:       marshalDiff(diff),
 		IPAddress:  &ip,
+		Diff: marshalDiff(map[string]any{"after": map[string]any{
+			"game_id": gameID, "region": fields.Region, "status": saved.Status, "registration_key_id": key.ID,
+		}}),
 	})
-
 	registeredAt := now
 	if saved.LastRegisteredAt != nil {
 		registeredAt = *saved.LastRegisteredAt
 	}
-	writeJSON(w, httpStatus, registerResponse{
-		ServerID:        saved.ServerID,
+	writeJSON(w, http.StatusCreated, registerResponse{
 		GameID:          saved.GameID,
 		Region:          saved.Region,
 		Status:          saved.Status,
@@ -284,61 +211,15 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		AdmissionPaused: saved.AdmissionPaused,
 		RegisteredAt:    formatTime(registeredAt),
 	})
-}
-
-func (a *API) handleDeregister(w http.ResponseWriter, r *http.Request) {
-	if a.registrationRateLimited(w, r) {
-		return
+	if key.AutoApprove {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if _, err := a.approveRegistration(ctx, serverID); err != nil {
+				a.logger.Warn("automatic server verification pending", "server_id", serverID)
+			}
+		}()
 	}
-	key, ok := a.registrationKey(w, r)
-	if !ok {
-		return
-	}
-	obj, ok := decodeObject(w, r, "INVALID_PAYLOAD")
-	if !ok {
-		return
-	}
-	serverID, present, valid := readStringField(obj, "server_id")
-	if !present || isNull(obj["server_id"]) || !valid || !serverIDPattern.MatchString(serverID) {
-		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "server_id must match ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$", map[string]string{"field": "server_id"})
-		return
-	}
-	ctx := r.Context()
-	current, ok := a.loadServer(w, r, serverID, "SERVER_NOT_FOUND")
-	if !ok {
-		return
-	}
-	if current.GameID != key.GameID || (key.Region != nil && *key.Region != current.Region) {
-		scopeMismatch(w)
-		return
-	}
-	saved := current
-	if current.Status != "offline" {
-		var err error
-		saved, err = a.repo.UpdateGameServerStatus(ctx, serverID, "offline")
-		if err != nil {
-			a.internalError(w, r, "deregister server", err)
-			return
-		}
-		if err := a.syncServers(ctx, serverID); err != nil {
-			a.internalError(w, r, "sync server cache", err)
-			return
-		}
-	}
-	ip := clientIP(r)
-	a.audit(ctx, postgres.AuditLog{
-		ActorType:  "game_server",
-		ActorName:  serverID,
-		Action:     "server.deregister",
-		TargetType: "server",
-		TargetID:   serverID,
-		Diff: marshalDiff(map[string]any{
-			"before": map[string]string{"status": current.Status},
-			"after":  map[string]string{"status": saved.Status},
-		}),
-		IPAddress: &ip,
-	})
-	writeJSON(w, http.StatusOK, map[string]string{"server_id": serverID, "status": "offline"})
 }
 
 func sameEndpoints(s *postgres.GameServer, f serverFields) bool {

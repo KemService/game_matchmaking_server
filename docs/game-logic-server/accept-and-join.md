@@ -55,7 +55,7 @@ Khi đầy hoặc ngừng nhận trận, không tạo phòng hay lưu token. Tr�
 
 ## Kiểm tra luồng tích hợp
 
-1. Đăng ký máy chủ theo [hướng dẫn đăng ký](registration.md). Kiểm tra Health trả HTTP 200 và máy chủ đã được duyệt, đang online và nhận trận.
+1. Đăng ký máy chủ theo [hướng dẫn đăng ký](registration.md). Xác nhận callback cấp mã trả `204` và máy chủ đã được duyệt, đang online và nhận trận. Có thể dùng Health để kiểm tra vận hành riêng.
 2. Mở đủ client cho mode thử nghiệm và gửi `find_solo_match` theo [hướng dẫn Solo Match](../game-client/solo-match.md). Quan sát `queued` trên mỗi kết nối.
 3. Xác nhận Game Logic Server nhận `POST <accept_url>`, tạo phòng cho `match_id` và trả địa chỉ kết nối.
 4. Trên mỗi client, dùng địa chỉ và token trong `match_found` để kết nối. Xác nhận Game Logic Server tra đúng phòng cho các client trong cùng trận. Khi so sánh kết quả, dùng `match_id` và tránh ghi token vào log.

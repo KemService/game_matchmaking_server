@@ -109,6 +109,9 @@ type RegistrationKey struct {
 
 // GameServer là một dòng của bảng game_servers.
 type GameServer struct {
+	VerificationCode  string `json:"-"`
+	ServerSecret      string `json:"-"`
+	Verified          bool
 	GameName          string
 	ServerID          string
 	GameID            string
@@ -652,13 +655,13 @@ func (r *Repo) TouchRegistrationKey(ctx context.Context, id string, at time.Time
 // ---------------------------------------------------------------------------
 
 const gameServerColumns = `(SELECT name FROM games WHERE games.game_id=game_servers.game_id),server_id, game_id, region, is_approved, health_url, accept_url, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused,
-       status, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at`
+       status, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at, verification_code, coalesce(server_secret, ''), verified_at IS NOT NULL`
 
 func scanGameServer(row pgx.Row) (*GameServer, error) {
 	var s GameServer
 	var metadata []byte
 	if err := row.Scan(&s.GameName, &s.ServerID, &s.GameID, &s.Region, &s.IsApproved, &s.HealthURL, &s.AcceptURL, &s.ConfigURL, &s.DrainURL, &s.ResumeURL, &s.StartURL, &s.StopURL, &s.ResetURL, &s.AdmissionPaused,
-		&s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt); err != nil {
+		&s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt, &s.VerificationCode, &s.ServerSecret, &s.Verified); err != nil {
 		return nil, mapError(err)
 	}
 	s.Metadata = json.RawMessage(metadata)
@@ -675,11 +678,11 @@ func (r *Repo) CreateGameServer(ctx context.Context, s GameServer) (*GameServer,
 	}
 	created, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
 INSERT INTO game_servers (server_id, game_id, region, is_approved, health_url, accept_url,
-                          status, metadata_json, registration_key_id, last_registered_at, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10, $11, $12, $13, $14, $15, $16, $17)
+                          status, metadata_json, registration_key_id, last_registered_at, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused, verification_code)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 RETURNING `+gameServerColumns,
 		s.ServerID, s.GameID, s.Region, s.IsApproved, s.HealthURL, s.AcceptURL,
-		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL, s.AdmissionPaused))
+		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL, s.AdmissionPaused, s.VerificationCode))
 	if err != nil {
 		return nil, fmt.Errorf("create game server: %w", err)
 	}
@@ -797,7 +800,7 @@ func (r *Repo) ListGameServers(ctx context.Context, f ServerFilter) ([]GameServe
 	_, size, offset := f.Page.normalize()
 	where := `WHERE ($1 = '' OR game_id = $1)
   AND ($2 = '' OR region = $2)
-  AND ($3 = '' OR status = $3)`
+  AND ($3 = '' OR status = $3 OR ($3 = 'verification_pending' AND server_secret IS NOT NULL AND verified_at IS NULL))`
 	args := []any{f.GameID, f.Region, f.Status}
 
 	var total int64

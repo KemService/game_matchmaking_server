@@ -77,6 +77,7 @@ export interface HealthResult {
 export type ServerStatus = 'online' | 'offline'
 
 export interface GameServer {
+  verification_pending?: boolean
   admission_paused: boolean
   server_id: string
   game_id: string

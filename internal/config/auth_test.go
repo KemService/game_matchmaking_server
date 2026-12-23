@@ -7,7 +7,6 @@ func TestFrontendSecrets(t *testing.T) {
 	t.Setenv("REDIS_PASSWORD", t.Name())
 	t.Setenv("AUTH_MODE", "disabled")
 	t.Setenv("USER_SERVICE_URL", "")
-	t.Setenv("GAME_SERVER_SECRET", "")
 	t.Setenv("USER_SERVICE_SECRET", "")
 	if _, err := LoadFrontend(); err != nil {
 		t.Fatal(err)

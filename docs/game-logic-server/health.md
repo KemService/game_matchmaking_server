@@ -12,6 +12,8 @@ Không gửi body. Khi đăng ký hoặc khi admin bấm Ping hay Ping All, tr�
 {"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}
 ```
 
+Phản hồi Health của Game Logic Server không có trường `latency_ms`. Với lần kiểm tra thành công, Matchmaking tự đo độ trễ từ khi bắt đầu gọi HTTP đến khi đọc xong nội dung phản hồi. Admin hiển thị giá trị đo này theo mili giây.
+
 Ba số nguyên không âm bắt buộc `active_matches`, `player_count`, `bot_count` lần lượt đếm trận đang chạy, người thật và bot. Ba trường tùy chọn độc lập `max_matches`, `max_players`, `max_bots` là giới hạn tương ứng trên toàn máy chủ (số nguyên không âm). Có thể bỏ qua giới hạn chưa biết. Giá trị 0 được giữ nguyên. Trạng thái `READY`, `FULL` hoặc `DRAINING` đều hợp lệ. Các chỉ số chỉ dùng giám sát. Director gọi thẳng Accept khi phân trận. HTTP khác 200, timeout hoặc phản hồi sai cấu trúc khiến kiểm tra thất bại.
 
 ## Phát hiện máy chủ chết
@@ -24,8 +26,8 @@ Game Logic Server không gửi heartbeat. Hệ thống biết máy chủ không 
 4. Khi máy chủ đang `online` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
 5. Máy chủ tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
 
-Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi Ping trên trang Máy chủ game thành công hoặc khi máy chủ tự đăng ký lại.
+Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi Ping trên trang Máy chủ game thành công hoặc khi máy chủ báo đã bật qua `/online`.
 
 ## Trạng thái máy chủ
 
-Chỉ đăng ký lại thành công đưa máy chủ offline trở về online. Ping, Start và phê duyệt không thay đổi trạng thái. Stop và Reset thành công chuyển sang offline. Khi Reset, instance mới phải đăng ký lại. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis.
+Lần xác thực thành công đầu tiên đưa máy chủ lên online. Sau khi khởi động lại, máy chủ gọi `POST /api/internal/servers/online` bằng mã đã lưu. Ping và Start không tự đổi trạng thái. Stop và Reset thành công chuyển máy chủ sang offline. Sau Reset, tiến trình mới dùng lại mã đã lưu để báo đã bật. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis.

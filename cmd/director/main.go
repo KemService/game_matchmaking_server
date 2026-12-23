@@ -109,7 +109,7 @@ func run() error {
 	}()
 
 	allocator := director.NewAllocator(
-		rdb, cache, repo, cfg.GameServerSecret, cfg.RegistrationAllowedControlCIDRs,
+		rdb, cache, repo, cfg.RegistrationAllowedControlCIDRs,
 		time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond,
 		time.Duration(cfg.ServerCooldownSec)*time.Second,
 		cfg.ServerOfflineFailureThreshold,

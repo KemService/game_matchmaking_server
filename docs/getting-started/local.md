@@ -28,7 +28,6 @@
    - `POSTGRES_PASSWORD`
    - `REDIS_PASSWORD`
    - `ADMIN_INIT_PASSWORD`, tối thiểu 8 ký tự
-   - `GAME_SERVER_SECRET`, dùng cho Health và Accept.
    - Nếu bật Auth, cấu hình `USER_SERVICE_URL` và `USER_SERVICE_SECRET` riêng cho User Service.
 
    Không commit file `.env`.

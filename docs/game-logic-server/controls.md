@@ -6,9 +6,9 @@
 
 ## Tạm dừng và tiếp tục nhận trận
 
-Khi tạo máy chủ hoặc đăng ký lại, gửi đủ năm URL. Hai địa chỉ `drain_url` và `resume_url` phải khác nhau. Không gửi URL rỗng hoặc null.
+Khi đăng ký lần đầu, gửi đủ năm URL HTTPS. Hai địa chỉ `drain_url` và `resume_url` phải khác nhau. Không gửi URL rỗng hoặc null.
 
-Admin API gửi `POST` với cùng xác thực Bearer như Health, timeout `HEALTHCHECK_TIMEOUT_MS` và body JSON dạng `{"server_id":"GS-01"}`. Server kiểm tra đúng mã máy chủ và xử lý được cả lệnh lặp.
+Admin API gửi `POST` với cùng xác thực Bearer như Health, timeout `HEALTHCHECK_TIMEOUT_MS` và body JSON rỗng `{}`. Server kiểm tra Bearer token và xử lý được cả lệnh lặp.
 
 - Với `drain_url`, ngừng nhận trận mới và giữ nguyên quyền tham gia hoặc kết nối lại các trận đã cấp. Matchmaking đã chặn phân bổ và đồng bộ cache trước khi gửi lệnh.
 - Với `resume_url`, mở lại việc nhận trận. Matchmaking chờ xác nhận rồi mới cho phép phân bổ.
@@ -17,7 +17,7 @@ Trả HTTP 204 không có nội dung hoặc HTTP 200 với `{"success":true}` sa
 
 ## Cấu hình nội bộ
 
-Khai báo `config_url` khi đăng ký hoặc thêm máy chủ trong Admin. Dùng URL HTTP(S) đầy đủ, không chứa thông tin đăng nhập, query hay fragment. Áp dụng cùng quy tắc CIDR, xác thực Bearer và timeout `HEALTHCHECK_TIMEOUT_MS` như Health. Admin API không theo chuyển hướng.
+Khai báo `config_url` khi đăng ký hoặc thêm máy chủ trong Admin. Dùng URL HTTPS đầy đủ, không chứa thông tin đăng nhập, query hay fragment. Áp dụng cùng quy tắc CIDR, xác thực Bearer và timeout `HEALTHCHECK_TIMEOUT_MS` như Health. Admin API không theo chuyển hướng.
 
 - `GET <config_url>` trả HTTP 200 cùng đối tượng JSON chỉ gồm các trường được phép quản trị.
 - `PATCH <config_url>` nhận một đối tượng JSON. Game kiểm tra toàn bộ thay đổi trước khi lưu, thay nguyên giá trị từng khóa cấp cao được gửi và giữ nguyên khóa vắng mặt. Khi lưu thành công, trả HTTP 200 với trường `config` chứa toàn bộ cấu hình hiện tại được phép quản trị, gồm cả các khóa không đổi và giá trị đã chuẩn hóa. Phản hồi thiếu `config` hoặc có `config` không phải đối tượng JSON sẽ khiến Admin API trả 502. Game tự quyết định thời điểm áp dụng từng thay đổi.
@@ -27,10 +27,10 @@ Giới hạn 1 MiB mỗi chiều và tối đa 64 cấp lồng nhau. Game phải
 
 ## API điều khiển vòng đời
 
-Khai báo từng URL đầy đủ khi đăng ký hoặc đăng ký lại. Admin API gửi POST trực tiếp đến URL tương ứng, không tự nối đường dẫn. Bỏ qua URL nào khi đăng ký lại sẽ tắt lệnh đó. Ví dụ
+Khai báo các URL HTTPS đầy đủ khi đăng ký lần đầu. Admin API gửi POST trực tiếp đến URL tương ứng, không tự nối đường dẫn. Chỉ các lệnh có URL được khai báo mới khả dụng. Ví dụ
 
 - `/internal/lifecycle/start` khởi động phần xử lý game.
 - `/internal/lifecycle/stop` dừng phần xử lý game và giữ API điều khiển hoạt động.
 - `/internal/lifecycle/reset` khởi động lại phần xử lý game, giữ cấu hình và dữ liệu lưu trữ.
 
-Kiểm tra Bearer token như với drain và đối chiếu JSON `{"server_id":"gs-sg-01"}` với ID của máy chủ. Trả HTTP 204 hoặc HTTP 200 với `{"success":true}` khi xác nhận. Giữ nguyên cờ tạm dừng nhận trận. Nếu trận đang chạy không thể kết thúc an toàn, từ chối lệnh bằng HTTP 409.
+Kiểm tra Bearer token như với drain. Trả HTTP 204 hoặc HTTP 200 với `{"success":true}` khi xác nhận. Giữ nguyên cờ tạm dừng nhận trận. Nếu trận đang chạy không thể kết thúc an toàn, từ chối lệnh bằng HTTP 409.

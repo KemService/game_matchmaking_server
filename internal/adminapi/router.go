@@ -67,7 +67,7 @@ func New(cfg *config.Config, db *postgres.DB, redis *redisstore.Store, logger *s
 		repo:      postgres.NewRepo(db),
 		redis:     redis,
 		sessions:  auth.NewSessions(redis, time.Duration(cfg.AdminSessionTTLMin)*time.Minute, cfg.AdminCookieSecure),
-		health:    servers.NewChecker(cfg.GameServerSecret, time.Duration(cfg.HealthcheckTimeoutMS)*time.Millisecond, cfg.RegistrationAllowedControlCIDRs),
+		health:    servers.NewChecker("", time.Duration(cfg.HealthcheckTimeoutMS)*time.Millisecond, cfg.RegistrationAllowedControlCIDRs),
 		logger:    logger,
 		dummyHash: dummy,
 	}, nil
@@ -203,6 +203,7 @@ func (a *API) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/internal/servers/register", a.handleRegister)
 	mux.HandleFunc("POST /api/internal/servers/deregister", a.handleDeregister)
+	mux.HandleFunc("POST /api/internal/servers/online", a.handleServerOnline)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "resource not found", nil)

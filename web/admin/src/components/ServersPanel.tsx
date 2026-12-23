@@ -208,6 +208,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
           Trạng thái
           <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
             <option value="">Tất cả</option>
+            <option value="verification_pending">Chờ xác thực</option>
             {statusOptions.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -225,7 +226,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
             {!data.items.length && <tr><td colSpan={7} className="empty">{loading ? 'Đang tải…' : 'Không có máy chủ nào'}</td></tr>}
             {data.items.map(s => <tr key={s.server_id}>
               <td className="mono">{s.server_id}</td><td>{s.game_name}</td><td>{s.game_id}</td><td>{s.region}</td>
-              <td><StatusBadge status={s.status} /></td><td>{cooldown(s)}</td>
+              <td>{s.verification_pending ? "Chờ xác thực" : <StatusBadge status={s.status} />}</td><td>{cooldown(s)}</td>
               <td><div className="actions">
                 {canWrite && <button className="btn btn-small" onClick={()=>runPing(s.server_id)}>Ping</button>}
                 <button className="btn btn-small btn-primary" onClick={()=>{select(s.server_id); setProblem(''); confirm(undefined)}}>Manager</button>
@@ -259,10 +260,13 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
             <dt>Cooldown</dt><dd>{cooldown(server)}</dd>
           </dl>
           <ErrorMessage message={problem}/>
-          <label className="server-toggle">Phê duyệt server
+          {server.verification_pending
+            ? <button className="btn" disabled={!canWrite || loading} onClick={()=>confirm({action:'approve'})}>Thử lại xác thực</button>
+            : <label className="server-toggle">Phê duyệt server
             <input type="checkbox" role="switch" checked={server.is_approved} disabled={!canWrite || loading}
               onChange={()=>confirm({action:server.is_approved?'revoke':'approve'})}/>
-          </label>
+          </label>}
+
           <label className="server-toggle">Nhận trận mới
             <input type="checkbox" role="switch" checked={!server.admission_paused} disabled={!canWrite || offline || loading}
               onChange={()=>confirm({action:server.admission_paused?'resume':'drain'})}/>

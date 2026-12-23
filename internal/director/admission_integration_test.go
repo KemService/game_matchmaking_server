@@ -50,10 +50,13 @@ func TestTwoDirectorsDrain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET server_secret=$2,verified_at=now() WHERE server_id=$1`, s.ServerID, id+suffix); err != nil {
+			t.Fatal(err)
+		}
 		cache.candidates = append(cache.candidates, redisstore.ServerConfig{GameID: id, ServerID: s.ServerID, Region: s.Region, AcceptURL: s.AcceptURL, Status: s.Status, IsApproved: s.IsApproved})
 	}
 	makeDirector := func() *Allocator {
-		a := NewAllocator(nil, nil, repo, t.Name(), nil, time.Second, time.Second, 3, nil)
+		a := NewAllocator(nil, nil, repo, nil, time.Second, time.Second, 3, nil)
 		a.cache = cache
 		a.redis = &testAllocationState{}
 		return a

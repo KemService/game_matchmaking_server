@@ -28,7 +28,7 @@ func (a *API) handleLifecycle(action string) http.HandlerFunc {
 			return
 		}
 		if action != "start" {
-			h := a.health.Check(r.Context(), s.HealthURL)
+			h := a.health.WithSecret(s.ServerSecret).Check(r.Context(), s.HealthURL)
 			m := h.Metrics
 			if !h.OK || m == nil || m.ActiveMatches == nil || m.PlayerCount == nil || m.BotCount == nil {
 				writeError(w, 502, "HEALTH_UNAVAILABLE", "Không thể xác minh số trận, người chơi và bot. Lệnh đã bị chặn.", nil)
@@ -42,7 +42,7 @@ func (a *API) handleLifecycle(action string) http.HandlerFunc {
 				}
 			}
 		}
-		err := a.health.Lifecycle(r.Context(), endpoint, s.ServerID, action)
+		err := a.health.WithSecret(s.ServerSecret).Lifecycle(r.Context(), endpoint, s.ServerID, action)
 		a.audit(r.Context(), adminAudit(r, "server."+action, "server", s.ServerID, map[string]any{"acknowledged": err == nil}))
 		if errors.Is(err, context.DeadlineExceeded) {
 			writeError(w, 504, "LIFECYCLE_TIMEOUT", "game server command timed out", nil)
@@ -74,8 +74,16 @@ func (a *API) handleAdmission(paused bool) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
+		secret, err := a.repo.ServerSecret(ctx, id)
+		if errors.Is(err, postgres.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "server not found", nil)
+			return
+		}
+		if err != nil {
+			a.internalError(w, r, "load server credential", err)
+			return
+		}
 		var remoteErr error
-		var err error
 		var saved *postgres.GameServer
 		if paused {
 			saved, err = a.repo.PauseAdmission(ctx, id)
@@ -86,7 +94,7 @@ func (a *API) handleAdmission(paused bool) http.HandlerFunc {
 		}
 		if err == nil {
 			saved, err = a.repo.CompleteAdmission(ctx, id, paused, func(callCtx context.Context, endpoint string) error {
-				remoteErr = a.health.Admission(callCtx, endpoint, id, paused)
+				remoteErr = a.health.WithSecret(secret).Admission(callCtx, endpoint, id, paused)
 				return remoteErr
 			})
 		}
@@ -184,7 +192,7 @@ func (a *API) handleServerConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	data, status, err := a.health.Config(r.Context(), s.ConfigURL, r.Method, body, maxBodyBytes)
+	data, status, err := a.health.WithSecret(s.ServerSecret).Config(r.Context(), s.ConfigURL, r.Method, body, maxBodyBytes)
 	if errors.Is(err, context.DeadlineExceeded) {
 		writeError(w, 504, "CONFIG_TIMEOUT", "configuration request timed out", nil)
 		return

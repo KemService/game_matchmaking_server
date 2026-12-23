@@ -17,7 +17,7 @@ Trang hiển thị:
 
 Admin có quyền đọc mở **Giám sát** (`/monitoring`) sẽ thấy các máy chủ ở trạng thái **Chưa kiểm tra**. Mỗi lần mở lại, tải lại, đổi trang hoặc lọc danh sách, cần bấm nút để lấy số liệu mới. Chọn **Ping** cho một máy chủ hoặc **Ping All** cho tối đa 20 máy chủ đang hiển thị. Trang chỉ kiểm tra khi bấm nút. Hai nút dùng chung thời gian chờ 5 giây theo tài khoản và máy chủ trong `sessionStorage` của tab. Ping All bỏ qua các dòng đang chờ hoặc đang gửi. Các admin có thể kiểm tra độc lập.
 
-`POST /api/admin/servers/monitor` nhận `{"server_ids":["GS-01","GS-02"]}` gồm 1–20 mã khác nhau và trả về `servers` với `server_id` và `last_health` của lần kiểm tra vừa yêu cầu cho từng dòng. Lệnh này giữ nguyên trạng thái phân trận, cooldown và bộ đếm lỗi. Máy chủ offline cần đăng ký lại.
+`POST /api/admin/servers/monitor` nhận `{"server_ids":["GS-01","GS-02"]}` gồm 1–20 mã khác nhau và trả về `servers` với `server_id` và `last_health` của lần kiểm tra vừa yêu cầu cho từng dòng. Lệnh này giữ nguyên trạng thái phân trận, cooldown và bộ đếm lỗi. Máy chủ đã xác thực gọi API báo đã bật khi khởi động lại.
 
 Trang Giám sát chỉ giữ kết quả trong bộ nhớ của lần xem hiện tại. Nếu kiểm tra thất bại, các chỉ số của máy chủ đó trở về dấu gạch ngang. Tổng người chơi và trận chỉ tính các máy chủ kết nối được trên trang hiện tại. API giám sát không ghi kết quả vào Redis hoặc PostgreSQL.
 

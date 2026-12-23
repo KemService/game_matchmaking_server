@@ -4,13 +4,13 @@
 
 ## Xác thực các lời gọi tới Game Logic Server
 
-Mọi request từ Matchmaking Server tới các endpoint của Game Logic Server có header:
+Các request vận hành từ Matchmaking tới Game Logic Server có header:
 
 ```http
-Authorization: Bearer <GAME_SERVER_SECRET>
+Authorization: Bearer <server_secret>
 ```
 
-Giá trị phải trùng `GAME_SERVER_SECRET` trong `.env`. Nếu thiếu hoặc sai secret, Game Logic Server trả `401`. Nên so sánh secret theo cách không phụ thuộc thời gian.
+Giá trị phải trùng mã bí mật đã lưu khi xử lý [API xác thực](registration.md). API xác thực dùng mã xác nhận riêng của lần đăng ký. Nếu thiếu hoặc sai secret, Game Logic Server trả `401`. Nên so sánh secret theo cách không phụ thuộc thời gian.
 
 Matchmaking Server không đi theo redirect khi gọi các endpoint này.
 

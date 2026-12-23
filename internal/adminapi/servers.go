@@ -18,6 +18,7 @@ type gameServerResponse struct {
 	ServerID            string          `json:"server_id"`
 	GameID              string          `json:"game_id"`
 	Region              string          `json:"region"`
+	VerificationPending bool            `json:"verification_pending"`
 	IsApproved          bool            `json:"is_approved"`
 	HealthURL           string          `json:"health_url"`
 	DrainURL            string          `json:"drain_url"`
@@ -46,27 +47,28 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 		metadata = json.RawMessage(`{}`)
 	}
 	out := gameServerResponse{
-		GameName:          s.GameName,
-		ServerID:          s.ServerID,
-		GameID:            s.GameID,
-		Region:            s.Region,
-		IsApproved:        s.IsApproved,
-		HealthURL:         s.HealthURL,
-		AcceptURL:         s.AcceptURL,
-		ConfigURL:         s.ConfigURL,
-		StartURL:          s.StartURL,
-		StopURL:           s.StopURL,
-		ResetURL:          s.ResetURL,
-		DrainURL:          s.DrainURL,
-		ResumeURL:         s.ResumeURL,
-		AdmissionPaused:   s.AdmissionPaused,
-		Status:            s.Status,
-		Metadata:          metadata,
-		RegistrationKeyID: s.RegistrationKeyID,
-		LastHealth:        json.RawMessage(`null`),
-		LastRegisteredAt:  formatTimePtr(s.LastRegisteredAt),
-		CreatedAt:         formatTime(s.CreatedAt),
-		UpdatedAt:         formatTime(s.UpdatedAt),
+		GameName:            s.GameName,
+		ServerID:            s.ServerID,
+		GameID:              s.GameID,
+		Region:              s.Region,
+		VerificationPending: s.ServerSecret != "" && !s.Verified,
+		IsApproved:          s.IsApproved,
+		HealthURL:           s.HealthURL,
+		AcceptURL:           s.AcceptURL,
+		ConfigURL:           s.ConfigURL,
+		StartURL:            s.StartURL,
+		StopURL:             s.StopURL,
+		ResetURL:            s.ResetURL,
+		DrainURL:            s.DrainURL,
+		ResumeURL:           s.ResumeURL,
+		AdmissionPaused:     s.AdmissionPaused,
+		Status:              s.Status,
+		Metadata:            metadata,
+		RegistrationKeyID:   s.RegistrationKeyID,
+		LastHealth:          json.RawMessage(`null`),
+		LastRegisteredAt:    formatTimePtr(s.LastRegisteredAt),
+		CreatedAt:           formatTime(s.CreatedAt),
+		UpdatedAt:           formatTime(s.UpdatedAt),
 	}
 	_, remaining, active, err := a.redis.Cooldown(ctx, s.ServerID)
 	if err != nil {
@@ -257,7 +259,7 @@ func (a *API) handleListServers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	status := q.Get("status")
 	switch status {
-	case "", "online", "offline":
+	case "", "online", "offline", "verification_pending":
 	default:
 		validationError(w, "status", "status is invalid")
 		return
@@ -333,7 +335,17 @@ func (a *API) handleApproveServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	saved, err := a.repo.SetServerApproval(ctx, current.ServerID, *approved)
+	var saved *postgres.GameServer
+	var err error
+	if *approved {
+		saved, err = a.approveRegistration(ctx, current.ServerID)
+	} else {
+		saved, err = a.repo.SetServerApproval(ctx, current.ServerID, *approved)
+	}
+	if errors.Is(err, errVerificationPending) {
+		writeError(w, http.StatusBadGateway, "SERVER_VERIFICATION_PENDING", "game server verification is pending", nil)
+		return
+	}
 	if err != nil {
 		a.internalError(w, r, "approve server", err)
 		return
@@ -355,7 +367,7 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	health := a.health.Check(ctx, current.HealthURL)
+	health := a.health.WithSecret(current.ServerSecret).Check(ctx, current.HealthURL)
 	data, err := json.Marshal(health)
 	if err != nil {
 		a.internalError(w, r, "encode health result", err)

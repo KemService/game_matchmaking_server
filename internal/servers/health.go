@@ -162,7 +162,7 @@ type Checker struct {
 	cidrs   []string
 }
 
-// NewChecker tạo checker với GAME_SERVER_SECRET, timeout HEALTHCHECK_TIMEOUT_MS và CIDR cho phép.
+// NewChecker tạo checker với mã bí mật, timeout HEALTHCHECK_TIMEOUT_MS và CIDR cho phép.
 func NewChecker(secret string, timeout time.Duration, cidrs []string) *Checker {
 	return &Checker{secret: secret, timeout: timeout, cidrs: cidrs}
 }
@@ -209,12 +209,10 @@ func (c *Checker) pinnedClient(ctx context.Context, u *url.URL) (*http.Client, e
 // Kết quả luôn có giá trị; lỗi được ghi trong HealthResult.Error. Client không đi theo redirect.
 // Kết nối dùng đúng địa chỉ IP đã được kiểm tra với CIDR cho phép.
 func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
-	start := time.Now()
-	res := HealthResult{CheckedAt: start.UTC()}
+	res := HealthResult{CheckedAt: time.Now().UTC()}
 	fail := func(msg string) HealthResult {
 		res.OK = false
 		res.Error = strPtr(msg)
-		res.LatencyMS = time.Since(start).Milliseconds()
 		return res
 	}
 
@@ -239,6 +237,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	req.Header.Set("Authorization", "Bearer "+c.secret)
 	req.Header.Set("Accept", "application/json")
 
+	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout") {
@@ -250,6 +249,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	status := resp.StatusCode
 	res.HTTPStatus = &status
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHealthBody+1))
+	elapsed := time.Since(start)
 	if err != nil {
 		return fail("cannot read health response")
 	}
@@ -272,7 +272,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	}
 	res.Metrics = &m
 	res.OK = true
-	res.LatencyMS = time.Since(start).Milliseconds()
+	res.LatencyMS = elapsed.Milliseconds()
 	return res
 }
 
@@ -299,11 +299,7 @@ func (c *Checker) Lifecycle(ctx context.Context, endpoint, id, action string) er
 }
 
 func (c *Checker) command(ctx context.Context, field, endpoint, id string) error {
-	body, err := json.Marshal(map[string]string{"server_id": id})
-	if err != nil {
-		return err
-	}
-	data, status, err := c.control(ctx, field, endpoint, http.MethodPost, body, maxHealthBody)
+	data, status, err := c.control(ctx, field, endpoint, http.MethodPost, []byte("{}"), maxHealthBody)
 	if err != nil {
 		return err
 	}
@@ -353,4 +349,27 @@ func (c *Checker) control(ctx context.Context, field, endpoint, method string, b
 		return nil, 0, errors.New("response too large")
 	}
 	return data, res.StatusCode, err
+}
+
+// WithSecret creates a checker for a single Game Logic Server.
+func (c *Checker) WithSecret(secret string) *Checker {
+	return NewChecker(secret, c.timeout, c.cidrs)
+}
+
+func (c *Checker) Verify(ctx context.Context, healthURL, code, secret string) error {
+	u, err := ValidateAPIURL("health_url", healthURL)
+	if err != nil || u.Scheme != "https" {
+		return errors.New("verification requires an HTTPS health origin")
+	}
+	u.Path = "/api/internal/matchmaking/verify"
+	u.RawPath = ""
+	body, err := json.Marshal(map[string]string{"server_secret": secret})
+	if err != nil {
+		return err
+	}
+	_, status, err := c.WithSecret(code).control(ctx, "verify_url", u.String(), http.MethodPost, body, maxHealthBody)
+	if err != nil || status != http.StatusNoContent {
+		return errors.New("verification not acknowledged")
+	}
+	return nil
 }

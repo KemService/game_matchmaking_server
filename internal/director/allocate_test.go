@@ -53,7 +53,7 @@ func TestAcceptHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := AllocateRequest{MatchID: "m", GameID: "g", Mode: "mode", Region: "r", Players: roster}
-	a := Allocator{secret: key, acceptTimeout: time.Second}
+	a := Allocator{acceptTimeout: time.Second}
 	for _, tc := range []struct {
 		status  int
 		body    string
@@ -94,7 +94,7 @@ func TestAcceptHTTP(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		got := a.postAccept(t.Context(), redisstore.ServerConfig{AcceptURL: srv.URL}, req)
+		got := a.postAcceptWithSecret(t.Context(), redisstore.ServerConfig{AcceptURL: srv.URL}, req, key)
 		srv.Close()
 		if got.outcome != tc.outcome {
 			t.Fatal("incorrect outcome", got.detail)

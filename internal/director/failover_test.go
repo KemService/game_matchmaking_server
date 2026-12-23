@@ -72,10 +72,10 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 			}))
 			defer srv.Close()
 			state := &testAllocationState{}
-			a := NewAllocator(nil, nil, testAdmission{}, t.Name(), nil, 300*time.Millisecond, time.Second, 3, nil)
+			a := NewAllocator(nil, nil, testAdmission{secret: t.Name()}, nil, 300*time.Millisecond, time.Second, 3, nil)
 			a.redis = state
 			if scenario == "stale cache" {
-				a.db = testAdmission{paused: "a"}
+				a.db = testAdmission{paused: "a", secret: t.Name()}
 			}
 			a.cache = testAllocationCache{candidates: []redisstore.ServerConfig{
 				{ServerID: "a", GameID: "game", Region: "r", Status: "online", IsApproved: true, HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/first"},
@@ -104,7 +104,10 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 type testAdmission struct {
 	ServerStore
 	paused string
+	secret string
 }
+
+func (s testAdmission) ServerSecret(context.Context, string) (string, error) { return s.secret, nil }
 
 func (s testAdmission) WithAdmission(ctx context.Context, id, game, region, url string, send func(context.Context)) (bool, error) {
 	if id == s.paused {

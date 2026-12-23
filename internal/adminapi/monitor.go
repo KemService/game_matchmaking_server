@@ -45,12 +45,14 @@ func (a *API) handleMonitorServers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(a.cfg.HealthcheckTimeoutMS)*time.Millisecond+5*time.Second)
 	defer cancel()
 	urls := make([]string, len(ids))
+	checkers := make([]*servers.Checker, len(ids))
 	for i, id := range ids {
 		s, ok := a.loadServer(w, r.WithContext(ctx), id, "SERVER_NOT_FOUND")
 		if !ok {
 			return
 		}
 		urls[i] = s.HealthURL
+		checkers[i] = a.health.WithSecret(s.ServerSecret)
 	}
 	results := make([]monitorResult, len(ids))
 	var wg sync.WaitGroup
@@ -59,7 +61,7 @@ func (a *API) handleMonitorServers(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			h := a.health.Check(ctx, urls[i])
+			h := checkers[i].Check(ctx, urls[i])
 			results[i] = monitorResult{ID: id, Health: h}
 		}()
 	}

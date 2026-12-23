@@ -83,6 +83,7 @@ const (
 
 // ServerStore cập nhật trạng thái máy chủ trong PostgreSQL và ghi audit.
 type ServerStore interface {
+	ServerSecret(context.Context, string) (string, error)
 	WithAdmission(context.Context, string, string, string, string, func(context.Context)) (bool, error)
 	GetGameServer(ctx context.Context, serverID string) (*postgres.GameServer, error)
 	UpdateGameServerStatus(ctx context.Context, serverID, status string) (*postgres.GameServer, error)
@@ -110,7 +111,6 @@ type Allocator struct {
 	cache allocationCache
 	db    ServerStore
 
-	secret           string
 	cidrs            []string
 	acceptTimeout    time.Duration
 	cooldown         time.Duration
@@ -119,7 +119,7 @@ type Allocator struct {
 }
 
 // NewAllocator tạo bộ chọn máy chủ.
-func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, secret string, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
+func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -128,7 +128,6 @@ func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerSt
 		cache: cache,
 		db:    db,
 
-		secret:           secret,
 		cidrs:            cidrs,
 		acceptTimeout:    acceptTimeout,
 		cooldown:         cooldown,
@@ -311,8 +310,12 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 		}
 		srv := c.Server
 		var result acceptResult
+		secret, err := a.db.ServerSecret(ctx, srv.ServerID)
+		if err != nil || secret == "" {
+			continue
+		}
 		sent, err := a.db.WithAdmission(ctx, srv.ServerID, srv.GameID, srv.Region, srv.AcceptURL, func(locked context.Context) {
-			result = a.postAccept(locked, srv, req)
+			result = a.postAcceptWithSecret(locked, srv, req, secret)
 		})
 		if err != nil {
 			if !sent || result.outcome != acceptAccepted {
@@ -414,7 +417,7 @@ func classifyAccept(status int, body []byte) acceptResult {
 	return res
 }
 
-func (a *Allocator) postAccept(ctx context.Context, srv redisstore.ServerConfig, body AllocateRequest) acceptResult {
+func (a *Allocator) postAcceptWithSecret(ctx context.Context, srv redisstore.ServerConfig, body AllocateRequest, secret string) acceptResult {
 	dead := func(detail string) acceptResult {
 		return acceptResult{outcome: acceptDead, detail: detail}
 	}
@@ -466,7 +469,7 @@ func (a *Allocator) postAccept(ctx context.Context, srv redisstore.ServerConfig,
 	if err != nil {
 		return dead(fmt.Sprintf("create accept request: %v", err))
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+a.secret)
+	httpReq.Header.Set("Authorization", "Bearer "+secret)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 

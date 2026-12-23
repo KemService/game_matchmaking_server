@@ -57,7 +57,6 @@ type Config struct {
 
 	DirectorHTTPAddr              string
 	DirectorIntervalMS            int
-	GameServerSecret              string
 	HealthcheckTimeoutMS          int
 	AcceptTimeoutMS               int
 	ServerCooldownSec             int
@@ -235,7 +234,6 @@ func (l *loader) common() {
 
 	c.DirectorHTTPAddr = l.str("DIRECTOR_HTTP_ADDR", ":9103")
 	c.DirectorIntervalMS = l.positiveInt("DIRECTOR_INTERVAL_MS", 1000)
-	c.GameServerSecret = l.secret("GAME_SERVER_SECRET")
 	c.HealthcheckTimeoutMS = l.positiveInt("HEALTHCHECK_TIMEOUT_MS", 1500)
 	c.AcceptTimeoutMS = l.positiveInt("ACCEPT_TIMEOUT_MS", 3000)
 	c.ServerCooldownSec = l.nonNegativeInt("SERVER_COOLDOWN_SEC", 20)
@@ -308,7 +306,6 @@ func LoadAdminAPI() (*Config, error) {
 	l.requireRedis()
 	l.requireDatabase()
 	l.required("ADMIN_INIT_PASSWORD", l.cfg.AdminInitPassword)
-	l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
 	return l.result()
 }
 
@@ -325,6 +322,5 @@ func LoadDirector() (*Config, error) {
 	l := load()
 	l.requireRedis()
 	l.requireDatabase()
-	l.required("GAME_SERVER_SECRET", l.cfg.GameServerSecret)
 	return l.result()
 }

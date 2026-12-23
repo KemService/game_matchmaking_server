@@ -14,7 +14,7 @@ func TestLifecycle(t *testing.T) {
 	for _, action := range []string{"start", "stop", "reset"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, err := io.ReadAll(r.Body)
-			if err != nil || string(body) != `{"server_id":"gs1"}` || r.Method != "POST" ||
+			if err != nil || string(body) != `{}` || r.Method != "POST" ||
 				r.URL.Path != "/custom/"+action+"-game" || r.Header.Get("Authorization") != "Bearer "+t.Name() {
 				t.Error("unexpected command")
 			}
@@ -64,6 +64,30 @@ func TestHealth(t *testing.T) {
 				t.Error("incorrect metrics")
 			}
 		})
+	}
+}
+
+func TestHealthLatencyIncludesResponseBody(t *testing.T) {
+	const bodyDelay = 25 * time.Millisecond
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			t.Error(err)
+			return
+		}
+		time.Sleep(bodyDelay)
+		if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":0,"player_count":0,"bot_count":0,"status":"READY"}}`); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	got := NewChecker(t.Name(), time.Second, nil).Check(t.Context(), srv.URL)
+	if !got.OK {
+		t.Fatal("health check failed")
+	}
+	if got.LatencyMS < bodyDelay.Milliseconds() {
+		t.Errorf("latency was %d ms, want at least %d ms", got.LatencyMS, bodyDelay.Milliseconds())
 	}
 }
 

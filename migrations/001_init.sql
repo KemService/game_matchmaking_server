@@ -96,6 +96,9 @@ CREATE INDEX registration_keys_game_id_idx ON registration_keys (game_id);
 -- game_servers: danh sách Game Logic Server
 -- ---------------------------------------------------------------------------
 CREATE TABLE game_servers (
+    verification_code text NOT NULL DEFAULT '',
+    server_secret text UNIQUE,
+    verified_at timestamptz,
     server_id            TEXT PRIMARY KEY,
     game_id              TEXT NOT NULL REFERENCES games (game_id) ON DELETE CASCADE,
     region               TEXT NOT NULL,

@@ -23,7 +23,6 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `POSTGRES_PASSWORD` | `change_me_postgres_password` | Mật khẩu PostgreSQL |
 | `REDIS_PASSWORD` | `change_me_redis_password` | Mật khẩu Redis. Redis bật `requirepass` vì `om-core` luôn gửi mật khẩu |
 | `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu tài khoản root đầu tiên, tối thiểu 8 ký tự |
-| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health, Accept, Config, Drain và Resume của các Game Logic Server |
 
 ### Chung
 
@@ -94,7 +93,6 @@ Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản A
 
 | Biến | Mặc định | Mô tả |
 |---|---|---|
-| `GAME_SERVER_SECRET` | Thay giá trị mẫu | Bearer token cho Health, Accept, Config, Drain và Resume của các Game Logic Server |
 | `HEALTHCHECK_TIMEOUT_MS` | `1500` | Thời gian chờ khi gọi `GET <health_url>`, tính bằng mili giây |
 | `ACCEPT_TIMEOUT_MS` | `3000` | Thời gian chờ khi gọi `POST <accept_url>`, tính bằng mili giây |
 | `SERVER_COOLDOWN_SEC` | `20` | Thời gian cooldown sau khi máy chủ lỗi, tính bằng giây. Khuyến nghị 15–30 |

@@ -23,7 +23,7 @@ Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
 
    Trên Windows PowerShell: `Copy-Item .env.example .env`.
 
-2. Đổi các mật khẩu và secret trong `.env`: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `ADMIN_INIT_PASSWORD` (tối thiểu 8 ký tự) và `GAME_SERVER_SECRET`. Không commit file `.env`.
+2. Đổi các mật khẩu và secret trong `.env`: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, và `ADMIN_INIT_PASSWORD` (tối thiểu 8 ký tự). Không commit file `.env`.
 
 3. Khởi động cụm:
 
