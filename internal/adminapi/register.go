@@ -58,16 +58,6 @@ func scopeMismatch(w http.ResponseWriter) {
 	writeError(w, http.StatusForbidden, "REGISTRATION_KEY_SCOPE_MISMATCH", "registration key is not valid for this game or region", nil)
 }
 
-type registerResponse struct {
-	GameID string `json:"game_id"`
-	Region string `json:"region"`
-
-	Status          string `json:"status"`
-	IsApproved      bool   `json:"is_approved"`
-	AdmissionPaused bool   `json:"admission_paused"`
-	RegisteredAt    string `json:"registered_at"`
-}
-
 func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if a.registrationRateLimited(w, r) {
 		return
@@ -82,7 +72,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	gameID, _, _ := readStringField(obj, "game_id")
+	gameID := key.GameID
 	region := a.cfg.DefaultRegion
 	if raw, present := obj["region"]; present && !isNull(raw) {
 		if v, _, valid := readStringField(obj, "region"); valid && v != "" {
@@ -90,11 +80,6 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Phạm vi key được kiểm tra trước khi validate body.
-	if gameID != "" && gameID != key.GameID {
-		scopeMismatch(w)
-		return
-	}
 	if key.Region != nil && *key.Region != region {
 		scopeMismatch(w)
 		return
@@ -111,14 +96,6 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 	serverID, err := ids.NewServerID()
 	if err != nil {
 		a.internalError(w, r, "generate server id", err)
-		return
-	}
-	if _, hasGame := obj["game_id"]; !hasGame || isNull(obj["game_id"]) {
-		payloadErr("game_id", "game_id is required")
-		return
-	}
-	if _, _, valid := readStringField(obj, "game_id"); !valid || !gameIDPattern.MatchString(gameID) {
-		payloadErr("game_id", "game_id must match ^[a-z0-9][a-z0-9_-]{1,63}$")
 		return
 	}
 	if !regionPattern.MatchString(region) {
@@ -138,10 +115,6 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, supplied := obj["server_id"]; supplied {
-		payloadErr("server_id", "server_id is managed by Matchmaking")
-		return
-	}
 	for _, endpoint := range []string{fields.HealthURL, fields.AcceptURL, fields.ConfigURL, fields.StartURL, fields.StopURL, fields.ResetURL, fields.DrainURL, fields.ResumeURL} {
 		if endpoint != "" && !strings.HasPrefix(endpoint, "https://") {
 			payloadErr("url", "Game Logic Server endpoints must use HTTPS")
@@ -199,18 +172,7 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 			"game_id": gameID, "region": fields.Region, "status": saved.Status, "registration_key_id": key.ID,
 		}}),
 	})
-	registeredAt := now
-	if saved.LastRegisteredAt != nil {
-		registeredAt = *saved.LastRegisteredAt
-	}
-	writeJSON(w, http.StatusCreated, registerResponse{
-		GameID:          saved.GameID,
-		Region:          saved.Region,
-		Status:          saved.Status,
-		IsApproved:      saved.IsApproved,
-		AdmissionPaused: saved.AdmissionPaused,
-		RegisteredAt:    formatTime(registeredAt),
-	})
+	w.WriteHeader(http.StatusCreated)
 	if key.AutoApprove {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

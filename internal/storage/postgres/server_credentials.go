@@ -56,7 +56,9 @@ func (r *Repo) VerifyServer(ctx context.Context, id string, timeout time.Duratio
 func (r *Repo) SetRegisteredServerStatus(ctx context.Context, secret, status string) (*GameServer, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
-	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers SET status=$2,updated_at=now()
+	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers SET status=$2,
+ last_registered_at=CASE WHEN $2='online' THEN clock_timestamp() ELSE last_registered_at END,
+ updated_at=now()
  WHERE server_secret=$1 AND verified_at IS NOT NULL RETURNING `+gameServerColumns, secret, status))
 }
 

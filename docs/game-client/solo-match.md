@@ -136,6 +136,8 @@ Sau khi gửi `match_found`, Matchmaking Server giữ WebSocket đang hoạt đ�
 
 Client kết nối tới `server_host` và `server_port` bằng giao thức của game, rồi gửi `join_token`. Game Logic Server dùng token để tra phòng của người chơi. Xem [luồng nhận lobby và vào phòng](../game-logic-server/accept-and-join.md).
 
+Tiến trình bot do bạn phát triển có thể mở WebSocket Matchmaking, gửi `find_solo_match` và nhận `match_found` với `join_token` riêng theo cùng contract Game Client. Matchmaking tính phiên đó vào suất người chơi (`is_bot: false`). Khi bật xác thực, tiến trình bot cần access token hợp lệ theo quy tắc của game.
+
 Giao thức giữa Game Client và Game Logic Server sau khi nhận `match_found` do từng game quyết định. Dùng [kịch bản kiểm tra tích hợp](../game-logic-server/accept-and-join.md#kiểm-tra-luồng-tích-hợp) để kiểm tra cả hai phía.
 
 ### `canceled`

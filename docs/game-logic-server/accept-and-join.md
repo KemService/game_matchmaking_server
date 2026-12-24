@@ -11,8 +11,7 @@ Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Serve
 ```json
 {
   "match_id": "m1",
-  "game_id": "g1",
-  "mode": "example",
+  "mode": "duel",
   "players": [
     {"bot_id":"bot_1","team":1,"is_bot":true,"is_room_master":false,"join_token":"<bot token>"},
     {"player_id":"p1","team":2,"is_bot":false,"is_room_master":true,"join_token":"<player token>"}
@@ -20,7 +19,9 @@ Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Serve
 }
 ```
 
-Mỗi phần tử có đúng một ID. Game Logic Server dùng `is_room_master` để xác định room master. Với Custom Match, trưởng phòng tại thời điểm bắt đầu cấp trận là room master duy nhất. Mỗi thành viên có token riêng. Tính tổng số thành viên từ độ dài mảng. Director dùng khu vực để chọn server và giữ nguyên danh sách khi thử server khác.
+`mode` là mã mode đã được chọn cho trận. Game Logic Server nhận mode cùng roster khi tạo phòng.
+
+Mỗi thành viên có phiên Game Client dùng `is_bot: false`, `player_id`, `team`, `is_room_master` và `join_token`. Mục do Matchmaking tạo để bù chỗ bot có `is_bot: true`, `bot_id`, `team`, `join_token` và `is_room_master: false`. Đếm hai loại suất từ `players`. Game Logic Server dùng `is_room_master` để xác định Master. Với Custom Match, trưởng phòng ở thời điểm cấp trận là Master duy nhất. Matchmaking chọn server theo game và khu vực, rồi giữ nguyên roster khi thử server khác.
 
 ### Chấp nhận lobby
 
@@ -46,10 +47,11 @@ Khi đầy hoặc ngừng nhận trận, không tạo phòng hay lưu token. Tr�
 
 ## Tra phòng bằng `join_token`
 
-1. Khi Matchmaking gửi `POST <accept_url>`, Game Logic Server nhận `match_id` và `join_token` của từng thành viên trong `players`.
-2. Game Logic Server tạo phòng và lưu liên kết giữa token và phòng. Chỉ xác nhận Accept sau khi phòng sẵn sàng cho bước vào phòng.
-3. Matchmaking gửi `match_found` cho từng Game Client, gồm địa chỉ máy chủ và token của người chơi đó.
-4. Client kết nối bằng giao thức của game và gửi token. Game Logic Server tra token để tìm phòng tương ứng. Nếu không tìm được phòng, trả lỗi theo giao thức của game.
+1. Game Logic Server nhận `match_id` và roster, rồi tạo phòng và lưu liên kết giữa token của các phiên Game Client với phòng.
+2. Matchmaking gửi `match_found` riêng cho từng phiên có ticket, gồm địa chỉ máy chủ và `join_token` của phiên đó.
+3. Game Client kết nối và gửi token qua giao thức của Game Logic Server. Với Relay, client gửi `AUTH_JOIN`.
+
+Một tiến trình bot chạy như Game Client dùng cùng luồng tìm trận, nhận token và kết nối. Suất của nó được tính như một người chơi có phiên kết nối (`is_bot: false`). Suất bot do Matchmaking tự thêm chỉ nằm trong roster Accept. Suất này không có ticket để nhận `match_found` và Relay hiện không cho dùng token của nó để mở kết nối.
 
 `token_ttl_seconds` trong phản hồi Accept là tùy chọn. Matchmaking dùng giá trị đó để tính `expires_at` cho client. Xem [luồng Solo Match phía client](../game-client/solo-match.md).
 

@@ -60,3 +60,6 @@ web/admin/dist/
 .cursor
 graphify-out
 .graphifyignore
+
+# Local Docker Compose wiring
+/docker-compose.override.yml

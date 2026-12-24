@@ -45,7 +45,7 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			seen := make(chan string, 4)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req AllocateRequest
+				var req acceptPayload
 				if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&req) != nil || req.MatchID != "match" {
 					t.Error("expected Accept for the same match")
 					w.WriteHeader(400)

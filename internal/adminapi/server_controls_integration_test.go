@@ -137,7 +137,9 @@ func TestServerControls(t *testing.T) {
 	}
 	httpsOrigin := strings.Replace(srv.URL, "http://", "https://", 1)
 	code := strings.Repeat("a", 43)
-	payload := map[string]string{"game_id": id, "region": "test", "verification_code": code, "health_url": httpsOrigin + "/health", "accept_url": httpsOrigin + "/join", "config_url": httpsOrigin + "/cfg", "drain_url": httpsOrigin + "/pause", "resume_url": httpsOrigin + "/play"}
+	payload := map[string]string{"region": "test", "verification_code": code, "health_url": httpsOrigin + "/health", "accept_url": httpsOrigin + "/join", "config_url": httpsOrigin + "/cfg", "drain_url": httpsOrigin + "/pause", "resume_url": httpsOrigin + "/play"}
+	payload["game_id"] = "ignored-game"
+	payload["server_id"] = "ignored-server"
 	body, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -146,16 +148,17 @@ func TestServerControls(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	api.handleRegister(w, req)
-	var registration map[string]any
-	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &registration) != nil ||
-		registration["status"] != "offline" || registration["is_approved"] != false || registration["server_id"] != nil || registration["server_secret"] != nil {
-		t.Fatal("invalid registration response")
+	if w.Code != http.StatusCreated || w.Body.Len() != 0 {
+		t.Fatal("invalid registration acknowledgement")
 	}
 	rows, _, err := api.repo.ListGameServers(ctx, postgres.ServerFilter{GameID: id})
 	if err != nil || len(rows) != 1 {
 		t.Fatal("registered server not found", err)
 	}
 	registered := rows[0]
+	if registered.GameID != id || registered.ServerID == payload["server_id"] {
+		t.Fatal("registration used an ID supplied in the payload")
+	}
 	if _, err := api.approveRegistration(ctx, registered.ServerID); !errors.Is(err, errVerificationPending) {
 		t.Fatal("expected failed callback to leave verification pending", err)
 	}
@@ -179,6 +182,42 @@ func TestServerControls(t *testing.T) {
 		endpoint(w, req)
 		if w.Code != http.StatusNoContent {
 			t.Fatal("expected status acknowledgement", w.Code)
+		}
+	}
+	for _, onlineFirst := range []bool{true, false} {
+		before, err := api.repo.GetGameServer(ctx, registered.ServerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reportOnline := func() {
+			req := httptest.NewRequestWithContext(ctx, "POST", "/", nil)
+			req.Header.Set("Authorization", "Bearer "+secretRow.ServerSecret)
+			w := httptest.NewRecorder()
+			api.handleServerOnline(w, req)
+			if w.Code != http.StatusNoContent {
+				t.Fatal("expected online acknowledgement", w.Code)
+			}
+		}
+		if onlineFirst {
+			reportOnline()
+		}
+		if err := api.repo.FinishStop(ctx, before); err != nil {
+			t.Fatal(err)
+		}
+		after, err := api.repo.GetGameServer(ctx, registered.ServerID)
+		expected := "offline"
+		if onlineFirst {
+			expected = "online"
+		}
+		if err != nil || after.Status != expected {
+			t.Fatalf("unexpected status after Reset completion (online first: %t, expected: %s)", onlineFirst, expected)
+		}
+		if !onlineFirst {
+			reportOnline()
+			after, err = api.repo.GetGameServer(ctx, registered.ServerID)
+			if err != nil || after.Status != "online" {
+				t.Fatal("expected Relay online after Reset")
+			}
 		}
 	}
 	if err := api.repo.DeleteGameServer(ctx, registered.ServerID); err != nil {

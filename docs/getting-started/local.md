@@ -65,6 +65,8 @@ Mặc định `AUTH_MODE=disabled`, nên có thể thử tìm trận khi chưa c
 | Trang Admin | `http://127.0.0.1:8081` |
 | Đăng ký tài khoản Admin | `http://127.0.0.1:8081/register` |
 | WebSocket cho Game Client | `ws://127.0.0.1:8080/ws/matchmaking` |
-| API tự đăng ký của Game Logic Server | `http://127.0.0.1:8081/api/internal/servers/register`, hoặc `http://admin-api:8082/api/internal/servers/register` trong mạng Docker |
+| API tự đăng ký của Game Logic Server | `https://<proxy-noi-bo>/api/internal/servers/register` |
 
 Tài khoản đăng nhập đầu tiên lấy từ `ADMIN_INIT_USER` và `ADMIN_INIT_PASSWORD`. Cách dùng trang Admin nằm trong [Hướng dẫn trang Admin](../admin.md).
+
+Đặt proxy TLS nội bộ trước Admin API khi Game Logic Server kết nối từ môi trường phát triển. Dùng HTTPS cho các callback đã đăng ký và cấu hình CA phù hợp cho cả hai phía. Xem [luồng đăng ký và xác thực](../game-logic-server/registration.md).

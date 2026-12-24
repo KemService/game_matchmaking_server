@@ -68,26 +68,24 @@ func TestAcceptHTTP(t *testing.T) {
 			if err != nil || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+key {
 				t.Error("incorrect accept request")
 			}
-			for _, field := range []string{"region", "player_count", "user_id", "bots"} {
-				if bytes.Contains(body, []byte(`"`+field+`"`)) {
-					t.Error("unexpected field", field)
-				}
-			}
-			var wire struct {
-				Players []map[string]any `json:"players"`
-			}
-			if json.Unmarshal(body, &wire) != nil || len(wire.Players) != len(members) {
-				t.Error("bad roster")
+			var wire map[string]json.RawMessage
+			var roster []map[string]any
+			if json.Unmarshal(body, &wire) != nil || len(wire) != 3 || string(wire["match_id"]) != `"m"` ||
+				string(wire["mode"]) != `"mode"` ||
+				json.Unmarshal(wire["players"], &roster) != nil || len(roster) != len(members) {
+				t.Error("unexpected Accept payload")
 				return
 			}
-			for i, entry := range wire.Players {
-				if entry["join_token"] != members[i].token || entry["is_room_master"] != (i == 1) {
-					t.Error("roster changed between attempts")
-				}
+			if len(roster[0]) != 5 || roster[0]["is_bot"] != true || roster[0]["bot_id"] != "b" ||
+				roster[0]["team"] != float64(1) || roster[0]["join_token"] != members[0].token || roster[0]["is_room_master"] != false {
+				t.Error("unexpected bot payload")
 			}
-			bot, human := wire.Players[0], wire.Players[1]
-			if bot["bot_id"] != "b" || bot["player_id"] != nil || bot["is_room_master"] != false || human["player_id"] != "a" || human["bot_id"] != nil || human["is_bot"] != false || human["is_room_master"] != true {
-				t.Error("bad wire fields")
+			for i, entry := range roster[1:] {
+				member := members[i+1]
+				if len(entry) != 5 || entry["is_bot"] != false || entry["player_id"] != member.member.UserID ||
+					entry["join_token"] != member.token || entry["team"] != float64(member.team) || entry["is_room_master"] != (i == 0) {
+					t.Error("unexpected human payload")
+				}
 			}
 			w.WriteHeader(tc.status)
 			if _, err := io.WriteString(w, tc.body); err != nil {
@@ -116,7 +114,7 @@ func TestAcceptHTTP(t *testing.T) {
 					t.Fatal("invalid match_found")
 				}
 				for _, other := range members {
-					if other.token != p.token && bytes.Contains(payload, []byte(other.token)) {
+					if other.token != "" && other.token != p.token && bytes.Contains(payload, []byte(other.token)) {
 						t.Fatal("another member token exposed")
 					}
 				}

@@ -6,7 +6,7 @@
 
 ## Kiểm tra trạng thái bằng `GET <health_url>`
 
-Không gửi body. Khi đăng ký hoặc khi admin bấm Ping hay Ping All, trả HTTP 200 với JSON như sau.
+Không gửi body. Khi Admin bấm Ping hay Ping All, trả HTTP 200 với JSON như sau.
 
 ```json
 {"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}

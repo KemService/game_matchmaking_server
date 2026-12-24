@@ -34,7 +34,7 @@ const (
 	ErrorCodeInternalError = "INTERNAL_ERROR"
 )
 
-// AllocatePlayer là một người chơi trong request accept.
+// AllocatePlayer supplies player data for the Accept callback.
 type AllocatePlayer struct {
 	PlayerID     string `json:"player_id,omitempty"`
 	BotID        string `json:"bot_id,omitempty"`
@@ -44,12 +44,18 @@ type AllocatePlayer struct {
 	IsBot        bool   `json:"is_bot"`
 }
 
-// AllocateRequest giữ Region để chọn máy chủ và chỉ gửi các trường còn lại tới accept_url.
+// AllocateRequest includes internal routing and the roster to admit.
 type AllocateRequest struct {
-	MatchID string           `json:"match_id"`
-	GameID  string           `json:"game_id"`
+	MatchID string
+	GameID  string
+	Mode    string
+	Region  string
+	Players []AllocatePlayer
+}
+
+type acceptPayload struct {
 	Mode    string           `json:"mode"`
-	Region  string           `json:"-"`
+	MatchID string           `json:"match_id"`
 	Players []AllocatePlayer `json:"players"`
 }
 
@@ -461,7 +467,8 @@ func (a *Allocator) postAcceptWithSecret(ctx context.Context, srv redisstore.Ser
 		},
 	}
 
-	payload, err := json.Marshal(body)
+	wire := acceptPayload{MatchID: body.MatchID, Mode: body.Mode, Players: body.Players}
+	payload, err := json.Marshal(wire)
 	if err != nil {
 		return dead(fmt.Sprintf("encode accept request: %v", err))
 	}
