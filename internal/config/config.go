@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ type Config struct {
 	TrustProxyHeaders    bool
 
 	AdminAPIHTTPAddr                string
+	GameServerAPIBaseURL            string
 	AdminInitUser                   string
 	AdminInitPassword               string
 	AdminSessionTTLMin              int
@@ -299,13 +301,28 @@ func LoadFrontend() (*Config, error) {
 	return l.result()
 }
 
-// LoadAdminAPI đọc cấu hình của admin-api.
+// LoadAdminAPI đọc cấu hình của admin.
 // Độ dài tối thiểu của ADMIN_INIT_PASSWORD được kiểm tra lúc seed ở bước 03.
 func LoadAdminAPI() (*Config, error) {
 	l := load()
 	l.requireRedis()
 	l.requireDatabase()
 	l.required("ADMIN_INIT_PASSWORD", l.cfg.AdminInitPassword)
+	if raw := l.str("GAME_SERVER_API_BASE_URL", ""); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+			u.User != nil || (u.EscapedPath() != "" && u.EscapedPath() != "/") ||
+			u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") {
+			l.fail("GAME_SERVER_API_BASE_URL must be an HTTP or HTTPS origin")
+		} else {
+			l.cfg.GameServerAPIBaseURL = u.Scheme + "://" + u.Host
+			if port := u.Port(); port != "" {
+				if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+					l.fail("GAME_SERVER_API_BASE_URL has an invalid port")
+				}
+			}
+		}
+	}
 	return l.result()
 }
 

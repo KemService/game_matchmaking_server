@@ -6,6 +6,8 @@
 
 Registration Key cho phép Game Logic Server tự đăng ký. Key được quản lý trong tab Registration Keys của trang chi tiết game.
 
+Trong cùng tab, mục **API cho Game Logic Server** có nút sao chép cho bốn URL đăng ký, báo online, báo offline và hủy đăng ký. Các URL này dùng chung cho mọi game.
+
 Khi tạo key:
 
 - Tên: tùy chọn, tối đa 100 ký tự.
@@ -24,7 +26,7 @@ Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](..
 
 Danh sách máy chủ và trang chi tiết game dùng chung bảng Server_Id, Game (tên), game_id, Region, Trạng thái, Cooldown và Thao tác. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
 
-- **Ping** mở kết quả và cho phép Ping lại. Thành công xóa cooldown và bộ đếm lỗi nhưng không đổi trạng thái. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
+- **Ping** mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping lại** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#giám-sát-máy-chủ). Ping thành công xóa cờ **Không phản hồi**, cooldown phân trận và bộ đếm lỗi. Giá trị online/offline giữ nguyên. Lỗi kết nối hoặc timeout bật cờ **Không phản hồi** và chặn cấp trận mới. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
 - **Manager** hiển thị chi tiết, hai công tắc có xác nhận, cấu hình game, điều khiển vòng đời và xóa.
 - **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
 - **Nhận trận mới** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.

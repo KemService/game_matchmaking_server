@@ -3,12 +3,14 @@ package director
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 )
 
@@ -41,7 +43,7 @@ type testAllocationCache struct {
 func (c testAllocationCache) Servers() []redisstore.ServerConfig { return c.candidates }
 
 func TestAllocateDirectAcceptFailover(t *testing.T) {
-	for _, scenario := range []string{"timeout", "SERVER_FULL", "DRAINING", "stale cache"} {
+	for _, scenario := range []string{"timeout", "custom timeout", "SERVER_FULL", "DRAINING", "stale cache"} {
 		t.Run(scenario, func(t *testing.T) {
 			seen := make(chan string, 4)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,7 +55,7 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 				}
 				seen <- r.URL.Path
 				if r.URL.Path == "/first" {
-					if scenario == "timeout" {
+					if scenario == "timeout" || scenario == "custom timeout" {
 						select {
 						case <-r.Context().Done():
 						case <-time.After(time.Second):
@@ -72,18 +74,30 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 			}))
 			defer srv.Close()
 			state := &testAllocationState{}
-			a := NewAllocator(nil, nil, testAdmission{secret: t.Name()}, nil, 300*time.Millisecond, time.Second, 3, nil)
+			var marked []string
+			a := NewAllocator(nil, nil, testAdmission{secret: t.Name(), marked: &marked}, nil, 300*time.Millisecond, time.Second, 3, nil)
 			a.redis = state
 			if scenario == "stale cache" {
 				a.db = testAdmission{paused: "a", secret: t.Name()}
 			}
 			a.cache = testAllocationCache{candidates: []redisstore.ServerConfig{
-				{ServerID: "a", GameID: "game", Region: "r", Status: "online", IsApproved: true, HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/first"},
-				{ServerID: "b", GameID: "game", Region: "r", Status: "online", IsApproved: true, HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/second"},
+				{ServerID: "a", GameID: "game", Region: "r", IsOnline: true, IsApproved: true, HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/first"},
+				{ServerID: "b", GameID: "game", Region: "r", IsOnline: true, IsApproved: true, HealthURL: srv.URL + "/health", AcceptURL: srv.URL + "/second"},
 			}}
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			got, err := a.Allocate(ctx, AllocateRequest{GameID: "game", Region: "r", MatchID: "match"})
+			req := AllocateRequest{GameID: "game", Region: "r", MatchID: "match"}
+			if scenario == "custom timeout" {
+				got, err := a.AllocateCustomMatch(ctx, req)
+				if got != nil || !errors.Is(err, ErrCustomMatchAllocationUnknown) || len(seen) != 1 || <-seen != "/first" {
+					t.Fatal("expected unknown allocation with no retry", err)
+				}
+				if len(marked) != 1 || marked[0] != "a" || len(state.failures)+len(state.cooldowns) != 0 {
+					t.Fatal("custom timeout must only mark a as unresponsive")
+				}
+				return
+			}
+			got, err := a.Allocate(ctx, req)
 			if err != nil || got == nil || got.Server.ServerID != "b" || (scenario != "stale cache" && (len(seen) != 2 || <-seen != "/first")) || len(seen) != 1 || <-seen != "/second" {
 				t.Fatal("expected allocation on b", err)
 			}
@@ -91,8 +105,8 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 				t.Fatal("only accepted server should reset failures")
 			}
 			if scenario == "timeout" {
-				if len(state.failures) != 1 || state.failures[0] != "a" || len(state.cooldowns) != 1 || state.cooldowns[0] != "a" {
-					t.Fatal("timeout must penalize a once")
+				if len(marked) != 1 || marked[0] != "a" || len(state.failures)+len(state.cooldowns) != 0 {
+					t.Fatal("timeout must only mark a as unresponsive")
 				}
 			} else if len(state.failures)+len(state.cooldowns) != 0 {
 				t.Fatal("unexpected penalty")
@@ -105,9 +119,17 @@ type testAdmission struct {
 	ServerStore
 	paused string
 	secret string
+	marked *[]string
 }
 
-func (s testAdmission) ServerSecret(context.Context, string) (string, error) { return s.secret, nil }
+func (s testAdmission) GetGameServer(_ context.Context, id string) (*postgres.GameServer, error) {
+	return &postgres.GameServer{ServerID: id, ServerSecret: s.secret}, nil
+}
+
+func (s testAdmission) SetServerUnresponsive(_ context.Context, server *postgres.GameServer, _ bool) (bool, error) {
+	*s.marked = append(*s.marked, server.ServerID)
+	return false, nil
+}
 
 func (s testAdmission) WithAdmission(ctx context.Context, id, game, region, url string, send func(context.Context)) (bool, error) {
 	if id == s.paused {

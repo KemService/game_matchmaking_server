@@ -33,4 +33,4 @@ Khai báo các URL HTTPS đầy đủ khi đăng ký lần đầu. Admin API g�
 - `/internal/lifecycle/stop` dừng phần xử lý game và giữ API điều khiển hoạt động.
 - `/internal/lifecycle/reset` khởi động lại phần xử lý game, giữ cấu hình và dữ liệu lưu trữ.
 
-Kiểm tra Bearer token như với drain. Trả HTTP 204 hoặc HTTP 200 với `{"success":true}` khi xác nhận. Giữ nguyên cờ tạm dừng nhận trận. Nếu trận đang chạy không thể kết thúc an toàn, từ chối lệnh bằng HTTP 409.
+Kiểm tra Bearer token như với drain. Trả HTTP 204 hoặc HTTP 200 với `{"success":true}` khi xác nhận. Giữ nguyên cờ tạm dừng nhận trận. Stop và Reset được xác nhận sẽ đặt server offline và bật cờ `unresponsive`. Nếu Game Server đã báo `/online` hợp lệ từ khi lệnh bắt đầu, phản hồi Stop hoặc Reset đến sau giữ nguyên trạng thái của thông báo online. Nếu trận đang chạy không thể kết thúc an toàn, từ chối lệnh bằng HTTP 409.

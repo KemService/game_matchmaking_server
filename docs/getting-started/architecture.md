@@ -15,8 +15,7 @@ flowchart LR
 
     subgraph cluster [Cụm Docker Compose]
         frontend["frontend<br/>WebSocket /ws/matchmaking"]
-        adminweb["admin-web<br/>Nginx + React"]
-        adminapi["admin-api"]
+        admin["admin<br/>Go + React"]
         omcore["om-core<br/>Open Match 2"]
         mmf["mmf"]
         director["director"]
@@ -25,19 +24,18 @@ flowchart LR
     end
 
     client --> frontend
-    browser --> adminweb
-    adminweb --> adminapi
+    browser --> admin
     frontend --> usersvc
     frontend --> omcore
     director --> omcore
     omcore --> mmf
     frontend --> redis
     director --> redis
-    adminapi --> redis
-    adminapi --> postgres
+    admin --> redis
+    admin --> postgres
     director --> gs
-    adminapi --> gs
-    gs -->|"tự đăng ký"| adminweb
+    admin --> gs
+    gs -->|"tự đăng ký"| admin
     client -.->|"vào phòng với join_token"| gs
 ```
 
@@ -54,39 +52,38 @@ Luồng chính:
 
 ## Các container
 
-`docker compose up -d` chạy 8 container:
+`docker compose up -d` chạy 7 container:
 
 | Container | Vai trò | Cổng mở ra host |
 |---|---|---|
 | `postgres` | PostgreSQL 16. Lưu tài khoản admin, game, Registration Key, máy chủ game và audit log. | Không |
 | `redis` | Redis 7. Lưu ticket của Open Match 2, cache cấu hình, session Admin, rate limit, cooldown và Pub/Sub. | Không |
 | `om-core` | Open Match 2. Quản lý ticket và gọi `mmf`. | Không |
-| `admin-api` | REST API quản trị `/api/admin/*` và API tự đăng ký `/api/internal/servers/*`. Chạy migration và tạo tài khoản root đầu tiên. | Không |
-| `admin-web` | Nginx phục vụ trang Admin và chuyển tiếp `/api/` sang `admin-api`. | `127.0.0.1:8081` |
+| `admin` | Phục vụ trang Admin, REST API quản trị `/api/admin/*` và API tự đăng ký `/api/internal/servers/*`. Chạy migration và tạo tài khoản root đầu tiên. | `127.0.0.1:8081` |
 | `mmf` | Áp dụng luật ghép trận theo cấu hình mode của từng game. | Không |
 | `director` | Chạy vòng lặp ghép trận, chọn Game Logic Server, sinh `join_token` và gửi kết quả cho client. | Không |
 | `frontend` | WebSocket cho Game Client tại `/ws/matchmaking`. | `8080` |
 
-Cổng của `frontend` đổi bằng `FRONTEND_PORT`. Địa chỉ bind và cổng của `admin-web` đổi bằng `ADMIN_WEB_BIND` và `ADMIN_WEB_PORT`.
+Cổng của `frontend` đổi bằng `FRONTEND_PORT`. Địa chỉ bind và cổng host của `admin` đổi bằng `ADMIN_WEB_BIND` và `ADMIN_WEB_PORT`. Cổng trong container đổi bằng `ADMIN_INTERNAL_PORT`.
 
 ## Cấu trúc thư mục
 
 ```text
 game_matchmaking_server/
 ├── cmd/
-│   ├── admin-api/             # API quản trị và API tự đăng ký
+│   ├── admin/             # Điểm khởi chạy dịch vụ Admin
 │   ├── director/              # Vòng lặp ghép trận và chọn máy chủ
 │   ├── frontend/              # WebSocket cho Game Client
 │   └── mmf/                   # Luật ghép trận
 ├── internal/                  # Package dùng chung của các dịch vụ Go
+│   └── admin/                 # API quản trị, API tự đăng ký và phục vụ giao diện
+│       └── web/               # Mã nguồn React, TypeScript và Vite
 ├── migrations/
 │   ├── 001_init.sql           # Schema PostgreSQL
-│   └── embed.go               # Nhúng migration vào binary admin-api
-├── web/
-│   └── admin/                 # Trang Admin: React + TypeScript + Vite + Nginx
+│   └── embed.go               # Nhúng migration vào binary admin
 ├── docs/                      # Tài liệu hướng dẫn sử dụng
 ├── .env.example               # Mẫu biến môi trường
-├── Dockerfile                 # Build frontend, admin-api, mmf, director
+├── Dockerfile                 # Build frontend, admin, mmf, director
 ├── docker-compose.yml
 ├── Makefile
 ├── LICENSE                    # Apache-2.0

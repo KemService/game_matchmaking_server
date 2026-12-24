@@ -4,7 +4,7 @@
 
 ## Cập nhật cấu hình nóng
 
-Khi Admin tạo, sửa hoặc xóa game, hoặc khi danh sách máy chủ game thay đổi, `admin-api` lưu thay đổi vào PostgreSQL, cập nhật cache trên Redis và gửi thông báo thay đổi cấu hình.
+Khi Admin tạo, sửa hoặc xóa game, hoặc khi danh sách máy chủ game thay đổi, `admin` lưu thay đổi vào PostgreSQL, cập nhật cache trên Redis và gửi thông báo thay đổi cấu hình.
 
 `frontend`, `mmf` và `director` nhận thông báo và cập nhật cache trong bộ nhớ. Các dịch vụ này cũng đọc lại toàn bộ cache từ Redis mỗi `CONFIG_RESYNC_INTERVAL_SEC` giây, để phục hồi nếu bỏ lỡ một thông báo.
 

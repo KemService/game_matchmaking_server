@@ -29,12 +29,13 @@ var ErrURLNotAllowed = errors.New("URL host is not in REGISTRATION_ALLOWED_CONTR
 
 // HealthResult là kết quả kiểm tra còn sống, khớp kiểu HealthResult của API.
 type HealthResult struct {
-	Metrics    *HealthMetrics `json:"metrics,omitempty"`
-	OK         bool           `json:"ok"`
-	CheckedAt  time.Time      `json:"checked_at"`
-	LatencyMS  int64          `json:"latency_ms"`
-	HTTPStatus *int           `json:"http_status"`
-	Error      *string        `json:"error"`
+	Unresponsive bool           `json:"-"`
+	Metrics      *HealthMetrics `json:"metrics,omitempty"`
+	OK           bool           `json:"ok"`
+	CheckedAt    time.Time      `json:"checked_at"`
+	LatencyMS    int64          `json:"latency_ms"`
+	HTTPStatus   *int           `json:"http_status"`
+	Error        *string        `json:"error"`
 }
 
 type HealthMetrics struct {
@@ -123,7 +124,10 @@ func ResolveAllowed(ctx context.Context, u *url.URL, cidrs []string) ([]netip.Ad
 	} else {
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
-			return nil, fmt.Errorf("cannot resolve URL host")
+			if errors.Is(err, context.Canceled) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("cannot resolve URL host: %w", ErrUnresponsive)
 		}
 		addrs = ips
 	}
@@ -226,6 +230,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 
 	client, err := c.pinnedClient(ctx, u)
 	if err != nil {
+		res.Unresponsive = errors.Is(err, ErrUnresponsive)
 		return fail(err.Error())
 	}
 	defer client.CloseIdleConnections()
@@ -240,6 +245,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
+		res.Unresponsive = !errors.Is(err, context.Canceled)
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout") {
 			return fail("health check timed out")
 		}
@@ -251,6 +257,7 @@ func (c *Checker) Check(ctx context.Context, healthURL string) HealthResult {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxHealthBody+1))
 	elapsed := time.Since(start)
 	if err != nil {
+		res.Unresponsive = !errors.Is(err, context.Canceled)
 		return fail("cannot read health response")
 	}
 	if status != http.StatusOK {
@@ -338,7 +345,7 @@ func (c *Checker) control(ctx context.Context, field, endpoint, method string, b
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, requestFailure(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -348,7 +355,7 @@ func (c *Checker) control(ctx context.Context, field, endpoint, method string, b
 	if int64(len(data)) > limit {
 		return nil, 0, errors.New("response too large")
 	}
-	return data, res.StatusCode, err
+	return data, res.StatusCode, requestFailure(err)
 }
 
 // WithSecret creates a checker for a single Game Logic Server.
@@ -368,8 +375,20 @@ func (c *Checker) Verify(ctx context.Context, healthURL, code, secret string) er
 		return err
 	}
 	_, status, err := c.WithSecret(code).control(ctx, "verify_url", u.String(), http.MethodPost, body, maxHealthBody)
+	if errors.Is(err, ErrUnresponsive) {
+		return err
+	}
 	if err != nil || status != http.StatusNoContent {
 		return errors.New("verification not acknowledged")
 	}
 	return nil
+}
+
+var ErrUnresponsive = errors.New("game server connection failed")
+
+func requestFailure(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return errors.Join(ErrUnresponsive, err)
 }

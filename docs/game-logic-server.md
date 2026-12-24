@@ -23,7 +23,8 @@ Game có thể khai báo thêm `start_url`, `stop_url` và `reset_url` để b�
 |---|---|
 | Đăng ký lần đầu | `POST /api/internal/servers/register` |
 | Khởi động lại | `POST /api/internal/servers/online` |
-| Tắt êm | `POST /api/internal/servers/deregister` |
+| Tắt tạm thời | `POST /api/internal/servers/offline` |
+| Hủy đăng ký | `POST /api/internal/servers/deregister` |
 
 **Lưu thông tin xác thực bền vững.** Tạo mã xác nhận trước khi đăng ký và lưu mã bí mật nhận được từ API xác thực. Khi khởi động lại, dùng mã bí mật gọi `/online`. Matchmaking giữ `server_id` nội bộ. Xem [hợp đồng đăng ký và xác thực](game-logic-server/registration.md).
 

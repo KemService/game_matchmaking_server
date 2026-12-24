@@ -57,4 +57,10 @@ Content-Type: application/json
 
 ## Báo đã bật hoặc tắt
 
-Sau khi khởi động lại, gọi `POST /api/internal/servers/online`. Khi tắt êm, gọi `POST /api/internal/servers/deregister`. Cả hai endpoint nhận `Authorization: Bearer <server_secret>`, không cần body, và trả `204 No Content` khi thành công. Matchmaking xác định bản ghi từ mã bí mật. Gọi `/online` khi khởi động lại, giữ luồng đăng ký cho lần tạo bản ghi đầu tiên.
+Các endpoint dưới đây nhận `Authorization: Bearer <server_secret>`, không cần body và trả `204 No Content` khi thành công. Matchmaking xác định bản ghi từ mã bí mật.
+
+- `POST /api/internal/servers/online` dùng khi Game Server đã sẵn sàng sau khi khởi động hoặc Reset. Endpoint đặt `is_online=true` và xóa cờ `unresponsive`.
+- `POST /api/internal/servers/offline` dùng khi tắt tạm thời. Endpoint đặt `is_online=false`, bật cờ `unresponsive` và giữ đăng ký hiện có.
+- `POST /api/internal/servers/deregister` xóa đăng ký. Có thể gọi trực tiếp khi online hoặc offline. Credential cũ mất hiệu lực và Game Server phải đăng ký lại.
+
+Nếu client đang dùng `/deregister` để tắt êm, chuyển luồng đó sang `/offline` cùng đợt nâng cấp Matchmaking Server.

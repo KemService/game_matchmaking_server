@@ -20,9 +20,9 @@ Ba số nguyên không âm bắt buộc `active_matches`, `player_count`, `bot_c
 
 Game Logic Server không gửi heartbeat. Hệ thống biết máy chủ không còn dùng được qua các lần kiểm tra khi cần cấp phòng:
 
-1. Khi cần cấp phòng, `director` chọn các máy chủ `online` đã duyệt và không tạm dừng cùng `game_id` và `region`, bỏ máy chủ đang cooldown, rồi thử theo thứ tự `server_id`.
+1. Khi cần cấp phòng, `director` chọn các máy chủ `is_online=true`, `unresponsive=false`, đã duyệt và không tạm dừng cùng `game_id` và `region`, bỏ máy chủ đang cooldown, rồi thử theo thứ tự `server_id`.
 2. `director` xác nhận quyền nhận trận trong PostgreSQL trước khi gọi `POST <accept_url>`. Nếu máy chủ trả `SERVER_FULL` hoặc `DRAINING`, Director thử máy chủ tiếp theo mà không phạt. Khi hết thời gian chờ, Director ghi nhận lỗi rồi thử máy chủ tiếp theo với cùng `match_id` nếu còn thời gian. Máy chủ đã nhận trận nhưng mất phản hồi cần tự dọn trận không có người tham gia.
-3. Nếu Accept thất bại theo cách bị coi là máy chủ đã chết, máy chủ bị đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây, và bộ đếm lỗi liên tiếp tăng thêm 1. Trong thời gian cooldown, máy chủ bị bỏ qua.
+3. Nếu Accept thất bại và thuộc nhóm lỗi tính cooldown, máy chủ bị đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây, và bộ đếm lỗi liên tiếp tăng thêm 1. Trong thời gian cooldown, máy chủ bị bỏ qua. Lỗi kết nối hoặc hết thời gian chờ chỉ bật `unresponsive`.
 4. Khi máy chủ đang `online` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
 5. Máy chủ tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
 
@@ -30,4 +30,4 @@ Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi Pi
 
 ## Trạng thái máy chủ
 
-Lần xác thực thành công đầu tiên đưa máy chủ lên online. Sau khi khởi động lại, máy chủ gọi `POST /api/internal/servers/online` bằng mã đã lưu. Ping và Start không tự đổi trạng thái. Stop và Reset thành công chuyển máy chủ sang offline. Sau Reset, tiến trình mới dùng lại mã đã lưu để báo đã bật. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis.
+Lần xác thực thành công đầu tiên đưa máy chủ lên online. Sau khi khởi động lại, máy chủ gọi `POST /api/internal/servers/online` bằng mã đã lưu. Ping và Start không tự đổi trạng thái. Stop và Reset thành công chuyển máy chủ sang offline. Sau Reset, tiến trình mới dùng lại mã đã lưu để báo đã bật. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis. Cờ `unresponsive` được lưu trong PostgreSQL và chặn cấp trận đến khi Ping thủ công thành công hoặc Game Server báo `/online` hợp lệ.

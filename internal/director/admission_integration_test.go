@@ -46,14 +46,14 @@ func TestTwoDirectorsDrain(t *testing.T) {
 	defer srv.Close()
 	cache := testAllocationCache{}
 	for _, suffix := range []string{"a", "b"} {
-		s, err := repo.CreateGameServer(ctx, postgres.GameServer{GameID: id, ServerID: id + suffix, Region: "test", Status: "online", IsApproved: true, HealthURL: srv.URL + "/health/" + suffix, DrainURL: srv.URL + "/drain/" + suffix, ResumeURL: srv.URL + "/resume/" + suffix, ConfigURL: srv.URL + "/config/" + suffix, AcceptURL: srv.URL + "/" + suffix})
+		s, err := repo.CreateGameServer(ctx, postgres.GameServer{GameID: id, ServerID: id + suffix, Region: "test", IsOnline: true, IsApproved: true, HealthURL: srv.URL + "/health/" + suffix, DrainURL: srv.URL + "/drain/" + suffix, ResumeURL: srv.URL + "/resume/" + suffix, ConfigURL: srv.URL + "/config/" + suffix, AcceptURL: srv.URL + "/" + suffix})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET server_secret=$2,verified_at=now() WHERE server_id=$1`, s.ServerID, id+suffix); err != nil {
 			t.Fatal(err)
 		}
-		cache.candidates = append(cache.candidates, redisstore.ServerConfig{GameID: id, ServerID: s.ServerID, Region: s.Region, AcceptURL: s.AcceptURL, Status: s.Status, IsApproved: s.IsApproved})
+		cache.candidates = append(cache.candidates, redisstore.ServerConfig{GameID: id, ServerID: s.ServerID, Region: s.Region, AcceptURL: s.AcceptURL, IsOnline: s.IsOnline, IsApproved: s.IsApproved})
 	}
 	makeDirector := func() *Allocator {
 		a := NewAllocator(nil, nil, repo, nil, time.Second, time.Second, 3, nil)

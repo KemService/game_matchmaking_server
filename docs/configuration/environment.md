@@ -78,8 +78,11 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 
 | Biến | Mặc định | Mô tả |
 |---|---|---|
-| `ADMIN_WEB_BIND` | `127.0.0.1` | Địa chỉ host mà cổng `admin-web` bind vào. Giữ trên localhost và đặt reverse proxy có TLS hoặc VPN phía trước |
-| `ADMIN_WEB_PORT` | `8081` | Cổng của trang Admin trên host |
+| `ADMIN_WEB_BIND` | `127.0.0.1` | Địa chỉ bind trên host cho giao diện và API Admin. Giữ trên localhost và đặt reverse proxy có TLS hoặc VPN phía trước |
+| `ADMIN_WEB_PORT` | `8081` | Cổng host dùng chung cho giao diện và API Admin |
+| `ADMIN_INTERNAL_PORT` | `8082` | Cổng mà service `admin` lắng nghe trong container, dùng chung cho giao diện và API |
+| `ADMIN_WEB_DIR` | Trống khi chạy Go trực tiếp | Thư mục chứa bản build React, ví dụ `internal/admin/web/dist`. Image Docker đặt sẵn `/app/admin-ui` |
+| `GAME_SERVER_API_BASE_URL` | địa chỉ đang mở trang Admin | Địa chỉ HTTP(S) mà Game Logic Server có thể truy cập, gồm giao thức, hostname và cổng nếu cần. Tab **Registration Keys** dùng giá trị này để tạo bốn URL sao chép |
 | `ADMIN_INIT_USER` | `admin` | Tên đăng nhập của tài khoản root đầu tiên |
 | `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu của tài khoản root đầu tiên, tối thiểu 8 ký tự |
 | `ADMIN_SESSION_TTL_MIN` | `720` | Thời hạn phiên đăng nhập Admin, tính bằng phút. Được gia hạn khi sử dụng |
@@ -88,6 +91,8 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `ADMIN_LOGIN_WINDOW_SEC` | `900` | Khoảng thời gian tính số lần đăng nhập sai, tính bằng giây |
 
 Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản Admin nào. Đổi `ADMIN_INIT_PASSWORD` sau đó không thay đổi mật khẩu đã lưu.
+
+Có thể để trống `GAME_SERVER_API_BASE_URL` khi build image và khởi động Admin lần đầu. Trang Admin sẽ tạo các URL API dựa trên địa chỉ đang mở trong trình duyệt. Nếu Game Logic Server cần dùng địa chỉ khác, điền địa chỉ đó vào `.env` rồi chạy `docker compose up -d admin` để áp dụng. Khi chạy Go trực tiếp, đặt biến trong môi trường của tiến trình `admin` trước khi khởi động lại.
 
 ### Game Logic Server
 

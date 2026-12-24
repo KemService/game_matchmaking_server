@@ -58,6 +58,8 @@
 
 Mặc định `AUTH_MODE=disabled`, nên có thể thử tìm trận khi chưa có `user_service`.
 
+Nếu nâng cấp từ bản Compose có container `admin-api` hoặc `admin-web`, chạy `docker compose up -d --build --remove-orphans` để dọn container cũ và chuyển cổng Admin sang `admin`.
+
 ## Truy cập
 
 | Dịch vụ | Địa chỉ mặc định |

@@ -201,7 +201,8 @@ func (c *Cache) Reload(ctx context.Context) error {
 					AdmissionPaused: s.AdmissionPaused,
 					HealthURL:       s.HealthURL,
 					AcceptURL:       s.AcceptURL,
-					Status:          s.Status,
+					IsOnline:        s.IsOnline,
+					Unresponsive:    s.Unresponsive,
 				})
 			}
 			if err := c.redis.RestoreServers(ctx, redisServers); err != nil {

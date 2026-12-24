@@ -112,7 +112,8 @@ CREATE TABLE game_servers (
     reset_url        TEXT NOT NULL DEFAULT '',
     admission_paused     BOOLEAN NOT NULL DEFAULT false,
     is_approved          BOOLEAN NOT NULL DEFAULT false,
-    status               TEXT NOT NULL DEFAULT 'offline',
+    is_online            BOOLEAN NOT NULL DEFAULT false,
+    unresponsive         BOOLEAN NOT NULL DEFAULT false,
     metadata_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     registration_key_id  UUID REFERENCES registration_keys (id) ON DELETE SET NULL,
     last_registered_at   TIMESTAMPTZ,
@@ -120,7 +121,6 @@ CREATE TABLE game_servers (
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT game_servers_server_id_format CHECK (server_id ~ '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'),
     CONSTRAINT game_servers_region_format CHECK (region ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
-    CONSTRAINT game_servers_status_check CHECK (status IN ('online', 'offline')),
     CONSTRAINT game_servers_health_url_format CHECK (health_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_accept_url_format CHECK (accept_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_metadata_is_object CHECK (jsonb_typeof(metadata_json) = 'object'),
@@ -132,8 +132,8 @@ CREATE TABLE game_servers (
     CONSTRAINT game_servers_reset_url_format CHECK (reset_url = '' OR reset_url ~ '^https?://[^/?#@]+(/[^?#]*)?$'),
     CONSTRAINT game_servers_distinct_commands CHECK (lower(rtrim(drain_url, '/')) <> lower(rtrim(resume_url, '/')))
 );
-CREATE INDEX game_servers_game_region_status_idx ON game_servers (game_id, region, status);
-CREATE INDEX game_servers_status_idx ON game_servers (status);
+CREATE INDEX game_servers_game_region_online_idx ON game_servers (game_id, region, is_online);
+CREATE INDEX game_servers_online_idx ON game_servers (is_online);
 CREATE UNIQUE INDEX game_servers_health_url_normalized_uq
     ON game_servers (lower(rtrim(btrim(health_url), '/')));
 CREATE UNIQUE INDEX game_servers_accept_url_normalized_uq

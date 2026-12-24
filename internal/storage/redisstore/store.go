@@ -131,7 +131,8 @@ type ServerConfig struct {
 	AdmissionPaused bool   `json:"admission_paused"`
 	HealthURL       string `json:"health_url"`
 	AcceptURL       string `json:"accept_url"`
-	Status          string `json:"status"`
+	IsOnline        bool   `json:"is_online"`
+	Unresponsive    bool   `json:"unresponsive"`
 }
 
 // ConfigChangedEvent là payload của mm:events:config.changed.
@@ -300,7 +301,7 @@ func (s *Store) RestoreServers(ctx context.Context, servers []ServerConfig) erro
 		}
 		fields[srv.ServerID] = data
 	}
-	// HSETNX từng field để không ghi đè field vừa được admin-api ghi.
+	// HSETNX từng field để không ghi đè field vừa được admin ghi.
 	pipe := s.client.TxPipeline()
 	for id, data := range fields {
 		pipe.HSetNX(ctx, KeyServers, id, data)

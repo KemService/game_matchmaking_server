@@ -39,7 +39,7 @@ func (r *Repo) VerifyServer(ctx context.Context, id string, timeout time.Duratio
 			return nil, err
 		}
 		s, err = scanGameServer(tx.QueryRow(ctx, `UPDATE game_servers
-  SET verified_at=now(), verification_code='', is_approved=true, status='online', updated_at=now()
+  SET verified_at=now(), verification_code='', is_approved=true, is_online=true, updated_at=now()
   WHERE server_id=$1 RETURNING `+gameServerColumns, id))
 	} else if !s.IsApproved {
 		s, err = scanGameServer(tx.QueryRow(ctx, `UPDATE game_servers SET is_approved=true, updated_at=now() WHERE server_id=$1 RETURNING `+gameServerColumns, id))
@@ -53,13 +53,13 @@ func (r *Repo) VerifyServer(ctx context.Context, id string, timeout time.Duratio
 	return s, nil
 }
 
-func (r *Repo) SetRegisteredServerStatus(ctx context.Context, secret, status string) (*GameServer, error) {
+func (r *Repo) SetRegisteredServerStatus(ctx context.Context, secret string, online bool) (*GameServer, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
-	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers SET status=$2,
- last_registered_at=CASE WHEN $2='online' THEN clock_timestamp() ELSE last_registered_at END,
+	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers SET is_online=$2, unresponsive=NOT $2,
+ last_registered_at=CASE WHEN $2 THEN clock_timestamp() ELSE last_registered_at END,
  updated_at=now()
- WHERE server_secret=$1 AND verified_at IS NOT NULL RETURNING `+gameServerColumns, secret, status))
+ WHERE server_secret=$1 AND verified_at IS NOT NULL RETURNING `+gameServerColumns, secret, online))
 }
 
 func (r *Repo) ServerSecret(ctx context.Context, id string) (string, error) {
@@ -68,4 +68,12 @@ func (r *Repo) ServerSecret(ctx context.Context, id string) (string, error) {
 	var secret string
 	err := r.db.Pool.QueryRow(ctx, `SELECT coalesce(server_secret,'') FROM game_servers WHERE server_id=$1`, id).Scan(&secret)
 	return secret, mapError(err)
+}
+
+func (r *Repo) DeregisterGameServer(ctx context.Context, secret string) (string, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	var id string
+	err := r.db.Pool.QueryRow(ctx, `DELETE FROM game_servers WHERE server_secret=$1 AND verified_at IS NOT NULL RETURNING server_id`, secret).Scan(&id)
+	return id, mapError(err)
 }

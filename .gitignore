@@ -51,7 +51,7 @@ dumps/
 bin/
 dist/
 node_modules/
-web/admin/dist/
+internal/admin/web/dist/
 *.log
 
 # Editor/IDE

@@ -17,7 +17,7 @@ secrets/
 # Dependencies and frontend build output
 node_modules
 **/node_modules
-web/admin/dist
+internal/admin/web/dist
 dist
 
 # Documentation and plans

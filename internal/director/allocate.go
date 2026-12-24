@@ -89,11 +89,11 @@ const (
 
 // ServerStore cập nhật trạng thái máy chủ trong PostgreSQL và ghi audit.
 type ServerStore interface {
-	ServerSecret(context.Context, string) (string, error)
+	SetServerUnresponsive(context.Context, *postgres.GameServer, bool) (bool, error)
 	WithAdmission(context.Context, string, string, string, string, func(context.Context)) (bool, error)
 	GetGameServer(ctx context.Context, serverID string) (*postgres.GameServer, error)
-	UpdateGameServerStatus(ctx context.Context, serverID, status string) (*postgres.GameServer, error)
-	ListAllGameServers(ctx context.Context) ([]postgres.GameServer, error)
+	UpdateGameServerStatus(ctx context.Context, serverID string, online bool) (*postgres.GameServer, error)
+	SyncGameServerSnapshot(context.Context, func(context.Context, []postgres.GameServer) (int64, error)) (int64, error)
 	InsertAuditLog(ctx context.Context, entry postgres.AuditLog) (int64, error)
 }
 
@@ -152,7 +152,7 @@ type Candidate struct {
 func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldown map[string]bool) []Candidate {
 	out := make([]Candidate, 0, len(all))
 	for _, s := range all {
-		if s.Status != "online" || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
+		if !s.IsOnline || s.Unresponsive || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
 			continue
 		}
 		if cooldown[s.ServerID] {
@@ -175,7 +175,7 @@ func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Ca
 	all := a.cache.Servers()
 	cooldown := make(map[string]bool)
 	for _, s := range all {
-		if s.Status != "online" || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
+		if !s.IsOnline || s.Unresponsive || !s.IsApproved || s.AdmissionPaused || s.GameID != gameID || s.Region != region {
 			continue
 		}
 		_, _, active, err := a.redis.Cooldown(ctx, s.ServerID)
@@ -217,10 +217,10 @@ func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig
 		}
 		return err
 	}
-	if current.Status != "online" {
+	if !current.IsOnline {
 		return nil
 	}
-	updated, err := a.db.UpdateGameServerStatus(ctx, srv.ServerID, "offline")
+	updated, err := a.db.UpdateGameServerStatus(ctx, srv.ServerID, false)
 	if err != nil {
 		return err
 	}
@@ -242,8 +242,8 @@ func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig
 	}
 
 	diff, err := json.Marshal(map[string]any{
-		"before":               map[string]string{"status": current.Status},
-		"after":                map[string]string{"status": "offline"},
+		"before":               map[string]bool{"is_online": current.IsOnline},
+		"after":                map[string]bool{"is_online": false},
 		"reason":               reason,
 		"consecutive_failures": failures,
 	})
@@ -266,32 +266,23 @@ func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig
 
 // syncServerCache ghi lại mm:cfg:servers từ PostgreSQL và tăng version.
 func (a *Allocator) syncServerCache(ctx context.Context) (int64, error) {
-	dbServers, err := a.listDBServers(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return a.redis.ReplaceServers(ctx, dbServers)
-}
-
-func (a *Allocator) listDBServers(ctx context.Context) ([]redisstore.ServerConfig, error) {
-	list, err := a.db.ListAllGameServers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]redisstore.ServerConfig, 0, len(list))
-	for _, s := range list {
-		out = append(out, redisstore.ServerConfig{
-			ServerID:        s.ServerID,
-			GameID:          s.GameID,
-			Region:          s.Region,
-			IsApproved:      s.IsApproved,
-			AdmissionPaused: s.AdmissionPaused,
-			HealthURL:       s.HealthURL,
-			AcceptURL:       s.AcceptURL,
-			Status:          s.Status,
-		})
-	}
-	return out, nil
+	return a.db.SyncGameServerSnapshot(ctx, func(ctx context.Context, list []postgres.GameServer) (int64, error) {
+		out := make([]redisstore.ServerConfig, 0, len(list))
+		for _, s := range list {
+			out = append(out, redisstore.ServerConfig{
+				ServerID:        s.ServerID,
+				GameID:          s.GameID,
+				Region:          s.Region,
+				IsApproved:      s.IsApproved,
+				AdmissionPaused: s.AdmissionPaused,
+				HealthURL:       s.HealthURL,
+				AcceptURL:       s.AcceptURL,
+				IsOnline:        s.IsOnline,
+				Unresponsive:    s.Unresponsive,
+			})
+		}
+		return a.redis.ReplaceServers(ctx, out)
+	})
 }
 
 // Allocate thử lần lượt các ứng viên. Trả về nil khi không có máy chủ nào cấp được phòng.
@@ -316,13 +307,35 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 		}
 		srv := c.Server
 		var result acceptResult
-		secret, err := a.db.ServerSecret(ctx, srv.ServerID)
-		if err != nil || secret == "" {
+		current, err := a.db.GetGameServer(ctx, srv.ServerID)
+		if err != nil || current.ServerSecret == "" {
 			continue
 		}
 		sent, err := a.db.WithAdmission(ctx, srv.ServerID, srv.GameID, srv.Region, srv.AcceptURL, func(locked context.Context) {
-			result = a.postAcceptWithSecret(locked, srv, req, secret)
+			result = a.postAcceptWithSecret(locked, srv, req, current.ServerSecret)
 		})
+		if sent && result.unresponsive {
+			stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			changed, stateErr := a.db.SetServerUnresponsive(stateCtx, current, true)
+			if stateErr == nil && changed {
+				var version int64
+				version, stateErr = a.syncServerCache(stateCtx)
+				if stateErr == nil {
+					stateErr = a.redis.PublishConfigChanged(stateCtx, redisstore.ConfigChangedEvent{Entity: "server", ServerID: srv.ServerID, Version: version})
+				}
+			}
+			cancel()
+			if stateErr != nil {
+				a.logger.Error("save server responsiveness failed", "server_id", srv.ServerID)
+				if !strict {
+					return nil, stateErr
+				}
+			}
+			if strict {
+				return nil, ErrCustomMatchAllocationUnknown
+			}
+			continue
+		}
 		if err != nil {
 			if !sent || result.outcome != acceptAccepted {
 				if strict && sent && !result.rejected {
@@ -379,15 +392,16 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 }
 
 type acceptResult struct {
-	outcome    acceptOutcome
-	host       string
-	port       int
-	ttl        *int64
-	acceptedAt time.Time
-	rejected   bool
-	errorCode  string
-	detail     string
-	status     int
+	unresponsive bool
+	outcome      acceptOutcome
+	host         string
+	port         int
+	ttl          *int64
+	acceptedAt   time.Time
+	rejected     bool
+	errorCode    string
+	detail       string
+	status       int
 }
 
 func classifyAccept(status int, body []byte) acceptResult {
@@ -436,7 +450,7 @@ func (a *Allocator) postAcceptWithSecret(ctx context.Context, srv redisstore.Ser
 
 	addrs, err := servers.ResolveAllowed(ctx, u, a.cidrs)
 	if err != nil {
-		return dead(err.Error())
+		return acceptResult{outcome: acceptDead, detail: err.Error(), unresponsive: errors.Is(err, servers.ErrUnresponsive)}
 	}
 	pinned := addrs[0].Unmap().String()
 	port := u.Port()
@@ -482,15 +496,12 @@ func (a *Allocator) postAcceptWithSecret(ctx context.Context, srv redisstore.Ser
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout") {
-			return dead("accept request timed out")
-		}
-		return dead("accept request connection failed")
+		return acceptResult{outcome: acceptDead, unresponsive: !errors.Is(err, context.Canceled)}
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAcceptBody+1))
 	if err != nil {
-		return dead("cannot read accept response")
+		return acceptResult{outcome: acceptDead, unresponsive: !errors.Is(err, context.Canceled)}
 	}
 	if len(data) > maxAcceptBody {
 		return dead("accept response is too large")

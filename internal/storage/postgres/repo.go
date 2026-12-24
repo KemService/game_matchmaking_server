@@ -126,7 +126,8 @@ type GameServer struct {
 	DrainURL          string
 	ResumeURL         string
 	AdmissionPaused   bool
-	Status            string
+	IsOnline          bool
+	Unresponsive      bool
 	Metadata          json.RawMessage
 	RegistrationKeyID *string
 	LastRegisteredAt  *time.Time
@@ -655,13 +656,13 @@ func (r *Repo) TouchRegistrationKey(ctx context.Context, id string, at time.Time
 // ---------------------------------------------------------------------------
 
 const gameServerColumns = `(SELECT name FROM games WHERE games.game_id=game_servers.game_id),server_id, game_id, region, is_approved, health_url, accept_url, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused,
-       status, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at, verification_code, coalesce(server_secret, ''), verified_at IS NOT NULL`
+       is_online, unresponsive, metadata_json, registration_key_id::text, last_registered_at, created_at, updated_at, verification_code, coalesce(server_secret, ''), verified_at IS NOT NULL`
 
 func scanGameServer(row pgx.Row) (*GameServer, error) {
 	var s GameServer
 	var metadata []byte
 	if err := row.Scan(&s.GameName, &s.ServerID, &s.GameID, &s.Region, &s.IsApproved, &s.HealthURL, &s.AcceptURL, &s.ConfigURL, &s.DrainURL, &s.ResumeURL, &s.StartURL, &s.StopURL, &s.ResetURL, &s.AdmissionPaused,
-		&s.Status, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt, &s.VerificationCode, &s.ServerSecret, &s.Verified); err != nil {
+		&s.IsOnline, &s.Unresponsive, &metadata, &s.RegistrationKeyID, &s.LastRegisteredAt, &s.CreatedAt, &s.UpdatedAt, &s.VerificationCode, &s.ServerSecret, &s.Verified); err != nil {
 		return nil, mapError(err)
 	}
 	s.Metadata = json.RawMessage(metadata)
@@ -678,11 +679,11 @@ func (r *Repo) CreateGameServer(ctx context.Context, s GameServer) (*GameServer,
 	}
 	created, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
 INSERT INTO game_servers (server_id, game_id, region, is_approved, health_url, accept_url,
-                          status, metadata_json, registration_key_id, last_registered_at, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused, verification_code)
+                          is_online, metadata_json, registration_key_id, last_registered_at, config_url, drain_url, resume_url, start_url, stop_url, reset_url, admission_paused, verification_code)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::uuid, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 RETURNING `+gameServerColumns,
 		s.ServerID, s.GameID, s.Region, s.IsApproved, s.HealthURL, s.AcceptURL,
-		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL, s.AdmissionPaused, s.VerificationCode))
+		s.IsOnline, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL, s.AdmissionPaused, s.VerificationCode))
 	if err != nil {
 		return nil, fmt.Errorf("create game server: %w", err)
 	}
@@ -743,13 +744,13 @@ func (r *Repo) UpdateGameServer(ctx context.Context, s GameServer) (*GameServer,
 	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
 UPDATE game_servers
 SET region = $2, health_url = $3, accept_url = $4,
-    status = $5, config_url = $9, drain_url = $10, resume_url = $11, start_url = $12, stop_url = $13, reset_url = $14,
+    is_online = $5, config_url = $9, drain_url = $10, resume_url = $11, start_url = $12, stop_url = $13, reset_url = $14,
     metadata_json = $6::jsonb, registration_key_id = $7::uuid,
     last_registered_at = $8, updated_at = now()
 WHERE server_id = $1
 RETURNING `+gameServerColumns,
 		s.ServerID, s.Region, s.HealthURL, s.AcceptURL,
-		s.Status, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL))
+		s.IsOnline, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL))
 	if err != nil {
 		return nil, fmt.Errorf("update game server: %w", err)
 	}
@@ -757,13 +758,13 @@ RETURNING `+gameServerColumns,
 }
 
 // UpdateGameServerStatus đổi trạng thái máy chủ.
-func (r *Repo) UpdateGameServerStatus(ctx context.Context, serverID, status string) (*GameServer, error) {
+func (r *Repo) UpdateGameServerStatus(ctx context.Context, serverID string, online bool) (*GameServer, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
 	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
-UPDATE game_servers SET status = $2, updated_at = now()
+UPDATE game_servers SET is_online = $2, updated_at = now()
 WHERE server_id = $1
-RETURNING `+gameServerColumns, serverID, status))
+RETURNING `+gameServerColumns, serverID, online))
 	if err != nil {
 		return nil, fmt.Errorf("update game server status: %w", err)
 	}
@@ -800,7 +801,7 @@ func (r *Repo) ListGameServers(ctx context.Context, f ServerFilter) ([]GameServe
 	_, size, offset := f.Page.normalize()
 	where := `WHERE ($1 = '' OR game_id = $1)
   AND ($2 = '' OR region = $2)
-  AND ($3 = '' OR status = $3 OR ($3 = 'verification_pending' AND server_secret IS NOT NULL AND verified_at IS NULL))`
+  AND ($3 = '' OR ($3 = 'online' AND is_online) OR ($3 = 'offline' AND NOT is_online) OR ($3 = 'verification_pending' AND server_secret IS NOT NULL AND verified_at IS NULL))`
 	args := []any{f.GameID, f.Region, f.Status}
 
 	var total int64
@@ -853,7 +854,7 @@ func (r *Repo) CountOnlineServers(ctx context.Context, gameID string) (int64, er
 	defer cancel()
 	var n int64
 	if err := r.db.Pool.QueryRow(ctx,
-		`SELECT count(*) FROM game_servers WHERE game_id = $1 AND status = 'online'`, gameID,
+		`SELECT count(*) FROM game_servers WHERE game_id = $1 AND is_online`, gameID,
 	).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count online servers: %w", mapError(err))
 	}
@@ -864,7 +865,7 @@ func (r *Repo) CountOnlineServers(ctx context.Context, gameID string) (int64, er
 func (r *Repo) CountServersByStatus(ctx context.Context) (map[string]int64, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
-	rows, err := r.db.Pool.Query(ctx, `SELECT status, count(*) FROM game_servers GROUP BY status`)
+	rows, err := r.db.Pool.Query(ctx, `SELECT CASE WHEN is_online THEN 'online' ELSE 'offline' END, count(*) FROM game_servers GROUP BY is_online`)
 	if err != nil {
 		return nil, fmt.Errorf("count servers by status: %w", mapError(err))
 	}
@@ -1076,7 +1077,7 @@ func (r *Repo) PauseAdmission(ctx context.Context, id string) (*GameServer, erro
 	defer cancel()
 	return scanGameServer(r.db.Pool.QueryRow(ctx, `UPDATE game_servers
  SET admission_paused=true, updated_at=now()
- WHERE server_id=$1 AND status='online'
+ WHERE server_id=$1 AND is_online
  RETURNING `+gameServerColumns, id))
 }
 
@@ -1089,7 +1090,7 @@ func (r *Repo) WithAdmission(ctx context.Context, id, game, region, endpoint str
 	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
 		var allowed bool
 		err := tx.QueryRow(ctx, `SELECT true FROM game_servers WHERE server_id=$1 AND game_id=$2 AND region=$3
- AND accept_url=$4 AND status='online' AND is_approved AND NOT admission_paused FOR SHARE`, id, game, region, endpoint).Scan(&allowed)
+ AND accept_url=$4 AND is_online AND NOT unresponsive AND is_approved AND NOT admission_paused FOR SHARE`, id, game, region, endpoint).Scan(&allowed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -1111,7 +1112,7 @@ func (r *Repo) CompleteAdmission(ctx context.Context, id string, paused bool, no
 	var saved *GameServer
 	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
 		current, err := scanGameServer(tx.QueryRow(ctx, `SELECT `+gameServerColumns+` FROM game_servers
- WHERE server_id=$1 AND status='online' FOR UPDATE`, id))
+ WHERE server_id=$1 AND is_online FOR UPDATE`, id))
 		if err != nil {
 			return err
 		}
@@ -1147,6 +1148,41 @@ func (r *Repo) SetServerApproval(ctx context.Context, id string, approved bool) 
 func (r *Repo) FinishStop(ctx context.Context, s *GameServer) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
-	_, err := r.db.Pool.Exec(ctx, `UPDATE game_servers SET status='offline',updated_at=now() WHERE server_id=$1 AND last_registered_at IS NOT DISTINCT FROM $2`, s.ServerID, s.LastRegisteredAt)
+	_, err := r.db.Pool.Exec(ctx, `UPDATE game_servers SET is_online=false,unresponsive=true,updated_at=now() WHERE server_id=$1 AND last_registered_at IS NOT DISTINCT FROM $2 AND created_at=$3`, s.ServerID, s.LastRegisteredAt, s.CreatedAt)
 	return err
+}
+
+func (r *Repo) SetServerUnresponsive(ctx context.Context, s *GameServer, value bool) (bool, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE game_servers SET unresponsive=$4, updated_at=now()
+ WHERE server_id=$1 AND last_registered_at IS NOT DISTINCT FROM $2 AND created_at=$3
+ AND unresponsive IS DISTINCT FROM $4 AND ($4 OR updated_at=$5)`, s.ServerID, s.LastRegisteredAt, s.CreatedAt, value, s.UpdatedAt)
+	return tag.RowsAffected() != 0, err
+}
+
+// SyncGameServerSnapshot serializes publication so an earlier snapshot cannot
+// replace newer lifecycle state in Redis.
+func (r *Repo) SyncGameServerSnapshot(ctx context.Context, publish func(context.Context, []GameServer) (int64, error)) (int64, error) {
+	const serverSnapshotLock int64 = 0x6d6d5f737276
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	var version int64
+	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, serverSnapshotLock); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT `+gameServerColumns+` FROM game_servers ORDER BY server_id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		list, err := collectServers(rows)
+		if err != nil {
+			return err
+		}
+		version, err = publish(ctx, list)
+		return err
+	})
+	return version, err
 }

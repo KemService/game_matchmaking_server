@@ -1,6 +1,6 @@
 # game_matchmaking_server
 
-Matchmaking Server dùng chung cho nhiều game, dựa trên Open Match 2. Repo gồm các dịch vụ Go `frontend`, `admin-api`, `mmf`, `director` và trang web Admin.
+Matchmaking Server dùng chung cho nhiều game, dựa trên Open Match 2. Repo gồm các dịch vụ Go `frontend`, `admin`, `mmf` và `director`. Dịch vụ `admin` phục vụ cả trang Admin và API.
 
 Game Client kết nối tới `frontend` qua WebSocket để tìm trận. Khi có trận, client nhận địa chỉ Game Logic Server và một `join_token` để vào phòng. Quản trị viên quản lý game, Registration Key và Game Logic Server trên trang Admin.
 
