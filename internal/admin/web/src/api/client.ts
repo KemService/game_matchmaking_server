@@ -152,6 +152,7 @@ export const api = {
     game_id?: string
     region?: string
     status?: string
+    unresponsive?: string
     page?: number
     page_size?: number
   }) => request<Page<GameServer>>(`${base}/servers${buildQuery(params)}`),

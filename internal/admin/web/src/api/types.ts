@@ -92,6 +92,7 @@ export interface GameServer {
   accept_url: string
   is_online: boolean
   unresponsive: boolean
+  unresponsive_since?: string | null
   metadata: Record<string, unknown>
   registration_key_id: string | null
   in_cooldown: boolean
@@ -122,11 +123,18 @@ export interface Overview {
     total: number
     by_status: Record<string, number>
     in_cooldown: number
+    in_unresponsive: number
   }
   cooldown_servers: {
     server_id: string
     game_id: string
     cooldown_until: string
+  }[]
+  unresponsive_servers: {
+    server_id: string
+    game_id: string
+    unresponsive_since: string | null
+    is_online: boolean
   }[]
   matches_created_total: number
   games: {

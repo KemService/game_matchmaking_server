@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { GameServer } from '../api/types'
 import { usePingCooldown } from '../pingCooldown'
-import { ErrorMessage, formatTime, Pagination } from '../components/Feedback'
+import { ErrorMessage, formatDurationSince, formatTime, Pagination } from '../components/Feedback'
 
 import { capacity, initialMonitoringRows, monitoringStats } from './monitoringState'
 
@@ -94,7 +94,11 @@ export function Monitoring() {
             const { server_id: id, last_health: h } = row
             const m = h?.ok ? h.metrics : undefined
             return <tr key={id}>
-              <td><strong>{id}</strong><div className="muted small">{row.is_online ? "online" : "offline"}{row.unresponsive && " · Không phản hồi"}</div></td>
+              <td>
+                <strong>{id}</strong>
+                <div className="muted small">{row.is_online ? "online" : "offline"}{row.unresponsive && " · Không phản hồi"}</div>
+                {row.unresponsive && <div className="muted small">Thời lượng unresponsive: {formatDurationSince(row.unresponsive_since)}</div>}
+              </td>
               <td>{row.game_id}<div className="muted small">{row.region}</div></td>
               <td>
                 <span className={!h ? 'muted' : h.ok ? 'text-ok' : 'text-error'}>

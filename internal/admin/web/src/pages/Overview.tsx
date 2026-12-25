@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { Overview as OverviewData } from '../api/types'
-import { ErrorMessage, StatusBadge, formatTime } from '../components/Feedback'
-import { Link } from '../router'
+import { ErrorMessage, StatusBadge, formatDurationSince, formatTime } from '../components/Feedback'
+import { Link, navigate } from '../router'
 
 const REFRESH_MS = 5000
 const statuses = ['online', 'offline']
@@ -64,6 +64,10 @@ export function Overview() {
             <div className="stat">
               <span className="stat-label">Máy chủ cooldown</span>
               <span className="stat-value">{data.servers.in_cooldown}</span>
+            </div>
+            <div className="stat">
+              <span className="stat-label">Máy chủ unresponsive</span>
+              <span className="stat-value">{data.servers.in_unresponsive}</span>
             </div>
             <div className="stat">
               <span className="stat-label">Game</span>
@@ -147,6 +151,62 @@ export function Overview() {
                       <td>{s.server_id}</td>
                       <td>{s.game_id}</td>
                       <td>{formatTime(s.cooldown_until)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="page-header">
+              <h2>Máy chủ đang Unresponsive</h2>
+              {data.servers.in_unresponsive > 0 && (
+                <Link to="/servers?unresponsive=true" className="btn">
+                  Xem tất cả trên trang Máy chủ
+                </Link>
+              )}
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Server ID</th>
+                    <th>Game</th>
+                    <th>Trạng thái</th>
+                    <th>Thời lượng unresponsive</th>
+                    <th>Từ lúc</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.unresponsive_servers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="empty">
+                        Không có máy chủ đang unresponsive
+                      </td>
+                    </tr>
+                  )}
+                  {data.unresponsive_servers.map((s) => (
+                    <tr key={s.server_id}>
+                      <td>{s.server_id}</td>
+                      <td>{s.game_id}</td>
+                      <td>
+                        <StatusBadge status={s.is_online ? 'online' : 'offline'} />
+                      </td>
+                      <td>{formatDurationSince(s.unresponsive_since)}</td>
+                      <td>{formatTime(s.unresponsive_since)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-small btn-primary"
+                          onClick={() =>
+                            navigate(`/servers?unresponsive=true&server_id=${encodeURIComponent(s.server_id)}`)
+                          }
+                        >
+                          Quản lý
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

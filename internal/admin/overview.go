@@ -26,17 +26,26 @@ type cooldownServer struct {
 	CooldownUntil string `json:"cooldown_until"`
 }
 
+type unresponsiveServer struct {
+	ServerID          string  `json:"server_id"`
+	GameID            string  `json:"game_id"`
+	UnresponsiveSince *string `json:"unresponsive_since"`
+	IsOnline          bool    `json:"is_online"`
+}
+
 type overviewResponse struct {
 	GeneratedAt        string          `json:"generated_at"`
 	QueuedPlayersTotal int             `json:"queued_players_total"`
 	Queues             []queueOverview `json:"queues"`
 	Servers            struct {
-		Total      int64            `json:"total"`
-		ByStatus   map[string]int64 `json:"by_status"`
-		InCooldown int              `json:"in_cooldown"`
+		Total          int64            `json:"total"`
+		ByStatus       map[string]int64 `json:"by_status"`
+		InCooldown     int              `json:"in_cooldown"`
+		InUnresponsive int              `json:"in_unresponsive"`
 	} `json:"servers"`
-	CooldownServers     []cooldownServer `json:"cooldown_servers"`
-	MatchesCreatedTotal int64            `json:"matches_created_total"`
+	CooldownServers     []cooldownServer     `json:"cooldown_servers"`
+	UnresponsiveServers []unresponsiveServer `json:"unresponsive_servers"`
+	MatchesCreatedTotal int64                `json:"matches_created_total"`
 	Games               struct {
 		Total    int64 `json:"total"`
 		Enabled  int64 `json:"enabled"`
@@ -48,9 +57,10 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := time.Now().UTC()
 	out := overviewResponse{
-		GeneratedAt:     formatTime(now),
-		Queues:          []queueOverview{},
-		CooldownServers: []cooldownServer{},
+		GeneratedAt:         formatTime(now),
+		Queues:              []queueOverview{},
+		CooldownServers:     []cooldownServer{},
+		UnresponsiveServers: []unresponsiveServer{},
 	}
 
 	waiting, err := a.redis.ListWaitingTickets(ctx)
@@ -143,6 +153,38 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Servers.InCooldown = len(out.CooldownServers)
+
+	flagged := make([]postgres.GameServer, 0)
+	for _, s := range allServers {
+		if s.Unresponsive {
+			flagged = append(flagged, s)
+		}
+	}
+	sort.Slice(flagged, func(i, j int) bool {
+		a, b := flagged[i].UnresponsiveSince, flagged[j].UnresponsiveSince
+		if a == nil && b == nil {
+			return flagged[i].ServerID < flagged[j].ServerID
+		}
+		if a == nil {
+			return false
+		}
+		if b == nil {
+			return true
+		}
+		if a.Equal(*b) {
+			return flagged[i].ServerID < flagged[j].ServerID
+		}
+		return a.Before(*b)
+	})
+	for _, s := range flagged {
+		out.UnresponsiveServers = append(out.UnresponsiveServers, unresponsiveServer{
+			ServerID:          s.ServerID,
+			GameID:            s.GameID,
+			UnresponsiveSince: formatTimePtr(s.UnresponsiveSince),
+			IsOnline:          s.IsOnline,
+		})
+	}
+	out.Servers.InUnresponsive = len(out.UnresponsiveServers)
 
 	matches, err := a.redis.MatchesCreated(ctx)
 	if err != nil {

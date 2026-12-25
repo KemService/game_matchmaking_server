@@ -14,7 +14,7 @@ Nếu PostgreSQL đã áp dụng `001_init` từ bản trước khi gộp schema
 | `admin_users` | Tài khoản Admin: tên đăng nhập, mật khẩu đã băm bằng Argon2id, vai trò root hoặc admin, trạng thái `pending`, `active` hoặc `disabled`, quyền `can_read` và `can_write` |
 | `games` | Game: `game_id`, `game_code`, tên, mô tả, trạng thái `enabled` hoặc `disabled`, và cấu hình mode trong `modes_json` |
 | `registration_keys` | Registration Key của từng game: tên, region giới hạn, giá trị băm SHA-256 của key, phần đầu và 4 ký tự cuối, tùy chọn tự duyệt, thời điểm thu hồi. Key gốc không được lưu |
-| `game_servers` | Game Logic Server: `server_id`, game, region, `is_approved`, `health_url`, `accept_url`, `drain_url`, `resume_url`, `config_url`, `start_url`, `stop_url`, `reset_url` (tùy chọn), `is_online`, `unresponsive`, `admission_paused` và metadata |
+| `game_servers` | Game Logic Server: `server_id`, game, region, `is_approved`, `health_url`, `accept_url`, `drain_url`, `resume_url`, `config_url`, `start_url`, `stop_url`, `reset_url` (tùy chọn), `is_online`, `unresponsive`, `unresponsive_since` (thời điểm bật cờ, NULL khi cờ tắt), `admission_paused` và metadata |
 | `audit_logs` | Nhật ký thao tác: tác nhân, hành động, đối tượng, thay đổi, IP và thời gian |
 
 Xóa một game sẽ xóa Registration Key và máy chủ của game đó.

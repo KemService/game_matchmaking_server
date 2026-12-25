@@ -5,7 +5,7 @@ import type { GameServer, HealthResult } from '../api/types'
 import { useCanWrite } from '../auth'
 import { usePingCooldown } from '../pingCooldown'
 import { capacity } from '../pages/monitoringState'
-import { ErrorMessage, Modal, Pagination, StatusBadge, SuccessMessage, formatTime } from './Feedback'
+import { ErrorMessage, Modal, Pagination, StatusBadge, SuccessMessage, formatDurationSince, formatTime } from './Feedback'
 
 function PingDetails({ health }: { health: HealthResult }) {
   const metrics = health.metrics
@@ -93,11 +93,21 @@ const labels = { start:'Start', stop:'Stop', reset:'Reset', delete:'Xóa server'
 type Action = keyof typeof labels
 const cooldown = (s:GameServer) => s.in_cooldown ? formatTime(s.cooldown_until) : '—'
 
-export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGameID?: string; showGameFilter?: boolean }) {
+export function ServersPanel({
+  fixedGameID,
+  showGameFilter = true,
+  initialUnresponsive = '',
+  initialServerID = '',
+}: {
+  fixedGameID?: string
+  showGameFilter?: boolean
+  initialUnresponsive?: string
+  initialServerID?: string
+}) {
   const canWrite = useCanWrite()
   const pingCooldown = usePingCooldown()
   const [configID, setConfigID] = useState<string | null>(null)
-  const [filters, setFilters] = useState({ game_id: fixedGameID ?? '', region: '', status: '' })
+  const [filters, setFilters] = useState({ game_id: fixedGameID ?? '', region: '', status: '', unresponsive: initialUnresponsive })
   const [applied, setApplied] = useState(filters)
   const [page, setPage] = useState(1)
   const [data, setData] = useState<{ items: GameServer[]; total: number; page_size: number }>({
@@ -115,6 +125,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
   const [pending, confirm] = useState<{action:Action; warning?:string; counts?:string}>()
   const server = data.items.find(s => s.server_id === selected)
   const [reloadKey, setReloadKey] = useState(0)
+  const openedDeepLink = useRef(false)
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), [])
 
@@ -126,6 +137,7 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
         game_id: fixedGameID ?? applied.game_id.trim(),
         region: applied.region.trim(),
         status: applied.status,
+        unresponsive: applied.unresponsive,
         page,
         page_size: PAGE_SIZE,
       })
@@ -144,6 +156,14 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
       cancelled = true
     }
   }, [applied, page, fixedGameID, reloadKey])
+
+  useEffect(() => {
+    if (openedDeepLink.current || !initialServerID || loading) return
+    if (data.items.some((s) => s.server_id === initialServerID)) {
+      select(initialServerID)
+      openedDeepLink.current = true
+    }
+  }, [data.items, initialServerID, loading])
 
   function applyFilters(event: FormEvent) {
     event.preventDefault()
@@ -242,17 +262,27 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
             ))}
           </select>
         </label>
+        <label>
+          Unresponsive
+          <select value={filters.unresponsive} onChange={(e) => setFilters({ ...filters, unresponsive: e.target.value })}>
+            <option value="">Tất cả</option>
+            <option value="true">Chỉ unresponsive</option>
+            <option value="false">Không unresponsive</option>
+          </select>
+        </label>
         <button type="submit" className="btn">Lọc</button>
       </form>
       <ErrorMessage message={error} />
       <div className="table-wrap">
         <table>
-          <thead><tr>{['Server_Id','Game','game_id','Region','Trạng thái','Cooldown','Thao tác'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+          <thead><tr>{['Server_Id','Game','game_id','Region','Trạng thái','Thời lượng unresponsive','Cooldown','Thao tác'].map(h => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>
-            {!data.items.length && <tr><td colSpan={7} className="empty">{loading ? 'Đang tải…' : 'Không có máy chủ nào'}</td></tr>}
+            {!data.items.length && <tr><td colSpan={8} className="empty">{loading ? 'Đang tải…' : 'Không có máy chủ nào'}</td></tr>}
             {data.items.map(s => <tr key={s.server_id}>
               <td className="mono">{s.server_id}</td><td>{s.game_name}</td><td>{s.game_id}</td><td>{s.region}</td>
-              <td>{s.verification_pending ? "Chờ xác thực" : <StatusBadge status={s.is_online ? "online" : "offline"} />}</td><td>{s.unresponsive ? "Không phản hồi" : cooldown(s)}</td>
+              <td>{s.verification_pending ? "Chờ xác thực" : <StatusBadge status={s.is_online ? "online" : "offline"} />}</td>
+              <td>{s.unresponsive ? formatDurationSince(s.unresponsive_since) : '—'}</td>
+              <td>{cooldown(s)}</td>
               <td><div className="actions">
                 {canWrite && <button className="btn btn-small" disabled={pingCooldown.remaining > 0 || (ping?.pending && ping.id === s.server_id)} onClick={()=>runPing(s.server_id)}>
                   {pingCooldown.remaining > 0 ? `Chờ ${pingCooldown.remaining}s` : 'Ping'}
@@ -289,6 +319,8 @@ export function ServersPanel({ fixedGameID, showGameFilter = true }: { fixedGame
             <dt>Game</dt><dd>{server.game_name}</dd>
             <dt>Region</dt><dd>{server.region}</dd>
             <dt>Không phản hồi</dt><dd>{server.unresponsive ? "Có" : "Không"}</dd>
+            <dt>Thời lượng unresponsive</dt><dd>{server.unresponsive ? formatDurationSince(server.unresponsive_since) : '—'}</dd>
+            <dt>Unresponsive từ lúc</dt><dd>{server.unresponsive ? formatTime(server.unresponsive_since) : '—'}</dd>
             <dt>Trạng thái</dt><dd><StatusBadge status={server.is_online ? "online" : "offline"}/></dd>
             <dt>Cooldown</dt><dd>{cooldown(server)}</dd>
           </dl>

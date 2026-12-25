@@ -151,3 +151,19 @@ export function formatTime(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString('vi-VN', { hour12: false })
 }
+
+export function formatDurationSince(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const elapsedMs = Date.now() - date.getTime()
+  const totalMinutes = Math.max(0, Math.floor(elapsedMs / 60000))
+  const days = Math.floor(totalMinutes / (60 * 24))
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60)
+  const minutes = totalMinutes % 60
+  const parts: string[] = []
+  if (days > 0) parts.push(`${days} ngày`)
+  if (hours > 0 || days > 0) parts.push(`${hours} giờ`)
+  parts.push(`${minutes} phút`)
+  return `đã ${parts.join(' ')}`
+}

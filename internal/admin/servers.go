@@ -31,6 +31,7 @@ type gameServerResponse struct {
 	AcceptURL           string          `json:"accept_url"`
 	IsOnline            bool            `json:"is_online"`
 	Unresponsive        bool            `json:"unresponsive"`
+	UnresponsiveSince   *string         `json:"unresponsive_since"`
 	Metadata            json.RawMessage `json:"metadata"`
 	RegistrationKeyID   *string         `json:"registration_key_id"`
 	InCooldown          bool            `json:"in_cooldown"`
@@ -65,6 +66,7 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 		AdmissionPaused:     s.AdmissionPaused,
 		IsOnline:            s.IsOnline,
 		Unresponsive:        s.Unresponsive,
+		UnresponsiveSince:   formatTimePtr(s.UnresponsiveSince),
 		Metadata:            metadata,
 		RegistrationKeyID:   s.RegistrationKeyID,
 		LastHealth:          json.RawMessage(`null`),
@@ -266,11 +268,19 @@ func (a *API) handleListServers(w http.ResponseWriter, r *http.Request) {
 		validationError(w, "status", "status is invalid")
 		return
 	}
+	unresponsive := q.Get("unresponsive")
+	switch unresponsive {
+	case "", "true", "false":
+	default:
+		validationError(w, "unresponsive", "unresponsive is invalid")
+		return
+	}
 	items, total, err := a.repo.ListGameServers(r.Context(), postgres.ServerFilter{
-		GameID: q.Get("game_id"),
-		Region: q.Get("region"),
-		Status: status,
-		Page:   page,
+		GameID:       q.Get("game_id"),
+		Region:       q.Get("region"),
+		Status:       status,
+		Unresponsive: unresponsive,
+		Page:         page,
 	})
 	if err != nil {
 		a.internalError(w, r, "list servers", err)

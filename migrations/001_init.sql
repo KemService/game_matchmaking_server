@@ -114,6 +114,7 @@ CREATE TABLE game_servers (
     is_approved          BOOLEAN NOT NULL DEFAULT false,
     is_online            BOOLEAN NOT NULL DEFAULT false,
     unresponsive         BOOLEAN NOT NULL DEFAULT false,
+    unresponsive_since   TIMESTAMPTZ,
     metadata_json        JSONB NOT NULL DEFAULT '{}'::jsonb,
     registration_key_id  UUID REFERENCES registration_keys (id) ON DELETE SET NULL,
     last_registered_at   TIMESTAMPTZ,
