@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type AnchorHTMLAttributes } from 'react'
 
 export const NAVIGATION_EVENT = 'app:navigation'
 
@@ -28,17 +28,12 @@ export function useLocation(): string {
 
 export function Link({
   to,
-  children,
-  className,
-}: {
-  to: string
-  children: ReactNode
-  className?: string
-}) {
+  ...props
+}: { to: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'onClick'>) {
   return (
     <a
+      {...props}
       href={to}
-      className={className}
       onClick={(event) => {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
           return
@@ -46,8 +41,6 @@ export function Link({
         event.preventDefault()
         navigate(to)
       }}
-    >
-      {children}
-    </a>
+    />
   )
 }

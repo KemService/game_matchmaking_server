@@ -99,7 +99,6 @@ export interface GameServer {
   registration_key_id: string | null
   in_cooldown: boolean
   cooldown_until: string | null
-  consecutive_failures: number
   last_health: HealthResult | null
   last_registered_at: string | null
   created_at: string

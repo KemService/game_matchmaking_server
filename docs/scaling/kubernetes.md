@@ -265,7 +265,7 @@ spec:
             - secretRef: { name: mm-secret }
           env:
             - { name: ADMIN_COOKIE_SECURE, value: "true" }
-            - { name: GAME_SERVER_API_BASE_URL, value: "https://mm-admin.internal.example.com" }
+            - { name: ADMIN_API_ADVERTISED_URL, value: "https://mm-admin.internal.example.com" }
           ports:
             - containerPort: 8082
           readinessProbe:

@@ -1,63 +1,32 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useState } from 'react'
+import { Eye, Gamepad2, Hash, Pencil, Plus, Power, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { Game, GameInput, Mode } from '../api/types'
-import { ConfirmDialog, ErrorMessage, Modal, Pagination, StatusBadge, formatTime } from '../components/Feedback'
-import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
+import { ConfirmDialog, ErrorMessage, StatusBadge, formatTime } from '../components/Feedback'
+import { FilterButtons, SelectFilter, TextFilter, useFilters } from '../components/filters'
 import { GameForm } from '../components/GameForm'
+import { Drawer, Facts, Identity, PageHeader, Row, Table } from '../components/ui'
+import { InfiniteFooter, useInfinite } from '../components/useInfinite'
 import { useCanWrite } from '../auth'
 import { Link, navigate } from '../router'
 
-const PAGE_SIZE = 20
-
 export function Games() {
   const canWrite = useCanWrite()
-  const [filters, setFilters] = useState({ q: '', status: '' })
-  const [applied, setApplied] = useState(filters)
-  const [page, setPage] = useState(1)
-  const [items, setItems] = useState<Game[]>([])
-  const [total, setTotal] = useState(0)
-  const [pageSize, setPageSize] = useState(PAGE_SIZE)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [reloadKey, setReloadKey] = useState(0)
+  const filters = useFilters()
+  const games = useInfinite(
+    useCallback((page: number) => api.listGames({ ...filters.params, page }), [filters.params]),
+    (game: Game) => game.game_id,
+  )
+  const [selected, setSelected] = useState<Game>()
   const [creating, setCreating] = useState(false)
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState('')
   const [deleting, setDeleting] = useState<Game | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [deleteError, setDeleteError] = useState('')
-  const [toggling, setToggling] = useState<string | null>(null)
-
-  const reload = useCallback(() => setReloadKey((k) => k + 1), [])
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    api
-      .listGames({ q: applied.q.trim(), status: applied.status, page, page_size: PAGE_SIZE })
-      .then((result) => {
-        if (cancelled) return
-        setItems(result.items ?? [])
-        setTotal(result.total)
-        setPageSize(result.page_size || PAGE_SIZE)
-        setError('')
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [applied, page, reloadKey])
-
-  function applyFilters(event: FormEvent) {
-    event.preventDefault()
-    setPage(1)
-    setApplied(filters)
-  }
+  const [toggling, setToggling] = useState(false)
+  const [error, setError] = useState('')
+  const current = games.items.find((g) => g.game_id === selected?.game_id) ?? selected
 
   async function create(body: GameInput) {
     setCreateBusy(true)
@@ -74,10 +43,11 @@ export function Games() {
   }
 
   async function toggle(game: Game) {
-    setToggling(game.game_id)
+    setToggling(true)
     setError('')
     try {
-      await api.updateGame(game.game_id, {
+      // Giữ bản API trả về để drawer đúng cả khi game rời khỏi bộ lọc.
+      setSelected(await api.updateGame(game.game_id, {
         game_code: game.game_code,
         name: game.name,
         description: game.description,
@@ -85,12 +55,12 @@ export function Games() {
         modes: game.modes,
         custom_match_modes: game.custom_match_modes,
         team_match_modes: game.team_match_modes,
-      })
-      reload()
+      }))
+      games.reload()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
-      setToggling(null)
+      setToggling(false)
     }
   }
 
@@ -101,7 +71,8 @@ export function Games() {
     try {
       await api.deleteGame(deleting.game_id)
       setDeleting(null)
-      reload()
+      setSelected(undefined)
+      games.reload()
     } catch (err) {
       setDeleteError(errorMessage(err))
     } finally {
@@ -110,105 +81,68 @@ export function Games() {
   }
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>Games</h1>
+    <>
+      <PageHeader icon={Gamepad2} title="Games">
+        <FilterButtons filters={filters}>
+          {(draft) => (
+            <>
+              <TextFilter draft={draft} name="q" label="Search" icon={Hash} placeholder="game_id or name" />
+              <SelectFilter draft={draft} name="status" label="Status" options={[['enabled', 'Enabled'], ['disabled', 'Disabled']]} />
+            </>
+          )}
+        </FilterButtons>
         {canWrite && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setCreateError('')
-              setCreating(true)
-            }}
-          >
-            + New game
+          <button type="button" className="button primary" onClick={() => { setCreateError(''); setCreating(true) }}>
+            <Plus size={16} />New game
           </button>
         )}
-      </div>
-      <form className="filters" onSubmit={applyFilters}>
-        <label>
-          Search
-          <input
-            value={filters.q}
-            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-            placeholder="game_id or name"
-          />
-        </label>
-        <label>
-          Status
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">All</option>
-            <option value="enabled">enabled</option>
-            <option value="disabled">disabled</option>
-          </select>
-        </label>
-        <button type="submit" className="btn">
-          Filter
-        </button>
-      </form>
+      </PageHeader>
 
-      <ErrorMessage message={error} />
+      <Table head={['Name', 'Game code', 'Solo modes', 'Status']}>
+        {games.items.map((game) => (
+          <Row key={game.game_id} onOpen={() => { setError(''); setSelected(game) }}>
+            <td><Identity icon={Gamepad2} name={game.name} sub={game.game_id} /></td>
+            <td><code>{game.game_code}</code></td>
+            <td>{game.modes?.length ?? 0}</td>
+            <td><StatusBadge status={game.status} /></td>
+          </Row>
+        ))}
+      </Table>
+      <InfiniteFooter list={games} empty={filters.active ? 'No games match these filters.' : 'No games yet.'} />
 
-      <CardList empty={items.length === 0} loading={loading} emptyText="No games yet">
-        {items.map((game) => {
-          const detail = `/games/${encodeURIComponent(game.game_id)}`
-          return (
-            <ExpandableCard
-              key={game.game_id}
-              name={game.name}
-              title={<Link to={detail}>{game.name}</Link>}
-              badges={<StatusBadge status={game.status} />}
-              subtitle={<span className="mono">{game.game_id}</span>}
-              facts={[['Game code', game.game_code], ['Solo modes', game.modes?.length ?? 0]]}
-              actions={
-                <>
-                  <Link to={detail} className="btn btn-small">
-                    {canWrite ? 'Edit' : 'View'}
-                  </Link>
-                  {canWrite && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        disabled={toggling === game.game_id}
-                        onClick={() => toggle(game)}
-                      >
-                        {game.status === 'enabled' ? 'Disable' : 'Enable'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-small btn-danger-outline"
-                        onClick={() => {
-                          setDeleteError('')
-                          setDeleting(game)
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </>
-              }
-            >
-              <Details items={[
-                ['Game ID', <span className="mono">{game.game_id}</span>],
-                ['Game code', game.game_code],
-                ['Description', game.description || '—'],
-                ['Created', formatTime(game.created_at)],
-                ['Updated', formatTime(game.updated_at)],
-                ['Solo Match modes', <ModeList modes={game.modes} />],
-                ['Custom Match modes', <ModeList modes={game.custom_match_modes} />],
-                ['Team Match modes', <ModeList modes={game.team_match_modes} />],
-              ]} />
-            </ExpandableCard>
-          )
-        })}
-      </CardList>
-      <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+      {current && (
+        <Drawer title={<><strong>{current.name}</strong><StatusBadge status={current.status} /></>} onClose={() => setSelected(undefined)}>
+          <div className="actions">
+            <Link to={`/games/${encodeURIComponent(current.game_id)}`} className="button primary">
+              {canWrite ? <><Pencil size={16} />Edit</> : <><Eye size={16} />View</>}
+            </Link>
+            {canWrite && (
+              <>
+                <button type="button" className="button" disabled={toggling} onClick={() => toggle(current)}>
+                  <Power size={16} />{current.status === 'enabled' ? 'Disable' : 'Enable'}
+                </button>
+                <button type="button" className="button danger" onClick={() => { setDeleteError(''); setDeleting(current) }}>
+                  <Trash2 size={16} />Delete
+                </button>
+              </>
+            )}
+          </div>
+          <ErrorMessage message={error} />
+          <Facts items={[
+            ['Game ID', <code>{current.game_id}</code>],
+            ['Game code', current.game_code],
+            ['Description', current.description || '—'],
+            ['Created', formatTime(current.created_at)],
+            ['Updated', formatTime(current.updated_at)],
+            ['Solo Match modes', <ModeList modes={current.modes} />],
+            ['Custom Match modes', <ModeList modes={current.custom_match_modes} />],
+            ['Team Match modes', <ModeList modes={current.team_match_modes} />],
+          ]} />
+        </Drawer>
+      )}
 
       {creating && (
-        <Modal title="New game" onClose={() => setCreating(false)} wide>
+        <Drawer wide title={<strong>New game</strong>} onClose={() => { if (!createBusy) setCreating(false) }}>
           <GameForm
             creating
             initial={{ game_id: '', game_code: '', name: '', description: '', status: 'enabled', modes: [] }}
@@ -218,7 +152,7 @@ export function Games() {
             onSubmit={create}
             onCancel={() => setCreating(false)}
           />
-        </Modal>
+        </Drawer>
       )}
 
       {deleting && (
@@ -237,7 +171,7 @@ export function Games() {
           onCancel={() => setDeleting(null)}
         />
       )}
-    </div>
+    </>
   )
 }
 

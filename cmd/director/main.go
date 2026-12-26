@@ -112,7 +112,6 @@ func run() error {
 		rdb, cache, repo, cfg.RegistrationAllowedControlCIDRs,
 		time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond,
 		time.Duration(cfg.ServerCooldownSec)*time.Second,
-		cfg.ServerOfflineFailureThreshold,
 		logger,
 	)
 	allocator.UserDataURL = cfg.UserDataURL

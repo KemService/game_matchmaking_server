@@ -9,15 +9,11 @@ export function Servers() {
   const initialServerID = params.get('server_id') ?? ''
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>Game Servers</h1>
-      </div>
-      <ServersPanel
-        key={`${initialUnresponsive}|${initialServerID}`}
-        initialUnresponsive={initialUnresponsive}
-        initialServerID={initialServerID}
-      />
-    </div>
+    <ServersPanel
+      key={`${initialUnresponsive}|${initialServerID}`}
+      heading="Game Servers"
+      initialUnresponsive={initialUnresponsive}
+      initialServerID={initialServerID}
+    />
   )
 }

@@ -16,7 +16,7 @@ import (
 
 type testAllocationState struct {
 	allocationState
-	failures, resets, cooldowns []string
+	cooldowns []string
 }
 
 func (s *testAllocationState) Cooldown(context.Context, string) (string, time.Duration, bool, error) {
@@ -26,15 +26,6 @@ func (s *testAllocationState) SetCooldown(_ context.Context, id, reason string, 
 	s.cooldowns = append(s.cooldowns, id)
 	return nil
 }
-func (s *testAllocationState) IncrementFailures(_ context.Context, id string) (int64, error) {
-	s.failures = append(s.failures, id)
-	return 1, nil
-}
-func (s *testAllocationState) ResetFailures(_ context.Context, id string) error {
-	s.resets = append(s.resets, id)
-	return nil
-}
-
 func (s *testAllocationState) SetMatchActive(context.Context, string, string) error { return nil }
 func (s *testAllocationState) ClearMatchActive(context.Context, string) error       { return nil }
 
@@ -46,7 +37,7 @@ type testAllocationCache struct {
 func (c testAllocationCache) Servers() []redisstore.ServerConfig { return c.candidates }
 
 func TestAllocateDirectAcceptFailover(t *testing.T) {
-	for _, scenario := range []string{"timeout", "custom timeout", "SERVER_FULL", "DRAINING", "stale cache"} {
+	for _, scenario := range []string{"timeout", "custom timeout", "SERVER_FULL", "DRAINING", "INTERNAL_ERROR", "stale cache"} {
 		t.Run(scenario, func(t *testing.T) {
 			seen := make(chan string, 4)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +69,7 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 			defer srv.Close()
 			state := &testAllocationState{}
 			var marked []string
-			a := NewAllocator(nil, nil, testAdmission{secret: t.Name(), marked: &marked}, nil, 300*time.Millisecond, time.Second, 3, nil)
+			a := NewAllocator(nil, nil, testAdmission{secret: t.Name(), marked: &marked}, nil, 300*time.Millisecond, time.Second, nil)
 			a.redis = state
 			if scenario == "stale cache" {
 				a.db = testAdmission{paused: "a", secret: t.Name()}
@@ -95,7 +86,7 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 				if got != nil || !errors.Is(err, ErrCustomMatchAllocationUnknown) || len(seen) != 1 || <-seen != "/first" {
 					t.Fatal("expected unknown allocation with no retry", err)
 				}
-				if len(marked) != 1 || marked[0] != "a" || len(state.failures)+len(state.cooldowns) != 0 {
+				if len(marked) != 1 || marked[0] != "a" || len(state.cooldowns) != 0 {
 					t.Fatal("custom timeout must only mark a as unresponsive")
 				}
 				return
@@ -104,15 +95,19 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 			if err != nil || got == nil || got.Server.ServerID != "b" || (scenario != "stale cache" && (len(seen) != 2 || <-seen != "/first")) || len(seen) != 1 || <-seen != "/second" {
 				t.Fatal("expected allocation on b", err)
 			}
-			if len(state.resets) != 1 || state.resets[0] != "b" {
-				t.Fatal("only accepted server should reset failures")
-			}
-			if scenario == "timeout" {
-				if len(marked) != 1 || marked[0] != "a" || len(state.failures)+len(state.cooldowns) != 0 {
+			switch scenario {
+			case "timeout":
+				if len(marked) != 1 || marked[0] != "a" || len(state.cooldowns) != 0 {
 					t.Fatal("timeout must only mark a as unresponsive")
 				}
-			} else if len(state.failures)+len(state.cooldowns) != 0 {
-				t.Fatal("unexpected penalty")
+			case "INTERNAL_ERROR":
+				if len(marked) != 1 || marked[0] != "a" || len(state.cooldowns) != 1 || state.cooldowns[0] != "a" {
+					t.Fatal("error response must mark a as unresponsive with a cooldown")
+				}
+			default:
+				if len(marked)+len(state.cooldowns) != 0 {
+					t.Fatal("unexpected penalty")
+				}
 			}
 		})
 	}

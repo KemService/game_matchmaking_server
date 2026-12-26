@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import { ErrorMessage } from './Feedback'
+import { Notice } from './ui'
 
 const endpoints = [
   ['register', 'Register'],
@@ -41,7 +42,7 @@ function EndpointURL({ path, label, base }: { path: string; label: string; base:
       <div className="api-url-controls">
         <input className="mono" readOnly value={url} ref={inputRef}
           onFocus={(event) => event.currentTarget.select()} id={inputId} />
-        <button type="button" className="btn" aria-label={`Copy ${label} URL`}
+        <button type="button" className="button" aria-label={`Copy ${label} URL`}
           onClick={copy}>
           Copy
         </button>
@@ -71,17 +72,17 @@ export function GameServerAPIURLs() {
     || /^127(?:\.\d{1,3}){3}$/.test(host) || host === '[::1]'
 
   return (
-    <section className="card" aria-labelledby="game-server-api-title">
+    <section className="panel section" aria-labelledby="game-server-api-title">
       <h2 id="game-server-api-title">Game Logic Server API</h2>
       <ErrorMessage message={error} />
       {configuredBase === undefined ? !error && <p role="status">Loading API address…</p> : (
         <>
           <p>{configuredBase ? 'API address from configuration.' : 'API address taken from the current admin page.'}</p>
           {isLoopback && (
-            <p className="alert alert-warning">
+            <Notice tone="warn">
               A Game Logic Server on another machine needs an API address it can reach.
-              Set that address with GAME_SERVER_API_BASE_URL.
-            </p>
+              Set that address with ADMIN_API_ADVERTISED_URL.
+            </Notice>
           )}
           {endpoints.map(([path, label]) => (
             <EndpointURL key={path} path={path} label={label} base={base} />

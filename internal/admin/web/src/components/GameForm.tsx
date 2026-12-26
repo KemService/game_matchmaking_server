@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { request, errorMessage } from '../api/client'
 import type { AlgorithmField, AlgorithmSchema, AlgorithmValue, GameInput, GameStatus, Mode } from '../api/types'
-import { ErrorMessage } from './Feedback'
+import { ErrorMessage, StatusBadge } from './Feedback'
+import { Notice } from './ui'
 
 const modeIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
 interface ModeDraft extends Omit<Mode, 'ready_check_timeout_sec'> {
@@ -338,7 +339,7 @@ export function GameForm({
       <fieldset className="form-fields" disabled={readOnly}>
       <div className="section-header">
         <h3>Modes ({modes.length})</h3>
-        <button type="button" className="btn btn-small" onClick={addMode} disabled={modes.length >= 50}>
+        <button type="button" className="button small" onClick={addMode} disabled={modes.length >= 50}>
           + Add mode
         </button>
       </div>
@@ -348,7 +349,7 @@ export function GameForm({
           onToggle={(event) => setModeOpen(mode.uid, event.currentTarget.open)}>
           <summary>
             {mode.display_name || 'New mode'}
-            <span className={`badge badge-${mode.enabled ? 'enabled' : 'disabled'}`}>{mode.enabled ? 'Enabled' : 'Disabled'}</span>
+            <StatusBadge status={mode.enabled ? 'enabled' : 'disabled'} />
             <span className="muted small">{[mode.mode_id, selectSchema(mode, schemas)?.name].filter(Boolean).join(' · ')}</span>
           </summary>
           <div className="mode-body">
@@ -399,7 +400,7 @@ export function GameForm({
           </div>
           {renderAlgorithmConfig(mode, index)}
           <div className="actions actions-end">
-            <button type="button" className="btn btn-small btn-danger-outline" onClick={() => removeMode(index)}>
+            <button type="button" className="button small danger" onClick={() => removeMode(index)}>
               Remove mode
             </button>
           </div>
@@ -411,18 +412,18 @@ export function GameForm({
       </div>
 
       {clientErrors.length > 0 && (
-        <div className="alert alert-error" role="alert">
+        <Notice tone="bad">
           <ul className="error-list">
             {clientErrors.map((err) => (
               <li key={err}>{err}</li>
             ))}
           </ul>
-        </div>
+        </Notice>
       )}
       <ErrorMessage message={apiError} />
       {schemaError && <div>
         <ErrorMessage message={schemaError} />
-        <button type="button" className="btn" onClick={() => {
+        <button type="button" className="button" onClick={() => {
           setSchemaError('')
           setSchemaAttempt((attempt) => attempt + 1)
         }}>Reload algorithms</button>
@@ -430,11 +431,11 @@ export function GameForm({
 
       {!readOnly && (
         <div className="actions save-bar">
-          <button type="submit" className="btn btn-primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0 || teamMatchSchemas.length === 0}>
+          <button type="submit" className="button primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0 || teamMatchSchemas.length === 0}>
             {busy ? 'Saving…' : submitLabel}
           </button>
           {onCancel && (
-            <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+            <button type="button" className="button" onClick={onCancel} disabled={busy}>
               Cancel
             </button>
           )}

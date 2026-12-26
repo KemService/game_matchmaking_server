@@ -29,7 +29,7 @@ Redis lưu trạng thái tạm thời:
 - Cache cấu hình game và máy chủ game, được đồng bộ từ PostgreSQL.
 - Khóa giới hạn mỗi người chơi một ticket cho mỗi game.
 - Phiên đăng nhập Admin, số lần đăng nhập sai và bộ đếm rate limit.
-- Cooldown, số lần lỗi liên tiếp và kết quả health gần nhất của máy chủ game.
+- Cooldown và kết quả health gần nhất của máy chủ game.
 - Kênh Pub/Sub dùng để báo thay đổi cấu hình và gửi kết quả ghép trận tới `frontend`.
 - Số trận đã tạo.
 

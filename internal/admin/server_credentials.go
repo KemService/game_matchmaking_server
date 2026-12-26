@@ -162,10 +162,6 @@ func (a *API) updateRegistration(w http.ResponseWriter, r *http.Request, status 
 			a.internalError(w, r, "clear cooldown", err)
 			return
 		}
-		if err := a.redis.ResetFailures(ctx, id); err != nil {
-			a.internalError(w, r, "reset failures", err)
-			return
-		}
 	}
 	if err := a.syncServers(ctx, id); err != nil {
 		a.internalError(w, r, "sync server cache", err)

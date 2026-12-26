@@ -56,7 +56,7 @@ func TestTwoDirectorsDrain(t *testing.T) {
 		cache.candidates = append(cache.candidates, redisstore.ServerConfig{GameID: id, ServerID: s.ServerID, Region: s.Region, AcceptURL: s.AcceptURL, IsOnline: s.IsOnline, IsApproved: s.IsApproved})
 	}
 	makeDirector := func() *Allocator {
-		a := NewAllocator(nil, nil, repo, nil, time.Second, time.Second, 3, nil)
+		a := NewAllocator(nil, nil, repo, nil, time.Second, time.Second, nil)
 		a.cache = cache
 		a.redis = &testAllocationState{}
 		return a

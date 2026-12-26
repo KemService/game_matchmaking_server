@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
+import { Lock, LogIn, Server, UserRound } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import { ErrorMessage } from '../components/Feedback'
+import { Field } from '../components/ui'
 import { Link, navigate } from '../router'
 
 function nextPath(): string {
@@ -31,39 +33,27 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   }
 
   return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <h1>Sign in to Matchmaking Admin</h1>
-        <label>
-          Username
-          <input
-            name="username"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoFocus
-            required
-          />
-        </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-        <ErrorMessage message={error} />
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+    <main className="auth">
+      <div className="panel">
+        <div className="center">
+          <span className="logo"><Server size={24} /></span>
+          <h1>Matchmaking Admin</h1>
+          <p className="muted">Sign in</p>
+        </div>
+        <form className="form" onSubmit={submit}>
+          <Field label="Username" icon={UserRound} name="username" autoComplete="username" value={username}
+            onChange={(e) => setUsername(e.target.value)} autoFocus required />
+          <Field label="Password" icon={Lock} name="password" type="password" autoComplete="current-password" value={password}
+            onChange={(e) => setPassword(e.target.value)} required />
+          <ErrorMessage message={error} />
+          <button type="submit" className="button primary block" disabled={busy}>
+            <LogIn size={16} />{busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
         <p className="auth-switch">
           No account yet? <Link to="/register">Register</Link>
         </p>
-      </form>
-    </div>
+      </div>
+    </main>
   )
 }

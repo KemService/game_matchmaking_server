@@ -514,7 +514,7 @@ func (s *Store) ClearLoginFailures(ctx context.Context, usernameLower, ip string
 }
 
 // ---------------------------------------------------------------------------
-// Máy chủ: cooldown, bộ đếm lỗi, health
+// Máy chủ: cooldown, health
 // ---------------------------------------------------------------------------
 
 // SetCooldown đặt mm:server:cooldown:{server_id} với TTL.
@@ -554,41 +554,6 @@ func (s *Store) ClearCooldown(ctx context.Context, serverID string) error {
 	return s.del(ctx, "clear cooldown", KeyServerCooldown(serverID))
 }
 
-// IncrementFailures tăng số lần lỗi liên tiếp.
-func (s *Store) IncrementFailures(ctx context.Context, serverID string) (int64, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	n, err := s.client.Incr(ctx, KeyServerFailures(serverID)).Result()
-	if err != nil {
-		return 0, redisErr("increment failures", err)
-	}
-	return n, nil
-}
-
-// Failures đọc số lần lỗi liên tiếp.
-func (s *Store) Failures(ctx context.Context, serverID string) (int64, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	n, err := s.client.Get(ctx, KeyServerFailures(serverID)).Int64()
-	if errors.Is(err, redis.Nil) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, redisErr("get failures", err)
-	}
-	return n, nil
-}
-
-// ResetFailures đưa bộ đếm lỗi về 0.
-func (s *Store) ResetFailures(ctx context.Context, serverID string) error {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	if err := s.client.Set(ctx, KeyServerFailures(serverID), 0, 0).Err(); err != nil {
-		return redisErr("reset failures", err)
-	}
-	return nil
-}
-
 // SetServerHealth lưu HealthResult gần nhất với TTL 24h.
 func (s *Store) SetServerHealth(ctx context.Context, serverID string, health []byte) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
@@ -610,10 +575,10 @@ func (s *Store) GetServerHealth(ctx context.Context, serverID string) ([]byte, e
 	return data, nil
 }
 
-// DeleteServerState xóa cooldown, bộ đếm lỗi và health của máy chủ đã bị xóa.
+// DeleteServerState xóa cooldown và health của máy chủ đã bị xóa.
 func (s *Store) DeleteServerState(ctx context.Context, serverID string) error {
 	return s.del(ctx, "delete server state",
-		KeyServerCooldown(serverID), KeyServerFailures(serverID), KeyServerHealth(serverID))
+		KeyServerCooldown(serverID), KeyServerHealth(serverID))
 }
 
 func (s *Store) del(ctx context.Context, op string, keys ...string) error {

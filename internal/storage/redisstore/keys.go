@@ -66,11 +66,6 @@ func KeyServerCooldown(serverID string) string {
 	return "mm:server:cooldown:" + serverID
 }
 
-// KeyServerFailures trả về mm:server:failures:{server_id}.
-func KeyServerFailures(serverID string) string {
-	return "mm:server:failures:" + serverID
-}
-
 // KeyServerHealth trả về mm:server:health:{server_id}.
 func KeyServerHealth(serverID string) string {
 	return "mm:server:health:" + serverID

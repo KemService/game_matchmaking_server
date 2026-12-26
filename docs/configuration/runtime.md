@@ -10,7 +10,7 @@ Khi Admin tạo, sửa hoặc xóa game, hoặc khi danh sách máy chủ game t
 
 PostgreSQL là nguồn dữ liệu gốc. Nếu cache trên Redis bị mất, các dịch vụ dựng lại cache từ PostgreSQL.
 
-Thay đổi máy chủ do tự đăng ký, hủy đăng ký hoặc tự chuyển sang `offline` cũng được đồng bộ theo cách này.
+Thay đổi máy chủ do tự đăng ký, hủy đăng ký hoặc bị đánh dấu `unresponsive` cũng được đồng bộ theo cách này.
 
 ### Chuyển đổi sang trạng thái server online và offline
 

@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
+import { Save, UserRound } from 'lucide-react'
 import { api, ApiError, errorMessage } from '../api/client'
 import { useCurrentUser } from '../auth'
 import { ErrorMessage, SuccessMessage } from '../components/Feedback'
 import { ProfileFields, profileError } from '../components/ProfileFields'
+import { Field, PageHeader } from '../components/ui'
 
 export function Profile({ onSaved }: { onSaved: () => void }) {
   const user = useCurrentUser()
@@ -33,24 +35,19 @@ export function Profile({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>Profile</h1>
-      </div>
-      <form className="card form form-narrow" onSubmit={submit}>
-        <label>
-          Username
-          <input value={user?.username ?? ''} disabled />
-        </label>
+    <>
+      <PageHeader icon={UserRound} title="Profile" />
+      <form className="panel narrow form" onSubmit={submit}>
+        <Field label="Username" icon={UserRound} value={user?.username ?? ''} disabled />
         <ProfileFields displayName={displayName} email={email} onDisplayName={setDisplayName} onEmail={setEmail} />
         <ErrorMessage message={error} />
         <SuccessMessage message={success} />
-        <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save'}
+        <div>
+          <button type="submit" className="button primary" disabled={busy}>
+            <Save size={16} />{busy ? 'Saving…' : 'Save'}
           </button>
         </div>
       </form>
-    </div>
+    </>
   )
 }

@@ -98,16 +98,12 @@ type ServerStore interface {
 	SetServerUnresponsive(context.Context, *postgres.GameServer, bool) (bool, error)
 	WithAdmission(context.Context, string, string, string, string, func(context.Context)) (bool, error)
 	GetGameServer(ctx context.Context, serverID string) (*postgres.GameServer, error)
-	UpdateGameServerStatus(ctx context.Context, serverID string, online bool) (*postgres.GameServer, error)
 	SyncGameServerSnapshot(context.Context, func(context.Context, []postgres.GameServer) (int64, error)) (int64, error)
-	InsertAuditLog(ctx context.Context, entry postgres.AuditLog) (int64, error)
 }
 
 type allocationState interface {
 	Cooldown(context.Context, string) (string, time.Duration, bool, error)
 	SetCooldown(context.Context, string, string, time.Duration) error
-	IncrementFailures(context.Context, string) (int64, error)
-	ResetFailures(context.Context, string) error
 	PublishConfigChanged(context.Context, redisstore.ConfigChangedEvent) error
 	ReplaceServers(context.Context, []redisstore.ServerConfig) (int64, error)
 	SetMatchActive(context.Context, string, string) error
@@ -128,15 +124,14 @@ type Allocator struct {
 	cache allocationCache
 	db    ServerStore
 
-	cidrs            []string
-	acceptTimeout    time.Duration
-	cooldown         time.Duration
-	offlineThreshold int64
-	logger           *slog.Logger
+	cidrs         []string
+	acceptTimeout time.Duration
+	cooldown      time.Duration
+	logger        *slog.Logger
 }
 
 // NewAllocator tạo bộ chọn máy chủ.
-func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, cidrs []string, acceptTimeout, cooldown time.Duration, offlineThreshold int, logger *slog.Logger) *Allocator {
+func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerStore, cidrs []string, acceptTimeout, cooldown time.Duration, logger *slog.Logger) *Allocator {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -145,11 +140,10 @@ func NewAllocator(redis *redisstore.Store, cache *configcache.Cache, db ServerSt
 		cache: cache,
 		db:    db,
 
-		cidrs:            cidrs,
-		acceptTimeout:    acceptTimeout,
-		cooldown:         cooldown,
-		offlineThreshold: int64(offlineThreshold),
-		logger:           logger,
+		cidrs:         cidrs,
+		acceptTimeout: acceptTimeout,
+		cooldown:      cooldown,
+		logger:        logger,
 	}
 }
 
@@ -177,11 +171,6 @@ func RankCandidates(all []redisstore.ServerConfig, gameID, region string, cooldo
 	return out
 }
 
-// ShouldMarkOffline cho biết lỗi liên tiếp có đưa máy chủ sang offline hay không.
-func ShouldMarkOffline(failures, threshold int64) bool {
-	return threshold > 0 && failures >= threshold
-}
-
 func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Candidate, error) {
 	all := a.cache.Servers()
 	cooldown := make(map[string]bool)
@@ -198,81 +187,32 @@ func (a *Allocator) candidates(ctx context.Context, gameID, region string) ([]Ca
 	return RankCandidates(all, gameID, region, cooldown), nil
 }
 
-func (a *Allocator) recordFailure(ctx context.Context, srv redisstore.ServerConfig, reason string) {
+// recordFailure đặt cooldown và đánh dấu unresponsive cho máy chủ trả lời Accept bằng lỗi.
+func (a *Allocator) recordFailure(ctx context.Context, current *postgres.GameServer, reason string) {
 	if a.cooldown > 0 {
-		if err := a.redis.SetCooldown(ctx, srv.ServerID, reason, a.cooldown); err != nil {
-			a.logger.Warn("set server cooldown failed", "server_id", srv.ServerID, "error", err.Error())
+		if err := a.redis.SetCooldown(ctx, current.ServerID, reason, a.cooldown); err != nil {
+			a.logger.Warn("set server cooldown failed", "server_id", current.ServerID, "error", err.Error())
 		}
 	}
-	failures, err := a.redis.IncrementFailures(ctx, srv.ServerID)
-	if err != nil {
-		a.logger.Warn("increment server failures failed", "server_id", srv.ServerID, "error", err.Error())
-		return
-	}
-	a.logger.Warn("game server failure", "server_id", srv.ServerID, "reason", reason, "consecutive_failures", failures)
-	if ShouldMarkOffline(failures, a.offlineThreshold) {
-		if err := a.markOffline(ctx, srv, failures, reason); err != nil {
-			a.logger.Error("mark server offline failed", "server_id", srv.ServerID, "error", err.Error())
-		}
+	a.logger.Warn("game server failure", "server_id", current.ServerID, "reason", reason)
+	if err := a.markUnresponsive(ctx, current); err != nil {
+		a.logger.Error("save server responsiveness failed", "server_id", current.ServerID, "error", err.Error())
 	}
 }
 
-func (a *Allocator) markOffline(ctx context.Context, srv redisstore.ServerConfig, failures int64, reason string) error {
-	if a.db == nil {
-		return nil
-	}
-	current, err := a.db.GetGameServer(ctx, srv.ServerID)
-	if err != nil {
-		if errors.Is(err, postgres.ErrNotFound) {
-			return nil
-		}
+// markUnresponsive chặn cấp trận cho tới khi Ping thủ công thành công hoặc máy chủ báo /online.
+func (a *Allocator) markUnresponsive(ctx context.Context, current *postgres.GameServer) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	changed, err := a.db.SetServerUnresponsive(ctx, current, true)
+	if err != nil || !changed {
 		return err
 	}
-	if !current.IsOnline {
-		return nil
-	}
-	updated, err := a.db.UpdateGameServerStatus(ctx, srv.ServerID, false)
-	if err != nil {
-		return err
-	}
-
 	version, err := a.syncServerCache(ctx)
 	if err != nil {
 		return err
 	}
-	if err := a.redis.PublishConfigChanged(ctx, redisstore.ConfigChangedEvent{
-		Entity:   "server",
-		GameID:   updated.GameID,
-		ServerID: updated.ServerID,
-		Version:  version,
-	}); err != nil {
-		a.logger.Warn("publish config changed failed", "server_id", srv.ServerID, "error", err.Error())
-	}
-	if err := a.cache.Reload(ctx); err != nil {
-		a.logger.Warn("reload config cache failed", "error", err.Error())
-	}
-
-	diff, err := json.Marshal(map[string]any{
-		"before":               map[string]bool{"is_online": current.IsOnline},
-		"after":                map[string]bool{"is_online": false},
-		"reason":               reason,
-		"consecutive_failures": failures,
-	})
-	if err != nil {
-		return fmt.Errorf("encode audit diff: %w", err)
-	}
-	if _, err := a.db.InsertAuditLog(ctx, postgres.AuditLog{
-		ActorType:  "system",
-		ActorName:  "director",
-		Action:     "server.auto_offline",
-		TargetType: "server",
-		TargetID:   srv.ServerID,
-		Diff:       diff,
-	}); err != nil {
-		a.logger.Error("write audit log failed", "action", "server.auto_offline", "error", err.Error())
-	}
-	a.logger.Warn("game server marked offline", "server_id", srv.ServerID, "consecutive_failures", failures)
-	return nil
+	return a.redis.PublishConfigChanged(ctx, redisstore.ConfigChangedEvent{Entity: "server", ServerID: current.ServerID, Version: version})
 }
 
 // syncServerCache ghi lại mm:cfg:servers từ PostgreSQL và tăng version.
@@ -345,16 +285,7 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 			result = a.postAcceptWithSecret(locked, srv, req, current.ServerSecret)
 		})
 		if sent && result.unresponsive {
-			stateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			changed, stateErr := a.db.SetServerUnresponsive(stateCtx, current, true)
-			if stateErr == nil && changed {
-				var version int64
-				version, stateErr = a.syncServerCache(stateCtx)
-				if stateErr == nil {
-					stateErr = a.redis.PublishConfigChanged(stateCtx, redisstore.ConfigChangedEvent{Entity: "server", ServerID: srv.ServerID, Version: version})
-				}
-			}
-			cancel()
+			stateErr := a.markUnresponsive(ctx, current)
 			if stateErr != nil {
 				a.logger.Error("save server responsiveness failed", "server_id", srv.ServerID)
 				if !strict {
@@ -381,9 +312,6 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 		}
 		switch result.outcome {
 		case acceptAccepted:
-			if err := a.redis.ResetFailures(ctx, srv.ServerID); err != nil {
-				a.logger.Warn("reset server failures failed", "server_id", srv.ServerID, "error", err.Error())
-			}
 			return &Allocation{
 				Server:          srv,
 				Host:            result.host,
@@ -406,14 +334,18 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 			if strict && !result.rejected {
 				return nil, ErrCustomMatchAllocationUnknown
 			}
+			// Director bị dừng giữa chừng thì không phải lỗi của máy chủ.
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			if result.rejected {
 				a.logger.Warn("accept rejected", "server_id", srv.ServerID, "match_id", req.MatchID,
 					"code", result.errorCode, "http_status", result.status)
-				a.recordFailure(ctx, srv, reasonAcceptReject)
+				a.recordFailure(ctx, current, reasonAcceptReject)
 			} else {
 				a.logger.Warn("accept request failed", "server_id", srv.ServerID, "match_id", req.MatchID,
 					"error", result.detail, "http_status", result.status)
-				a.recordFailure(ctx, srv, reasonAcceptFail)
+				a.recordFailure(ctx, current, reasonAcceptFail)
 			}
 			continue
 		}

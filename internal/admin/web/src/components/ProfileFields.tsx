@@ -1,3 +1,6 @@
+import { IdCard, Mail } from 'lucide-react'
+import { Field } from './ui'
+
 const emailPattern = /^[^\s@<>]+@[^\s@<>]+$/
 
 export function profileError(displayName: string, email: string): string {
@@ -15,14 +18,10 @@ export function ProfileFields({ displayName, email, onDisplayName, onEmail }: {
 }) {
   return (
     <>
-      <label>
-        Display name
-        <input name="display_name" autoComplete="name" value={displayName} onChange={(e) => onDisplayName(e.target.value)} required />
-      </label>
-      <label>
-        Email
-        <input name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(e) => onEmail(e.target.value)} required />
-      </label>
+      <Field label="Display name" icon={IdCard} name="display_name" autoComplete="name" value={displayName}
+        onChange={(e) => onDisplayName(e.target.value)} required />
+      <Field label="Email" icon={Mail} name="email" type="email" autoComplete="email" maxLength={254} value={email}
+        onChange={(e) => onEmail(e.target.value)} required />
     </>
   )
 }

@@ -67,7 +67,7 @@ Bắt đầu với **một** `om-core`. Tài liệu [open-match2](https://github
 Ngoài ra:
 
 - `director`, `frontend` (khi cấp phòng Custom Match) và `admin` đều gọi HTTP tới Game Logic Server. Mọi máy chạy ba dịch vụ này phải truy cập được `health_url`, `accept_url` và các URL điều khiển khác.
-- Game Logic Server phải gọi được API tự đăng ký của `admin`. Đặt `GAME_SERVER_API_BASE_URL` là địa chỉ mà chúng thấy được.
+- Game Logic Server phải gọi được API tự đăng ký của `admin`. Đặt `ADMIN_API_ADVERTISED_URL` là địa chỉ mà chúng thấy được.
 - `client_host` do Game Logic Server trả về phải truy cập được từ Internet hoặc từ mạng của người chơi, không dùng IP nội bộ của Docker hay cụm.
 - Đồng bộ giờ (NTP) trên mọi máy. Thời điểm xếp hàng, hết hạn ticket và hết hạn `join_token` đều so theo đồng hồ của máy đang xử lý.
 - Cổng 6379, 5432, 50581, 50502, 9102 và 9103 chỉ mở trong mạng riêng. gRPC tới `om-core` và `mmf` không có TLS hay xác thực.
@@ -79,7 +79,7 @@ Ngoài ra:
 | `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_DB=0`, `DATABASE_URL` | Mọi dịch vụ phải thấy cùng dữ liệu |
 | `DEFAULT_REGION` | Client và máy chủ game không gửi `region` phải vào cùng hàng đợi |
 | `TICKET_STATE_TTL_SEC` | `frontend` và `director` cùng dùng; `OM_CACHE_TICKET_TTL_MS` phải lớn hơn hoặc bằng giá trị này × 1000 |
-| `ACCEPT_TIMEOUT_MS`, `HEALTHCHECK_TIMEOUT_MS`, `SERVER_COOLDOWN_SEC`, `SERVER_OFFLINE_FAILURE_THRESHOLD` | Hành vi cấp phòng không được khác nhau giữa các instance |
+| `ACCEPT_TIMEOUT_MS`, `HEALTHCHECK_TIMEOUT_MS`, `SERVER_COOLDOWN_SEC` | Hành vi cấp phòng không được khác nhau giữa các instance |
 | `REGISTRATION_ALLOWED_CONTROL_CIDRS` | `admin`, `frontend` và `director` đều kiểm tra. Service nào không nhận biến này sẽ chấp nhận mọi địa chỉ |
 | `AUTH_MODE`, `USER_SERVICE_*`, `WS_*`, `RATE_LIMIT_*` | Người chơi phải được đối xử như nhau dù vào `frontend` nào |
 

@@ -36,7 +36,6 @@ type gameServerResponse struct {
 	RegistrationKeyID   *string         `json:"registration_key_id"`
 	InCooldown          bool            `json:"in_cooldown"`
 	CooldownUntil       *string         `json:"cooldown_until"`
-	ConsecutiveFailures int64           `json:"consecutive_failures"`
 	LastHealth          json.RawMessage `json:"last_health"`
 	LastRegisteredAt    *string         `json:"last_registered_at"`
 	CreatedAt           string          `json:"created_at"`
@@ -83,11 +82,6 @@ func (a *API) toGameServer(ctx context.Context, s postgres.GameServer) (gameServ
 		until := formatTime(time.Now().Add(remaining))
 		out.CooldownUntil = &until
 	}
-	failures, err := a.redis.Failures(ctx, s.ServerID)
-	if err != nil {
-		return out, err
-	}
-	out.ConsecutiveFailures = failures
 	health, err := a.redis.GetServerHealth(ctx, s.ServerID)
 	if err != nil && !errors.Is(err, redisstore.ErrNotFound) {
 		return out, err
@@ -409,10 +403,6 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 	if canWrite && health.OK {
 		if err := a.redis.ClearCooldown(ctx, current.ServerID); err != nil {
 			a.internalError(w, r, "clear cooldown", err)
-			return
-		}
-		if err := a.redis.ResetFailures(ctx, current.ServerID); err != nil {
-			a.internalError(w, r, "reset failures", err)
 			return
 		}
 	}

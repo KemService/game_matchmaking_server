@@ -6,7 +6,7 @@
 
 ## Kiểm tra trạng thái bằng `GET <health_url>`
 
-Không gửi body. Khi Admin bấm Ping hay Ping All, trả HTTP 200 với JSON như sau.
+Không gửi body. Khi Admin bấm Ping, trả HTTP 200 với JSON như sau.
 
 ```json
 {"success":true,"error_code":"","error_message":"","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}
@@ -21,12 +21,11 @@ Ba số nguyên không âm bắt buộc `active_matches`, `player_count`, `bot_c
 Game Logic Server không gửi heartbeat. Hệ thống biết máy chủ không còn dùng được qua các lần kiểm tra khi cần cấp phòng:
 
 1. Khi cần cấp phòng, `director` chọn các máy chủ `is_online=true`, `unresponsive=false`, đã duyệt và không tạm dừng cùng `game_id` và `region`, bỏ máy chủ đang cooldown, rồi thử theo thứ tự `server_id`.
-2. `director` xác nhận quyền nhận trận trong PostgreSQL trước khi gọi `POST <accept_url>`. Nếu máy chủ trả `SERVER_FULL` hoặc `DRAINING`, Director thử máy chủ tiếp theo mà không phạt. Khi hết thời gian chờ, Director ghi nhận lỗi rồi thử máy chủ tiếp theo với cùng `match_id` nếu còn thời gian. Máy chủ đã nhận trận nhưng mất phản hồi cần tự dọn trận không có người tham gia.
-3. Nếu Accept thất bại và thuộc nhóm lỗi tính cooldown, máy chủ bị đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây, và bộ đếm lỗi liên tiếp tăng thêm 1. Trong thời gian cooldown, máy chủ bị bỏ qua. Lỗi kết nối hoặc hết thời gian chờ chỉ bật `unresponsive`.
-4. Khi máy chủ đang `online` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
-5. Máy chủ tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
+2. `director` xác nhận quyền nhận trận trong PostgreSQL trước khi gọi `POST <accept_url>`. Nếu máy chủ trả `SERVER_FULL` hoặc `DRAINING`, Director thử máy chủ tiếp theo mà không phạt. Khi hết thời gian chờ, Director đánh dấu máy chủ `unresponsive` rồi thử máy chủ tiếp theo với cùng `match_id` nếu còn thời gian. Máy chủ đã nhận trận nhưng mất phản hồi cần tự dọn trận không có người tham gia.
+3. Nếu máy chủ trả lỗi cho Accept (khác `SERVER_FULL`, `DRAINING`) hoặc phản hồi sai cấu trúc, ngay lần đầu máy chủ bị bật `unresponsive` và đặt cooldown trong `SERVER_COOLDOWN_SEC` giây, mặc định 20 giây. Lỗi kết nối hoặc hết thời gian chờ chỉ bật `unresponsive`.
+4. Lỗi Accept không đổi trạng thái `online`/`offline`. Máy chủ tắt êm và gọi hủy đăng ký mới chuyển sang `offline`.
 
-Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi tài khoản có quyền ghi Ping thành công trên trang Game Servers hoặc khi máy chủ báo đã bật qua `/online`.
+Cờ `unresponsive` và cooldown được gỡ khi tài khoản có quyền ghi Ping thành công trên trang Game Servers hoặc khi máy chủ báo đã bật qua `/online`.
 
 ## Trạng thái máy chủ
 

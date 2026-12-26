@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import { Lock, Server, UserPlus, UserRound } from 'lucide-react'
 import { api, ApiError, errorMessage } from '../api/client'
 import { ErrorMessage } from '../components/Feedback'
 import { ProfileFields, profileError } from '../components/ProfileFields'
+import { Field } from '../components/ui'
 import { Link, navigate } from '../router'
 
 const usernamePattern = /^[a-zA-Z0-9._-]{3,64}$/
@@ -54,53 +56,31 @@ export function Register({ onRegistered }: { onRegistered: () => void }) {
   }
 
   return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <h1>Create an admin account</h1>
-        <p className="muted small">New accounts must be approved by root before use.</p>
-        <label>
-          Username
-          <input
-            name="username"
-            autoComplete="username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            autoFocus
-            required
-          />
-        </label>
-        <ProfileFields displayName={displayName} email={email} onDisplayName={setDisplayName} onEmail={setEmail} />
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-          <span className="muted small">8 to 128 characters</span>
-        </label>
-        <label>
-          Confirm password
-          <input
-            name="confirm"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            required
-          />
-        </label>
-        <ErrorMessage message={error} />
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Registering…' : 'Register'}
-        </button>
+    <main className="auth">
+      <div className="panel">
+        <div className="center">
+          <span className="logo"><Server size={24} /></span>
+          <h1>Matchmaking Admin</h1>
+          <p className="muted">Create admin account</p>
+        </div>
+        <form className="form" onSubmit={submit}>
+          <Field label="Username" icon={UserRound} name="username" autoComplete="username" value={username}
+            onChange={(e) => setUsername(e.target.value)} autoFocus required />
+          <ProfileFields displayName={displayName} email={email} onDisplayName={setDisplayName} onEmail={setEmail} />
+          <Field label="Password" icon={Lock} hint="8 to 128 characters" name="password" type="password" autoComplete="new-password"
+            value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Field label="Confirm password" icon={Lock} name="confirm" type="password" autoComplete="new-password"
+            value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+          <p className="muted">New accounts must be approved by root before use.</p>
+          <ErrorMessage message={error} />
+          <button type="submit" className="button primary block" disabled={busy}>
+            <UserPlus size={16} />{busy ? 'Registering…' : 'Register'}
+          </button>
+        </form>
         <p className="auth-switch">
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
-      </form>
-    </div>
+      </div>
+    </main>
   )
 }

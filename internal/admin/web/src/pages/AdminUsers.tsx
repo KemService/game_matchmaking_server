@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
+import { Ban, Check, Clock, Power, Users, X } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { AdminUser } from '../api/types'
 import { isRoot, useCurrentUser } from '../auth'
-import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
-import { ConfirmDialog, ErrorMessage, Pagination, StatusBadge, SuccessMessage, formatTime } from '../components/Feedback'
-
-const PAGE_SIZE = 20
+import { ConfirmDialog, ErrorMessage, StatusBadge, SuccessMessage, formatTime } from '../components/Feedback'
+import { FilterButtons, SelectFilter, useFilters } from '../components/filters'
+import { Drawer, Facts, Identity, PageHeader, Row, Table } from '../components/ui'
+import { InfiniteFooter, useInfinite } from '../components/useInfinite'
 
 function roleLabel(role: string): string {
   return role === 'super_admin' ? 'Root' : 'Admin'
@@ -23,59 +24,28 @@ type PendingAction =
 
 export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
   const current = useCurrentUser()
-  const [page, setPage] = useState(1)
-  const [status, setStatus] = useState('')
-  const [items, setItems] = useState<AdminUser[]>([])
-  const [total, setTotal] = useState(0)
-  const [pageSize, setPageSize] = useState(PAGE_SIZE)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  if (isRoot(current)) return <AccountList pendingOnly={pendingOnly} />
+  return (
+    <>
+      <PageHeader icon={pendingOnly ? Clock : Users} title={pendingOnly ? 'Pending Approvals' : 'Accounts'} />
+      <ErrorMessage message="You do not have access to this page. Only root can manage accounts." />
+    </>
+  )
+}
+
+function AccountList({ pendingOnly }: { pendingOnly: boolean }) {
+  const filters = useFilters()
+  const accounts = useInfinite(
+    useCallback((page: number) => api.listAdminUsers({ ...filters.params, ...(pendingOnly ? { status: 'pending' } : {}), page }),
+      [filters.params, pendingOnly]),
+    (user: AdminUser) => user.id,
+  )
   const [notice, setNotice] = useState('')
-  const [reloadKey, setReloadKey] = useState(0)
+  const [selected, setSelected] = useState<AdminUser>()
   const [action, setAction] = useState<PendingAction | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
-
-  const reload = useCallback(() => setReloadKey((k) => k + 1), [])
-
-  useEffect(() => {
-    if (!isRoot(current)) return
-    let cancelled = false
-    setLoading(true)
-    api
-      .listAdminUsers({
-        status: pendingOnly ? 'pending' : status || undefined,
-        page,
-        page_size: PAGE_SIZE,
-      })
-      .then((result) => {
-        if (cancelled) return
-        setItems(result.items ?? [])
-        setTotal(result.total)
-        setPageSize(result.page_size || PAGE_SIZE)
-        setError('')
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [current, pendingOnly, status, page, reloadKey])
-
-  if (!isRoot(current)) {
-    return (
-      <div>
-        <h1>{pendingOnly ? 'Pending Approvals' : 'Accounts'}</h1>
-        <div className="alert alert-error" role="alert">
-          You do not have access to this page. Only root can manage accounts.
-        </div>
-      </div>
-    )
-  }
+  const user = accounts.items.find((item) => item.id === selected?.id) ?? selected
 
   function open(next: PendingAction) {
     setActionError('')
@@ -110,11 +80,9 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
           break
       }
       setAction(null)
-      if (items.length === 1 && page > 1 && (action.kind === 'reject' || action.kind === 'approve')) {
-        setPage(page - 1)
-      } else {
-        reload()
-      }
+      // Tài khoản bị từ chối không còn nữa; các thao tác khác giữ drawer mở với dữ liệu mới.
+      if (action.kind === 'reject' || action.kind === 'approve') setSelected(undefined)
+      accounts.reload()
     } catch (err) {
       setActionError(errorMessage(err))
     } finally {
@@ -159,91 +127,77 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
   }
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>{pendingOnly ? 'Pending Approvals' : 'Accounts'}</h1>
-      </div>
-
-      {!pendingOnly && (
-        <div className="filters">
-          <label>
-            Status
-            <select
-              value={status}
-              onChange={(e) => {
-                setPage(1)
-                setStatus(e.target.value)
-              }}
-            >
-              <option value="">All</option>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-            </select>
-          </label>
-        </div>
-      )}
-
-      <ErrorMessage message={error} />
+    <>
+      <PageHeader icon={pendingOnly ? Clock : Users} title={pendingOnly ? 'Pending Approvals' : 'Accounts'}>
+        {!pendingOnly && (
+          <FilterButtons filters={filters}>
+            {(draft) => (
+              <SelectFilter draft={draft} name="status" label="Status" options={[['active', 'Active'], ['disabled', 'Disabled']]} />
+            )}
+          </FilterButtons>
+        )}
+      </PageHeader>
       <SuccessMessage message={notice} />
 
-      <CardList empty={items.length === 0} loading={loading} emptyText={pendingOnly ? 'No accounts awaiting approval' : 'No accounts'}>
-        {items.map((user) => {
-          const root = user.role === 'super_admin'
-          return (
-            <ExpandableCard
-              key={user.id}
-              name={user.username}
-              title={user.username}
-              tone={user.status === 'disabled' ? 'muted' : undefined}
-              badges={<StatusBadge status={user.status} />}
-              facts={[['Display name', user.display_name || '—'], ['Email', user.email || '—'], ['Role', roleLabel(user.role)], ...(pendingOnly ? [] : [['Permission', permissionLabel(user)] as const])]}
-              actions={(pendingOnly || !root) && (
-                <>
-                  {pendingOnly && (
-                    <>
-                      <button type="button" className="btn btn-small btn-primary" onClick={() => open({ kind: 'approve', user })}>
-                        Approve
-                      </button>
-                      <button type="button" className="btn btn-small btn-danger-outline" onClick={() => open({ kind: 'reject', user })}>
-                        Reject
-                      </button>
-                    </>
-                  )}
-                  {!pendingOnly && user.status === 'active' && (
-                    <button type="button" className="btn btn-small btn-danger-outline" onClick={() => open({ kind: 'disable', user })}>
-                      Disable
-                    </button>
-                  )}
-                  {!pendingOnly && user.status === 'disabled' && (
-                    <button type="button" className="btn btn-small" onClick={() => open({ kind: 'enable', user })}>
-                      Enable
-                    </button>
-                  )}
-                </>
-              )}
-            >
-              {!pendingOnly && !root && (
-                <label className="permission-field">
-                  Permission
-                  <select
-                    value={user.can_write ? 'write' : 'read'}
-                    aria-label={`Permission for ${user.username}`}
-                    onChange={(e) => open({ kind: 'permissions', user, canWrite: e.target.value === 'write' })}
-                  >
-                    <option value="read">Read</option>
-                    <option value="write">Read + Write</option>
-                  </select>
-                </label>
-              )}
-              <Details items={[
-                ['Created', formatTime(user.created_at)],
-                ['Last sign-in', formatTime(user.last_login_at)],
-              ]} />
-            </ExpandableCard>
-          )
-        })}
-      </CardList>
-      <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+      <Table head={['User', 'Email', 'Role', ...(pendingOnly ? [] : ['Permission']), 'Status']}>
+        {accounts.items.map((item) => (
+          <Row key={item.id} onOpen={() => setSelected(item)}>
+            <td><Identity name={item.username} sub={item.display_name} /></td>
+            <td>{item.email || '—'}</td>
+            <td>{roleLabel(item.role)}</td>
+            {!pendingOnly && <td>{permissionLabel(item)}</td>}
+            <td><StatusBadge status={item.status} /></td>
+          </Row>
+        ))}
+      </Table>
+      <InfiniteFooter list={accounts}
+        empty={filters.active ? 'No accounts match these filters.' : pendingOnly ? 'No accounts awaiting approval.' : 'No accounts yet.'} />
+
+      {user && (
+        <Drawer title={<><Identity large name={user.username} sub={user.display_name} /><StatusBadge status={user.status} /></>}
+          onClose={() => setSelected(undefined)}>
+          <Facts items={[
+            ['Email', user.email || '—'],
+            ['Role', roleLabel(user.role)],
+            ['Permission', permissionLabel(user)],
+            ['Created', formatTime(user.created_at)],
+            ['Last sign-in', formatTime(user.last_login_at)],
+          ]} />
+          {pendingOnly ? (
+            <div className="actions">
+              <button type="button" className="button primary" onClick={() => open({ kind: 'approve', user })}>
+                <Check size={16} />Approve
+              </button>
+              <button type="button" className="button danger" onClick={() => open({ kind: 'reject', user })}>
+                <X size={16} />Reject
+              </button>
+            </div>
+          ) : user.role !== 'super_admin' && (
+            <div className="form">
+              <label>
+                Permission
+                <select value={user.can_write ? 'write' : 'read'} aria-label={`Permission for ${user.username}`}
+                  onChange={(e) => open({ kind: 'permissions', user, canWrite: e.target.value === 'write' })}>
+                  <option value="read">Read</option>
+                  <option value="write">Read + Write</option>
+                </select>
+              </label>
+              <div>
+                {user.status === 'active' && (
+                  <button type="button" className="button danger" onClick={() => open({ kind: 'disable', user })}>
+                    <Ban size={16} />Disable
+                  </button>
+                )}
+                {user.status === 'disabled' && (
+                  <button type="button" className="button" onClick={() => open({ kind: 'enable', user })}>
+                    <Power size={16} />Enable
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </Drawer>
+      )}
 
       {action && (
         <ConfirmDialog
@@ -257,6 +211,6 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
           onCancel={() => setAction(null)}
         />
       )}
-    </div>
+    </>
   )
 }

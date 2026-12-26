@@ -50,7 +50,7 @@ type Config struct {
 	TrustProxyHeaders          bool
 
 	AdminAPIHTTPAddr                string
-	GameServerAPIBaseURL            string
+	AdminAPIAdvertisedURL           string
 	AdminInitUser                   string
 	AdminInitPassword               string
 	AdminSessionTTLMin              int
@@ -63,13 +63,12 @@ type Config struct {
 	MMFGRPCAddr string
 	MMFHTTPAddr string
 
-	DirectorHTTPAddr              string
-	DirectorIntervalMS            int
-	HealthcheckTimeoutMS          int
-	AcceptTimeoutMS               int
-	ServerCooldownSec             int
-	ServerOfflineFailureThreshold int
-	NoServerRequeueGraceSec       int
+	DirectorHTTPAddr        string
+	DirectorIntervalMS      int
+	HealthcheckTimeoutMS    int
+	AcceptTimeoutMS         int
+	ServerCooldownSec       int
+	NoServerRequeueGraceSec int
 }
 
 type loader struct {
@@ -254,7 +253,6 @@ func (l *loader) common() {
 	c.HealthcheckTimeoutMS = l.positiveInt("HEALTHCHECK_TIMEOUT_MS", 1500)
 	c.AcceptTimeoutMS = l.positiveInt("ACCEPT_TIMEOUT_MS", 3000)
 	c.ServerCooldownSec = l.nonNegativeInt("SERVER_COOLDOWN_SEC", 20)
-	c.ServerOfflineFailureThreshold = l.positiveInt("SERVER_OFFLINE_FAILURE_THRESHOLD", 3)
 	c.NoServerRequeueGraceSec = l.nonNegativeInt("NO_SERVER_REQUEUE_GRACE_SEC", 15)
 }
 
@@ -336,17 +334,17 @@ func LoadAdminAPI() (*Config, error) {
 	l.requireRedis()
 	l.requireDatabase()
 	l.required("ADMIN_INIT_PASSWORD", l.cfg.AdminInitPassword)
-	if raw := l.str("GAME_SERVER_API_BASE_URL", ""); raw != "" {
+	if raw := l.str("ADMIN_API_ADVERTISED_URL", ""); raw != "" {
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 			u.User != nil || (u.EscapedPath() != "" && u.EscapedPath() != "/") ||
 			u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") {
-			l.fail("GAME_SERVER_API_BASE_URL must be an HTTP or HTTPS origin")
+			l.fail("ADMIN_API_ADVERTISED_URL must be an HTTP or HTTPS origin")
 		} else {
-			l.cfg.GameServerAPIBaseURL = u.Scheme + "://" + u.Host
+			l.cfg.AdminAPIAdvertisedURL = u.Scheme + "://" + u.Host
 			if port := u.Port(); port != "" {
 				if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-					l.fail("GAME_SERVER_API_BASE_URL has an invalid port")
+					l.fail("ADMIN_API_ADVERTISED_URL has an invalid port")
 				}
 			}
 		}

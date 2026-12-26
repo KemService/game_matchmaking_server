@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Clock, LogOut } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { AdminUser } from '../api/types'
 import { ErrorMessage } from '../components/Feedback'
@@ -23,17 +24,18 @@ export function PendingApproval({ user, onLoggedOut }: { user: AdminUser; onLogg
   }
 
   return (
-    <div className="login-page">
-      <div className="login-card pending-card">
-        <h1>Your account is awaiting approval</h1>
+    <main className="auth">
+      <div className="panel center">
+        <span className="logo warn"><Clock size={24} /></span>
+        <h2>Your account is awaiting approval</h2>
         <p className="muted">
           Account <strong>{user.username}</strong> must be approved by root before you can use the admin console.
         </p>
         <ErrorMessage message={error} />
-        <button type="button" className="btn btn-block" onClick={logout} disabled={busy}>
-          {busy ? 'Signing out…' : 'Sign out'}
+        <button type="button" className="button" onClick={logout} disabled={busy}>
+          <LogOut size={16} />{busy ? 'Signing out…' : 'Sign out'}
         </button>
       </div>
-    </div>
+    </main>
   )
 }

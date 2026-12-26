@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/config"
+	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 )
@@ -33,7 +33,6 @@ func TestAdminPingCooldown(t *testing.T) {
 	a := &API{redis: store}
 	next := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
 	ping := a.limitAdminPing(next)
-	monitor := a.limitAdminPing(next)
 	request := func(handler http.HandlerFunc, id, path string) *httptest.ResponseRecorder {
 		ctx := context.WithValue(t.Context(), userKey, &postgres.AdminUser{ID: id})
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, nil)
@@ -44,7 +43,6 @@ func TestAdminPingCooldown(t *testing.T) {
 
 	account := fmt.Sprintf("ping_test_%d", time.Now().UnixNano())
 	const single = "/api/admin/servers/a/ping"
-	const batch = "/api/admin/servers/monitor"
 	results := make(chan *httptest.ResponseRecorder, 2)
 	start := make(chan struct{})
 	go func() {
@@ -53,7 +51,7 @@ func TestAdminPingCooldown(t *testing.T) {
 	}()
 	go func() {
 		<-start
-		results <- request(monitor, account, batch)
+		results <- request(ping, account, "/api/admin/servers/b/ping")
 	}()
 	close(start)
 	first, second := <-results, <-results
@@ -61,7 +59,7 @@ func TestAdminPingCooldown(t *testing.T) {
 		first, second = second, first
 	}
 	if first.Code != http.StatusNoContent || second.Code != http.StatusTooManyRequests {
-		t.Fatalf("concurrent Ping and Ping All returned %d and %d", first.Code, second.Code)
+		t.Fatalf("concurrent Pings returned %d and %d", first.Code, second.Code)
 	}
 	if wait, err := strconv.Atoi(second.Header().Get("Retry-After")); err != nil || wait < 1 || wait > 5 {
 		t.Fatalf("invalid Retry-After: %q", second.Header().Get("Retry-After"))
@@ -69,7 +67,7 @@ func TestAdminPingCooldown(t *testing.T) {
 	if res := request(ping, account, "/api/admin/servers/b/ping"); res.Code != http.StatusTooManyRequests {
 		t.Fatalf("switching server bypassed cooldown: %d", res.Code)
 	}
-	if res := request(monitor, account+"_other", batch); res.Code != http.StatusNoContent {
+	if res := request(ping, account+"_other", single); res.Code != http.StatusNoContent {
 		t.Fatalf("different account was blocked: %d", res.Code)
 	}
 	timer := time.NewTimer(adminPingInterval)
@@ -79,7 +77,7 @@ func TestAdminPingCooldown(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
-	if res := request(monitor, account, batch); res.Code != http.StatusNoContent {
+	if res := request(ping, account, single); res.Code != http.StatusNoContent {
 		t.Fatalf("cooldown did not expire: %d", res.Code)
 	}
 }
@@ -139,61 +137,51 @@ func TestManualMonitoring(t *testing.T) {
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO game_servers(server_id,game_id,region,health_url,accept_url,is_online,drain_url,resume_url,config_url) VALUES ($1,$1,'test',$2,$3,false,$4,$5,$6)`, id, srv.URL, srv.URL+"/accept", srv.URL+"/drain", srv.URL+"/resume", srv.URL+"/config"); err != nil {
 		t.Fatal(err)
 	}
-	ping := func() monitorResult {
-		req := httptest.NewRequestWithContext(ctx, "POST", "/api/admin/servers/monitor", strings.NewReader(fmt.Sprintf(`{"server_ids":[%q]}`, id)))
+	ping := func() servers.HealthResult {
+		t.Helper()
+		req := httptest.NewRequestWithContext(ctx, "POST", "/api/admin/servers/"+id+"/ping", nil)
+		req.SetPathValue("server_id", id)
 		w := httptest.NewRecorder()
-		api.handleMonitorServers(w, req)
+		api.handlePingServer(w, req)
 		var res struct {
-			Servers []monitorResult `json:"servers"`
+			Health servers.HealthResult `json:"health"`
 		}
-		if w.Code != 200 || decodeData(w.Body.Bytes(), &res) != nil || len(res.Servers) != 1 {
-			t.Fatalf("monitor response status %d", w.Code)
+		if w.Code != http.StatusOK || decodeData(w.Body.Bytes(), &res) != nil {
+			t.Fatalf("ping response status %d", w.Code)
 		}
-		if strings.Contains(w.Body.String(), "last_success") || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("unexpected persistence metadata")
-		}
-		return res.Servers[0]
+		return res.Health
 	}
 	var removed bool
 	if err := db.Pool.QueryRow(ctx, `SELECT to_regclass('game_server_last_success') IS NULL`).Scan(&removed); err != nil || !removed {
 		t.Fatal("obsolete monitoring table still present", err)
 	}
 	first := ping()
-	if !first.Health.OK || first.Health.Metrics == nil || first.Health.Metrics.MaxBots == nil {
+	if !first.OK || first.Metrics == nil || first.Metrics.MaxBots == nil {
 		t.Fatal("missing live metrics")
 	}
 	down.Store(true)
 	failed := ping()
-	if failed.Health.OK || failed.Health.Metrics != nil {
+	if failed.OK || failed.Metrics != nil {
 		t.Fatal("failed ping displayed old metrics")
 	}
 	down.Store(false)
-	if !ping().Health.OK {
+	if !ping().OK {
 		t.Fatal("recovery missing")
 	}
 	server, err := api.repo.GetGameServer(ctx, id)
 	if err != nil || server.IsOnline {
-		t.Fatal("monitor changed allocation status")
-	}
-	view, err := api.toGameServer(ctx, *server)
-	if err != nil || string(view.LastHealth) != "null" {
-		t.Fatal("monitor saved results to redis", err)
+		t.Fatal("ping changed allocation status")
 	}
 
 	reader := &postgres.AdminUser{Status: postgres.AdminStatusActive, CanRead: true}
 	writer := &postgres.AdminUser{Status: postgres.AdminStatusActive, CanRead: true, CanWrite: true}
-	call := func(user *postgres.AdminUser, bulk bool) {
+	call := func(user *postgres.AdminUser) {
 		t.Helper()
 		userCtx := context.WithValue(ctx, userKey, user)
 		w := httptest.NewRecorder()
-		if bulk {
-			body := strings.NewReader(fmt.Sprintf(`{"server_ids":[%q]}`, id))
-			api.handleMonitorServers(w, httptest.NewRequestWithContext(userCtx, "POST", "/api/admin/servers/monitor", body))
-		} else {
-			req := httptest.NewRequestWithContext(userCtx, "POST", "/api/admin/servers/"+id+"/ping", nil)
-			req.SetPathValue("server_id", id)
-			api.handlePingServer(w, req)
-		}
+		req := httptest.NewRequestWithContext(userCtx, "POST", "/api/admin/servers/"+id+"/ping", nil)
+		req.SetPathValue("server_id", id)
+		api.handlePingServer(w, req)
 		if w.Code != http.StatusOK {
 			t.Fatalf("ping response status %d", w.Code)
 		}
@@ -208,15 +196,8 @@ func TestManualMonitoring(t *testing.T) {
 		if err != nil || cooling != keptPenalty {
 			t.Fatalf("%s: unexpected cooldown (%v)", step, err)
 		}
-		failures, err := store.Failures(ctx, id)
-		if err != nil || (failures != 0) != keptPenalty {
-			t.Fatalf("%s: unexpected failure count %d (%v)", step, failures, err)
-		}
 	}
 	if err := store.SetCooldown(ctx, id, "test", time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.IncrementFailures(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	// An unreachable address, so that the check reports a connection failure.
@@ -230,16 +211,14 @@ func TestManualMonitoring(t *testing.T) {
 	closed.Close()
 
 	setURL(closed.URL)
-	call(reader, false)
-	call(reader, true)
+	call(reader)
 	check("reader failed ping", false, true)
-	call(writer, true)
-	check("writer failed Ping All", true, true)
+	call(writer)
+	check("writer failed ping", true, true)
 
 	setURL(srv.URL)
-	call(reader, false)
-	call(reader, true)
+	call(reader)
 	check("reader successful ping", true, true)
-	call(writer, false)
+	call(writer)
 	check("writer successful ping", false, false)
 }

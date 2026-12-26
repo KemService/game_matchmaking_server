@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
+import { KeyRound, Lock, Save } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import { ErrorMessage, SuccessMessage } from '../components/Feedback'
+import { Field, PageHeader } from '../components/ui'
 
 export function ChangePassword() {
   const [current, setCurrent] = useState('')
@@ -38,32 +40,23 @@ export function ChangePassword() {
   }
 
   return (
-    <div>
-      <div className="page-header">
-        <h1>Change password</h1>
-      </div>
-      <form className="card form form-narrow" onSubmit={submit}>
-        <label>
-          Current password
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        </label>
-        <label>
-          New password
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
-          <span className="muted small">8 to 128 characters</span>
-        </label>
-        <label>
-          Confirm new password
-          <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
-        </label>
+    <>
+      <PageHeader icon={KeyRound} title="Change password" />
+      <form className="panel narrow form" onSubmit={submit}>
+        <Field label="Current password" icon={Lock} type="password" autoComplete="current-password" value={current}
+          onChange={(e) => setCurrent(e.target.value)} required />
+        <Field label="New password" icon={Lock} hint="8 to 128 characters" type="password" autoComplete="new-password" value={next}
+          onChange={(e) => setNext(e.target.value)} required />
+        <Field label="Confirm new password" icon={Lock} type="password" autoComplete="new-password" value={confirm}
+          onChange={(e) => setConfirm(e.target.value)} required />
         <ErrorMessage message={error} />
         <SuccessMessage message={success} />
-        <div className="actions">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Change password'}
+        <div>
+          <button type="submit" className="button primary" disabled={busy}>
+            <Save size={16} />{busy ? 'Saving…' : 'Change password'}
           </button>
         </div>
       </form>
-    </div>
+    </>
   )
 }

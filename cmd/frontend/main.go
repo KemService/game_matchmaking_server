@@ -106,7 +106,7 @@ func run() error {
 
 	ticketTTL := time.Duration(cfg.TicketStateTTLSec) * time.Second
 	frontendID := frontend.NewFrontendID()
-	customMatchAllocator := director.NewAllocator(rdb, cache, repo, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, cfg.ServerOfflineFailureThreshold, logger)
+	customMatchAllocator := director.NewAllocator(rdb, cache, repo, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, logger)
 	customMatchAllocator.UserDataURL = cfg.UserDataURL
 	svc := frontend.NewServer(rdb, tickets.NewStore(rdb, ticketTTL), cache, om, authClient, frontend.Options{
 		CustomMatchAllocator: customMatchAllocator,

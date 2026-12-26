@@ -32,7 +32,7 @@ Tài khoản mới được duyệt có quyền Read.
 |---|---|
 | Root | Read + Write. Là tài khoản duy nhất quản lý tài khoản Admin |
 | Admin · Read + Write | Xem dữ liệu và thay đổi game, Registration Key, máy chủ game |
-| Admin · Read | Xem tổng quan, game, Registration Key, máy chủ game và audit log; được Ping máy chủ (từng máy và Ping All) để xem kết quả, không làm đổi trạng thái máy chủ. Các nút thay đổi dữ liệu khác bị ẩn |
+| Admin · Read | Xem tổng quan, game, Registration Key, máy chủ game và audit log; được Ping máy chủ để xem kết quả, không làm đổi trạng thái máy chủ. Các nút thay đổi dữ liệu khác bị ẩn |
 
 Quyền hiện tại hiển thị dưới tên đăng nhập ở cuối thanh menu.
 

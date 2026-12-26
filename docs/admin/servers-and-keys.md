@@ -6,7 +6,7 @@
 
 Registration Key cho phép Game Logic Server tự đăng ký. Key được quản lý trong tab Registration Keys của trang chi tiết game.
 
-Trong cùng tab, mục **Game Logic Server API** có nút sao chép cho bốn URL đăng ký, báo online, báo offline và hủy đăng ký. Các URL này dùng chung cho mọi game.
+Trong cùng tab, mục **Game Logic Server API** có nút sao chép cho năm URL đăng ký, báo online, báo offline, báo kết thúc trận và hủy đăng ký. Các URL này dùng chung cho mọi game.
 
 Khi tạo key:
 
@@ -24,10 +24,10 @@ Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](..
 
 ## Máy chủ game
 
-Trang **Game Servers** và tab **Servers** của trang chi tiết game dùng chung danh sách thẻ. Phần đầu thẻ hiển thị Server ID, trạng thái, tên game, region và nút **Ping**; mở thẻ để xem game_id, cooldown, thời gian không phản hồi và các điều khiển. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
+Trang **Game Servers** và tab **Servers** của trang chi tiết game dùng chung một bảng: Server ID, tên game, region, trạng thái và nút **Ping**; bấm vào dòng để mở ngăn chi tiết có game_id, cooldown, thời gian không phản hồi và các điều khiển. Bảng tự tải thêm khi cuộn; nút **Filters** lọc theo game_id (chỉ ở trang Game Servers), region, trạng thái và không phản hồi. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
 
-- **Ping** (mọi Admin) mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping All** và **Ping again** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#ping-máy-chủ). Với tài khoản có quyền ghi, Ping thành công xóa cờ **Unresponsive**, cooldown phân trận và bộ đếm lỗi; lỗi kết nối hoặc timeout bật cờ **Unresponsive** và chặn cấp trận mới. Ping của tài khoản chỉ đọc không đổi các trạng thái này. Giá trị online/offline giữ nguyên. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
-- Phần mở rộng của thẻ có hai công tắc có xác nhận (**Server approved**, **Accept new matches**), **Game config**, **Start**, **Stop**, **Reset** và **Delete server**.
+- **Ping** (mọi Admin) mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping** và **Ping again** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#ping-máy-chủ). Với tài khoản có quyền ghi, Ping thành công xóa cờ **Unresponsive** và cooldown phân trận; lỗi kết nối hoặc timeout bật cờ **Unresponsive** và chặn cấp trận mới. Ping của tài khoản chỉ đọc không đổi các trạng thái này. Giá trị online/offline giữ nguyên. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
+- Ngăn chi tiết có hai công tắc có xác nhận (**Server approved**, **Accept new matches**), **Game config**, **Start**, **Stop**, **Reset** và **Delete server**.
 - **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
 - **Accept new matches** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestGameServerAPIBaseURL(t *testing.T) {
+func TestAdminAPIAdvertisedURL(t *testing.T) {
 	t.Setenv("ADMIN_INIT_PASSWORD", "test")
 	t.Setenv("DATABASE_URL", "test")
 	t.Setenv("REDIS_PASSWORD", "test")
@@ -25,10 +25,10 @@ func TestGameServerAPIBaseURL(t *testing.T) {
 		{name: "invalid port", value: "https://api.example.test:65536", invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("GAME_SERVER_API_BASE_URL", tc.value)
+			t.Setenv("ADMIN_API_ADVERTISED_URL", tc.value)
 			cfg, err := LoadAdminAPI()
 			if tc.invalid {
-				if err == nil || !strings.Contains(err.Error(), "GAME_SERVER_API_BASE_URL") || strings.Contains(err.Error(), tc.value) {
+				if err == nil || !strings.Contains(err.Error(), "ADMIN_API_ADVERTISED_URL") || strings.Contains(err.Error(), tc.value) {
 					t.Fatal("expected a configuration error without the supplied URL")
 				}
 				return
@@ -36,8 +36,8 @@ func TestGameServerAPIBaseURL(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.GameServerAPIBaseURL != tc.want {
-				t.Fatalf("got %q, want %q", cfg.GameServerAPIBaseURL, tc.want)
+			if cfg.AdminAPIAdvertisedURL != tc.want {
+				t.Fatalf("got %q, want %q", cfg.AdminAPIAdvertisedURL, tc.want)
 			}
 		})
 	}

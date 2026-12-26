@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { api, errorMessage } from '../api/client'
+import { useCallback, useState } from 'react'
+import { Eye, Hash, ScrollText } from 'lucide-react'
+import { api } from '../api/client'
 import type { AuditLog } from '../api/types'
-import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
-import { ErrorMessage, Modal, Pagination, formatTime } from '../components/Feedback'
-
-const PAGE_SIZE = 20
+import { formatTime } from '../components/Feedback'
+import { DateRange, FilterButtons, SelectFilter, TextFilter, useFilters } from '../components/filters'
+import { Badge, Facts, Modal, PageHeader, Table } from '../components/ui'
+import { InfiniteFooter, useInfinite } from '../components/useInfinite'
 
 const actions = [
   'auth.login',
@@ -26,22 +27,7 @@ const actions = [
   'server.auto_offline',
 ]
 
-interface Filters {
-  actor_type: string
-  action: string
-  target_type: string
-  target_id: string
-  from: string
-  to: string
-}
-
-const emptyFilters: Filters = { actor_type: '', action: '', target_type: '', target_id: '', from: '', to: '' }
-
-function toRFC3339(local: string): string | undefined {
-  if (!local) return undefined
-  const date = new Date(local)
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
-}
+const options = (values: string[]) => values.map((v): [string, string] => [v, v])
 
 function formatDiff(diff: unknown): string {
   if (diff === null || diff === undefined) return ''
@@ -54,155 +40,64 @@ function formatDiff(diff: unknown): string {
 }
 
 export function AuditLogs() {
-  const [filters, setFilters] = useState<Filters>(emptyFilters)
-  const [applied, setApplied] = useState<Filters>(emptyFilters)
-  const [page, setPage] = useState(1)
-  const [items, setItems] = useState<AuditLog[]>([])
-  const [total, setTotal] = useState(0)
-  const [pageSize, setPageSize] = useState(PAGE_SIZE)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const filters = useFilters()
+  const log = useInfinite(
+    useCallback((page: number) => api.auditLogs({ ...filters.params, page }), [filters.params]),
+    (entry: AuditLog) => entry.id,
+  )
   const [selected, setSelected] = useState<AuditLog | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    api
-      .auditLogs({
-        actor_type: applied.actor_type,
-        action: applied.action,
-        target_type: applied.target_type,
-        target_id: applied.target_id.trim(),
-        from: toRFC3339(applied.from),
-        to: toRFC3339(applied.to),
-        page,
-        page_size: PAGE_SIZE,
-      })
-      .then((result) => {
-        if (cancelled) return
-        setItems(result.items ?? [])
-        setTotal(result.total)
-        setPageSize(result.page_size || PAGE_SIZE)
-        setError('')
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorMessage(err))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [applied, page])
-
-  function apply(event: FormEvent) {
-    event.preventDefault()
-    setPage(1)
-    setApplied(filters)
-  }
-
-  function reset() {
-    setFilters(emptyFilters)
-    setApplied(emptyFilters)
-    setPage(1)
-  }
-
   return (
-    <div>
-      <div className="page-header">
-        <h1>Audit Log</h1>
-      </div>
-      <form className="filters" onSubmit={apply}>
-        <label>
-          Actor type
-          <select value={filters.actor_type} onChange={(e) => setFilters({ ...filters, actor_type: e.target.value })}>
-            <option value="">All</option>
-            <option value="admin">admin</option>
-            <option value="game_server">game_server</option>
-            <option value="system">system</option>
-          </select>
-        </label>
-        <label>
-          Action
-          <select value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
-            <option value="">All</option>
-            {actions.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Target type
-          <select value={filters.target_type} onChange={(e) => setFilters({ ...filters, target_type: e.target.value })}>
-            <option value="">All</option>
-            <option value="admin_user">admin_user</option>
-            <option value="game">game</option>
-            <option value="registration_key">registration_key</option>
-            <option value="server">server</option>
-          </select>
-        </label>
-        <label>
-          Target ID
-          <input value={filters.target_id} onChange={(e) => setFilters({ ...filters, target_id: e.target.value })} />
-        </label>
-        <label>
-          From
-          <input type="datetime-local" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
-        </label>
-        <label>
-          To
-          <input type="datetime-local" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
-        </label>
-        <button type="submit" className="btn btn-primary">
-          Filter
-        </button>
-        <button type="button" className="btn" onClick={reset}>
-          Clear filters
-        </button>
-      </form>
+    <>
+      <PageHeader icon={ScrollText} title="Audit Log">
+        <FilterButtons filters={filters}>
+          {(draft) => (
+            <>
+              <SelectFilter draft={draft} name="actor_type" label="Actor type" options={options(['admin', 'game_server', 'system'])} />
+              <SelectFilter draft={draft} name="action" label="Action" options={options(actions)} />
+              <SelectFilter draft={draft} name="target_type" label="Target type"
+                options={options(['admin_user', 'game', 'registration_key', 'server'])} />
+              <TextFilter draft={draft} name="target_id" label="Target ID" icon={Hash} />
+              <DateRange draft={draft} label="Date" />
+            </>
+          )}
+        </FilterButtons>
+      </PageHeader>
 
-      <ErrorMessage message={error} />
-
-      <CardList empty={items.length === 0} loading={loading} emptyText="No records">
-        {items.map((log) => (
-          <ExpandableCard
-            key={log.id}
-            name={`record ${log.id}`}
-            title={<span className="mono">{log.action}</span>}
-            facts={[
-              ['Actor', log.actor_name || '—'],
-              ['Target', <span className="mono">{log.target_id || '—'}</span>],
-              ['Time', formatTime(log.created_at)],
-            ]}
-            actions={
-              <button type="button" className="btn btn-small" aria-label={`View record ${log.id}`} onClick={() => setSelected(log)}>
-                View
+      <Table head={['Time', 'Actor', 'Action', 'Target', 'IP', '']}>
+        {log.items.map((entry) => (
+          <tr key={entry.id}>
+            <td>{formatTime(entry.created_at)}</td>
+            <td>{entry.actor_name || '—'}</td>
+            <td><Badge>{entry.action}</Badge></td>
+            <td>{entry.target_type}<div className="muted truncate" title={entry.target_id}>{entry.target_id}</div></td>
+            <td>{entry.ip_address || '—'}</td>
+            <td>
+              <button type="button" className="button" aria-label={`View record ${entry.id}`} onClick={() => setSelected(entry)}>
+                <Eye size={16} />View
               </button>
-            }
-          />
+            </td>
+          </tr>
         ))}
-      </CardList>
-      <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+      </Table>
+      <InfiniteFooter list={log} empty={filters.active ? 'No records match these filters.' : 'No activity yet.'} />
       {selected && <LogDialog log={selected} onClose={() => setSelected(null)} />}
-    </div>
+    </>
   )
 }
 
 function LogDialog({ log, onClose }: { log: AuditLog; onClose: () => void }) {
   const diff = formatDiff(log.diff)
   return (
-    <Modal title={`Audit record · ${log.action}`} onClose={onClose} wide>
-      <Details items={[
+    <Modal title={<strong>Audit record · {log.action}</strong>} onClose={onClose} wide>
+      <Facts items={[
         ['ID', log.id],
         ['Time', formatTime(log.created_at)],
         ['Actor', log.actor_name || '—'],
         ['Actor type', log.actor_type],
-        ['Admin ID', <span className="mono">{log.admin_id ?? '—'}</span>],
+        ['Admin ID', <code>{log.admin_id ?? '—'}</code>],
         ['Target type', log.target_type],
-        ['Target ID', <span className="mono">{log.target_id || '—'}</span>],
+        ['Target ID', <code>{log.target_id || '—'}</code>],
         ['IP address', log.ip_address || '—'],
       ]} />
       <h3>Changes</h3>

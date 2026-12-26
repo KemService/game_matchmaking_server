@@ -180,9 +180,8 @@ func (a *API) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/admin/servers", a.requireAccess(accessRead, a.handleListServers))
 	mux.HandleFunc("GET /api/admin/servers/api-address", a.requireAccess(accessRead, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"base_url": a.cfg.GameServerAPIBaseURL})
+		writeJSON(w, http.StatusOK, map[string]string{"base_url": a.cfg.AdminAPIAdvertisedURL})
 	}))
-	mux.HandleFunc("POST /api/admin/servers/monitor", a.requireAccess(accessRead, a.limitAdminPing(a.handleMonitorServers)))
 	mux.HandleFunc("GET /api/admin/servers/{server_id}", a.requireAccess(accessRead, a.handleGetServer))
 	for _, action := range []string{"start", "stop", "reset"} {
 		mux.HandleFunc("POST /api/admin/servers/{server_id}/"+action, a.requireAccess(accessWrite, a.handleLifecycle(action)))

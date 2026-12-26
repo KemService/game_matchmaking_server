@@ -174,10 +174,6 @@ export const api = {
     request<{ config: Record<string, unknown> }>(`${base}/servers/${enc(id)}/config`, { method: 'PATCH', body }),
   approveServer: (serverId: string, is_approved: boolean) =>
     request<GameServer>(`${base}/servers/${enc(serverId)}/approve`, { method: 'POST', body: { is_approved } }),
-  monitorServers: (server_ids: string[]) =>
-    request<{ servers: Pick<GameServer, 'server_id' | 'last_health'>[] }>(
-      `${base}/servers/monitor`, { method: 'POST', body: { server_ids }, signal: AbortSignal.timeout(30000) },
-    ),
   pingServer: (serverId: string) =>
     request<PingResponse>(`${base}/servers/${enc(serverId)}/ping`, { method: 'POST' }),
   deleteServer: (serverId: string) =>

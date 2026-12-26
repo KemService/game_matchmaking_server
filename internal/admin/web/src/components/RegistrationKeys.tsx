@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Ban, Copy, KeyRound, Plus } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { RegistrationKey } from '../api/types'
 import { useCanWrite } from '../auth'
-import { CardList, Details, ExpandableCard } from './ExpandableCard'
-import { ConfirmDialog, ErrorMessage, Modal, SuccessMessage, formatTime } from './Feedback'
+import { ConfirmDialog, ErrorMessage, StatusBadge, SuccessMessage, formatTime } from './Feedback'
+import { Drawer, EmptyState, Facts, Field, Identity, Loading, Modal, Notice, Row, Table } from './ui'
+
+const masked = (key: RegistrationKey) => `${key.key_prefix}…${key.key_last4}`
+const status = (key: RegistrationKey) => <StatusBadge status={key.revoked_at ? 'revoked' : 'active'} />
 
 function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
@@ -29,18 +33,16 @@ function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => 
   }
 
   return (
-    <Modal title="New Registration Key" onClose={onClose}>
-      <p className="alert alert-warning">
-        This key is shown only once. Copy and store it before closing this dialog.
-      </p>
-      <input ref={inputRef} className="mono key-value" readOnly value={secret} onFocus={(e) => e.target.select()} />
+    <Modal title={<strong>New Registration Key</strong>} onClose={onClose}>
+      <Notice tone="warn">This key is shown only once. Copy and store it before closing this dialog.</Notice>
+      <input ref={inputRef} className="mono" readOnly value={secret} onFocus={(e) => e.target.select()} />
       <ErrorMessage message={copyError} />
       {copied && <SuccessMessage message="Key copied." />}
       <div className="actions actions-end">
-        <button type="button" className="btn btn-primary" onClick={copy}>
-          Copy
+        <button type="button" className="button primary" onClick={copy}>
+          <Copy size={16} />Copy
         </button>
-        <button type="button" className="btn" onClick={onClose}>
+        <button type="button" className="button" onClick={onClose}>
           Close
         </button>
       </div>
@@ -63,6 +65,8 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
   const [revoking, setRevoking] = useState<RegistrationKey | null>(null)
   const [revokeBusy, setRevokeBusy] = useState(false)
   const [revokeError, setRevokeError] = useState('')
+  const [selectedID, setSelectedID] = useState<string>()
+  const selected = items.find((key) => key.id === selectedID)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -111,6 +115,7 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
     try {
       await api.revokeKey(revoking.id)
       setRevoking(null)
+      setSelectedID(undefined)
       await load()
     } catch (err) {
       setRevokeError(errorMessage(err))
@@ -122,86 +127,65 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
   return (
     <section>
       <div className="section-header">
-        <h3>Registration Keys</h3>
+        <h2>Registration Keys</h2>
         {canWrite && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setCreateError('')
-              setCreating(true)
-            }}
-          >
-            + New key
+          <button type="button" className="button primary" onClick={() => { setCreateError(''); setCreating(true) }}>
+            <Plus size={16} />New key
           </button>
         )}
       </div>
       <ErrorMessage message={error} />
-      <CardList empty={items.length === 0} loading={loading} emptyText="No Registration Keys yet">
-        {items.map((key) => {
-          const masked = `${key.key_prefix}…${key.key_last4}`
-          return (
-            <ExpandableCard
-              key={key.id}
-              name={key.name || masked}
-              title={key.name || 'Unnamed'}
-              tone={key.revoked_at ? 'muted' : undefined}
-              badges={key.revoked_at
-                ? <span className="badge badge-disabled">Revoked</span>
-                : <span className="badge badge-enabled">Active</span>}
-              subtitle={<span className="mono">{masked}</span>}
-              facts={[['Region', key.region ?? 'All regions']]}
-              actions={canWrite && !key.revoked_at && (
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger-outline"
-                  onClick={() => {
-                    setRevokeError('')
-                    setRevoking(key)
-                  }}
-                >
-                  Revoke
-                </button>
-              )}
-            >
-              <Details items={[
-                ['Auto-approve', key.auto_approve ? 'Yes' : 'No'],
-                ['Created by', key.created_by],
-                ['Created', formatTime(key.created_at)],
-                ['Last used', formatTime(key.last_used_at)],
-                ['Revoked at', formatTime(key.revoked_at)],
-              ]} />
-            </ExpandableCard>
-          )
-        })}
-      </CardList>
+      {items.length === 0 ? (loading ? <Loading /> : <EmptyState icon={KeyRound}>No Registration Keys yet</EmptyState>) : (
+        <Table head={['Name', 'Region', 'Status']}>
+          {items.map((key) => (
+            <Row key={key.id} onOpen={() => setSelectedID(key.id)}>
+              <td><Identity icon={KeyRound} name={key.name || 'Unnamed'} sub={masked(key)} /></td>
+              <td>{key.region ?? 'All regions'}</td>
+              <td>{status(key)}</td>
+            </Row>
+          ))}
+        </Table>
+      )}
+
+      {selected && (
+        <Drawer title={<><strong>{selected.name || 'Unnamed'}</strong>{status(selected)}</>} onClose={() => setSelectedID(undefined)}>
+          <Facts items={[
+            ['Key', <code>{masked(selected)}</code>],
+            ['Region', selected.region ?? 'All regions'],
+            ['Auto-approve', selected.auto_approve ? 'Yes' : 'No'],
+            ['Created by', selected.created_by],
+            ['Created', formatTime(selected.created_at)],
+            ['Last used', formatTime(selected.last_used_at)],
+            ['Revoked at', formatTime(selected.revoked_at)],
+          ]} />
+          {canWrite && !selected.revoked_at && (
+            <button type="button" className="button danger" onClick={() => { setRevokeError(''); setRevoking(selected) }}>
+              <Ban size={16} />Revoke
+            </button>
+          )}
+        </Drawer>
+      )}
 
       {creating && (
-        <Modal title="New Registration Key" onClose={() => setCreating(false)}>
+        <Drawer title={<strong>New Registration Key</strong>} onClose={() => { if (!createBusy) setCreating(false) }}>
           <form className="form" onSubmit={create}>
-            <label>
-              Name
-              <input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="sg cluster" />
-            </label>
-            <label>
-              Region
-              <input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Empty = all regions" />
-            </label>
+            <Field label="Name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="sg cluster" />
+            <Field label="Region" value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Empty = all regions" />
             <label className="checkbox">
               <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} />
               Auto-approve servers that register with this key
             </label>
             <ErrorMessage message={createError} />
             <div className="actions actions-end">
-              <button type="button" className="btn" onClick={() => setCreating(false)} disabled={createBusy}>
+              <button type="button" className="button" onClick={() => setCreating(false)} disabled={createBusy}>
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary" disabled={createBusy}>
+              <button type="submit" className="button primary" disabled={createBusy}>
                 {createBusy ? 'Creating…' : 'Create'}
               </button>
             </div>
           </form>
-        </Modal>
+        </Drawer>
       )}
 
       {newKey !== null && <KeyCreatedDialog secret={newKey} onClose={() => setNewKey(null)} />}
@@ -211,7 +195,7 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
           title="Revoke Registration Key"
           message={
             <>
-              Revoke key <strong className="mono">{revoking.key_prefix}…{revoking.key_last4}</strong>? Servers already registered with
+              Revoke key <strong className="mono">{masked(revoking)}</strong>? Servers already registered with
               this key keep their state.
             </>
           }

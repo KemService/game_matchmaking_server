@@ -88,7 +88,7 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `ADMIN_WEB_PORT` | `8081` | Cổng host dùng chung cho giao diện và API Admin |
 | `ADMIN_INTERNAL_PORT` | `8082` | Cổng mà service `admin` lắng nghe trong container, dùng chung cho giao diện và API |
 | `ADMIN_WEB_DIR` | Trống khi chạy Go trực tiếp | Thư mục chứa bản build React, ví dụ `internal/admin/web/dist`. Image Docker đặt sẵn `/app/admin-ui` |
-| `GAME_SERVER_API_BASE_URL` | địa chỉ đang mở trang Admin | Địa chỉ HTTP(S) mà Game Logic Server có thể truy cập, gồm giao thức, hostname và cổng nếu cần. Tab **Registration Keys** dùng giá trị này để tạo bốn URL sao chép |
+| `ADMIN_API_ADVERTISED_URL` | địa chỉ đang mở trang Admin | Địa chỉ HTTP(S) mà Game Logic Server có thể truy cập, gồm giao thức, hostname và cổng nếu cần. Tab **Registration Keys** dùng giá trị này để tạo năm URL sao chép |
 | `ADMIN_INIT_USER` | `admin` | Tên đăng nhập của tài khoản root đầu tiên |
 | `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu của tài khoản root đầu tiên, tối thiểu 8 ký tự |
 | `ADMIN_SESSION_TTL_MIN` | `720` | Thời hạn phiên đăng nhập Admin, tính bằng phút. Được gia hạn khi sử dụng |
@@ -98,7 +98,7 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 
 Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản Admin nào. Đổi `ADMIN_INIT_PASSWORD` sau đó không thay đổi mật khẩu đã lưu.
 
-Có thể để trống `GAME_SERVER_API_BASE_URL` khi build image và khởi động Admin lần đầu. Trang Admin sẽ tạo các URL API dựa trên địa chỉ đang mở trong trình duyệt. Nếu Game Logic Server cần dùng địa chỉ khác, điền địa chỉ đó vào `.env` rồi chạy `docker compose up -d admin` để áp dụng. Khi chạy Go trực tiếp, đặt biến trong môi trường của tiến trình `admin` trước khi khởi động lại.
+Có thể để trống `ADMIN_API_ADVERTISED_URL` khi build image và khởi động Admin lần đầu. Trang Admin sẽ tạo các URL API dựa trên địa chỉ đang mở trong trình duyệt. Nếu Game Logic Server cần dùng địa chỉ khác, điền địa chỉ đó vào `.env` rồi chạy `docker compose up -d admin` để áp dụng. Khi chạy Go trực tiếp, đặt biến trong môi trường của tiến trình `admin` trước khi khởi động lại.
 
 ### Game Logic Server
 
@@ -107,7 +107,6 @@ Có thể để trống `GAME_SERVER_API_BASE_URL` khi build image và khởi đ
 | `HEALTHCHECK_TIMEOUT_MS` | `1500` | Thời gian chờ khi gọi `GET <health_url>`, tính bằng mili giây |
 | `ACCEPT_TIMEOUT_MS` | `3000` | Thời gian chờ khi gọi `POST <accept_url>`, tính bằng mili giây |
 | `SERVER_COOLDOWN_SEC` | `20` | Thời gian cooldown sau khi máy chủ lỗi, tính bằng giây. Khuyến nghị 15–30 |
-| `SERVER_OFFLINE_FAILURE_THRESHOLD` | `3` | Số lần lỗi liên tiếp trước khi máy chủ chuyển sang `offline` |
 | `NO_SERVER_REQUEUE_GRACE_SEC` | `15` | Thời gian chờ cấp phòng trước khi Game Client nhận `NO_SERVER_AVAILABLE`, tính bằng giây |
 | `REGISTRATION_ALLOWED_CONTROL_CIDRS` | rỗng | Danh sách CIDR được phép cho host của `health_url` và `accept_url`, cách nhau bởi dấu phẩy, ví dụ `10.0.0.0/8,172.16.0.0/12`. Để trống nghĩa là cho phép mọi địa chỉ, chỉ nên dùng trong mạng tin cậy |
 | `REGISTRATION_RATE_LIMIT_IP_PER_MIN` | `30` | Số request tự đăng ký và hủy đăng ký tối đa mỗi phút từ một IP |

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Gamepad2, KeyRound, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { api, errorMessage } from '../api/client'
 import type { Game, GameInput } from '../api/types'
 import { ConfirmDialog, ErrorMessage, StatusBadge, SuccessMessage, formatTime } from '../components/Feedback'
@@ -6,16 +7,17 @@ import { GameForm } from '../components/GameForm'
 import { GameServerAPIURLs } from '../components/GameServerAPIURLs'
 import { RegistrationKeys } from '../components/RegistrationKeys'
 import { ServersPanel } from '../components/ServersPanel'
+import { Loading, PageHeader } from '../components/ui'
 import { useCanWrite } from '../auth'
 import { Link, navigate, useLocation } from '../router'
 
 type Tab = 'config' | 'keys' | 'servers'
 
-const tabs: { id: Tab; label: string }[] = [
-  { id: 'config', label: 'Configuration' },
-  { id: 'keys', label: 'Registration Keys' },
-  { id: 'servers', label: 'Servers' },
-]
+const tabs = [
+  { id: 'config', label: 'Configuration', icon: SlidersHorizontal },
+  { id: 'keys', label: 'Registration Keys', icon: KeyRound },
+  { id: 'servers', label: 'Servers', icon: Server },
+] as const
 
 export function GameDetail({ gameId }: { gameId: string }) {
   const canWrite = useCanWrite()
@@ -80,49 +82,31 @@ export function GameDetail({ gameId }: { gameId: string }) {
   const base = `/games/${encodeURIComponent(gameId)}`
 
   return (
-    <div>
+    <>
       <div className="breadcrumb">
         <Link to="/games">Games</Link> / {gameId}
       </div>
-      <div className="page-header">
-        <h1>
-          {game ? game.name : gameId} {game && <StatusBadge status={game.status} />}
-        </h1>
-        {game && (
-          <div className="actions">
-            <span className="muted small">Updated {formatTime(game.updated_at)}</span>
-            {canWrite && (
-              <button
-                type="button"
-                className="btn btn-danger-outline"
-                onClick={() => {
-                  setDeleteError('')
-                  setDeleting(true)
-                }}
-              >
-                Delete game
-              </button>
-            )}
-          </div>
+      <PageHeader icon={Gamepad2} title={<>{game ? game.name : gameId} {game && <StatusBadge status={game.status} />}</>}>
+        {game && <span className="muted small">Updated {formatTime(game.updated_at)}</span>}
+        {game && canWrite && (
+          <button type="button" className="button danger" onClick={() => { setDeleteError(''); setDeleting(true) }}>
+            <Trash2 size={16} />Delete game
+          </button>
         )}
-      </div>
+      </PageHeader>
 
       <ErrorMessage message={loadError} />
 
-      <div className="tabs" role="tablist">
-        {tabs.map((t) => (
-          <Link
-            key={t.id}
-            to={t.id === 'config' ? base : `${base}?tab=${t.id}`}
-            className={tab === t.id ? 'tab active' : 'tab'}
-          >
-            {t.label}
+      <nav className="tabs" aria-label="Game sections">
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <Link key={id} to={id === 'config' ? base : `${base}?tab=${id}`} aria-current={tab === id ? 'page' : undefined}>
+            <Icon size={16} />{label}
           </Link>
         ))}
-      </div>
+      </nav>
 
       {game && tab === 'config' && (
-        <section className="card">
+        <section className="panel">
           <SuccessMessage message={saved} />
           <GameForm
             readOnly={!canWrite}
@@ -136,7 +120,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
               status: game.status,
               modes: game.modes ?? [],
               custom_match_modes: game.custom_match_modes,
-        team_match_modes: game.team_match_modes,
+              team_match_modes: game.team_match_modes,
             }}
             busy={saveBusy}
             apiError={saveError}
@@ -147,16 +131,16 @@ export function GameDetail({ gameId }: { gameId: string }) {
       )}
       {game && tab === 'keys' && (
         <>
-          <section className="card">
+          <section className="section">
             <RegistrationKeys gameId={gameId} />
           </section>
           <GameServerAPIURLs />
         </>
       )}
       {game && tab === 'servers' && (
-        <ServersPanel fixedGameID={gameId} showGameFilter={false} />
+        <ServersPanel fixedGameID={gameId} />
       )}
-      {!game && !loadError && <p className="muted">Loading…</p>}
+      {!game && !loadError && <Loading />}
 
       {deleting && (
         <ConfirmDialog
@@ -174,6 +158,6 @@ export function GameDetail({ gameId }: { gameId: string }) {
           onCancel={() => setDeleting(false)}
         />
       )}
-    </div>
+    </>
   )
 }
