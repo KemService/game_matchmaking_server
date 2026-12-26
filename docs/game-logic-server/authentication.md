@@ -14,4 +14,4 @@ Giá trị phải trùng mã bí mật đã lưu khi xử lý [API xác thực](
 
 Matchmaking Server không đi theo redirect khi gọi các endpoint này.
 
-Phản hồi Accept và Health có đủ `success` (boolean), `error_code` và `error_message` (chuỗi), `data` (object hoặc null). Khi thành công, `error_code` là chuỗi rỗng và `error_message` nên để rỗng. Matchmaking xử lý theo `error_code` và HTTP status. Các lỗi trả `success=false` và `data=null`. Phản hồi điều khiển và cấu hình theo [định dạng riêng](controls.md). Dùng 400 `INVALID_REQUEST`, 401 `UNAUTHORIZED`, 500 `INTERNAL_ERROR` hoặc 503 `SERVICE_UNAVAILABLE` tùy nguyên nhân.
+Mọi phản hồi có body của Accept, Health, điều khiển và cấu hình có đủ `success` (boolean), `error_code` và `error_message` (chuỗi), `data` (object hoặc null). Khi thành công, `error_code` là chuỗi rỗng và `error_message` nên để rỗng. Matchmaking xử lý theo `error_code` và HTTP status. Các lỗi trả `success=false` và `data=null`. Chi tiết `data` của điều khiển và cấu hình xem [Điều khiển](controls.md). Dùng 400 `INVALID_REQUEST`, 401 `UNAUTHORIZED`, 500 `INTERNAL_ERROR` hoặc 503 `SERVICE_UNAVAILABLE` tùy nguyên nhân.

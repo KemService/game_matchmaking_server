@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 )
@@ -226,11 +227,16 @@ func (a *API) handleServerConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, "CONFIG_REJECTED", "game server rejected configuration", nil)
 		return
 	}
+	var current json.RawMessage
+	if err == nil && status == http.StatusOK {
+		if reply, ok := httpx.DecodeServiceResponse(status, data); ok {
+			current = reply.Data
+		}
+	}
 	var result configUpdateResult
-	current := json.RawMessage(data)
 	if r.Method == http.MethodPatch {
 		if err == nil && status == http.StatusOK {
-			err = json.Unmarshal(data, &result)
+			err = json.Unmarshal(current, &result)
 		}
 		current = result.Config
 	}
@@ -243,5 +249,5 @@ func (a *API) handleServerConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	writeJSON(w, http.StatusOK, json.RawMessage(data))
+	writeJSON(w, http.StatusOK, current)
 }

@@ -78,7 +78,7 @@ func TestServerControls(t *testing.T) {
 			case "/drain":
 				w.WriteHeader(204)
 			case "/resume":
-				if _, err := io.WriteString(w, `{"success":true}`); err != nil {
+				if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":null}`); err != nil {
 					t.Error(err)
 				}
 			case "/deny":
@@ -97,7 +97,7 @@ func TestServerControls(t *testing.T) {
 				return
 			}
 			if data["size"] == 5 {
-				if _, err := io.WriteString(w, `{"success":true}`); err != nil {
+				if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{}}`); err != nil {
 					t.Error(err)
 				}
 				return
@@ -106,12 +106,12 @@ func TestServerControls(t *testing.T) {
 				w.WriteHeader(422)
 				return
 			}
-			if _, err := io.WriteString(w, `{"config":{"size":3,"mode":"a"}}`); err != nil {
+			if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"config":{"size":3,"mode":"a"}}}`); err != nil {
 				t.Error(err)
 			}
 			return
 		}
-		if _, err := io.WriteString(w, `{"size":2,"mode":"a"}`); err != nil {
+		if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"size":2,"mode":"a"}}`); err != nil {
 			t.Error(err)
 		}
 	}))
