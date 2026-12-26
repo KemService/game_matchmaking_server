@@ -6,6 +6,7 @@ const endpoints = [
   ['register', 'Register'],
   ['online', 'Report online'],
   ['offline', 'Report offline'],
+  ['match-end', 'Report match end'],
   ['deregister', 'Deregister'],
 ] as const
 

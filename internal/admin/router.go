@@ -209,6 +209,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/internal/servers/deregister", a.handleDeregister)
 	mux.HandleFunc("POST /api/internal/servers/online", a.handleServerOnline)
 	mux.HandleFunc("POST /api/internal/servers/offline", a.handleServerOffline)
+	mux.HandleFunc("POST /api/internal/servers/match-end", a.handleMatchEnd)
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "resource not found", nil)

@@ -21,6 +21,9 @@ func (a *activeTicket) tagTeam(args map[string]string) {
 
 func (t *teamMatch) enqueue(ctx context.Context, leader *conn) error {
 	s := leader.server
+	if err := t.finishMatch(ctx, s); err != nil {
+		return err
+	}
 	game, ok := s.cache.Game(t.game)
 	if !ok || game.Status != "enabled" || len(game.Modes) == 0 {
 		return teamMatchFailure(CodeGameDisabled)
@@ -69,6 +72,12 @@ func (t *teamMatch) enqueue(ctx context.Context, leader *conn) error {
 		}
 		if current.Search != nil {
 			return false, teamMatchFailure("TEAM_MATCH_BUSY")
+		}
+		if current.MatchID != "" {
+			return false, teamMatchFailure("TEAM_MATCH_IN_PROGRESS")
+		}
+		if passed(current.ExpiresAt, time.Now().UnixMilli()) {
+			return false, teamMatchFailure("TEAM_MATCH_UNAVAILABLE")
 		}
 		if len(current.Members) < config.MinMembers || len(current.Members) > shape.PlayersPerTeam {
 			return false, teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
@@ -172,20 +181,21 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 		return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 	}
 	data := t.data
+	var dataToken auth.DataToken
 	if s.opts.AuthEnabled {
 		game, ok := s.cache.Game(t.game)
 		if !ok || game.Status != "enabled" || s.auth == nil {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
-		verified, err := s.auth.VerifyPlayer(ctx, t.token, game.GameCode)
+		verified, err := s.auth.VerifyPlayer(ctx, t.token, game.GameCode, true)
 		if err != nil || verified.UserID != t.user {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
-		data = verified.UserData
+		data, dataToken = verified.UserData, verified.DataToken
 	}
 	search := room.Search
 	mmr := auth.MMRFromUserData(data)
-	a := &activeTicket{ticketID: seat.TicketID, userID: t.user, gameID: t.game, mode: search.Mode, region: room.Region, userData: data, queuedAt: search.QueuedAt, mmr: mmr, team: t, teamEntry: search.ID, teamMode: room.Mode, teamSize: len(search.Seats)}
+	a := &activeTicket{ticketID: seat.TicketID, userID: t.user, gameID: t.game, mode: search.Mode, region: room.Region, userData: data, dataToken: dataToken, queuedAt: search.QueuedAt, mmr: mmr, team: t, teamEntry: search.ID, teamMode: room.Mode, teamSize: len(search.Seats)}
 	acquired, err := s.redis.AcquireUserTicket(ctx, t.game, t.user, a.ticketID, s.opts.TicketStateTTL)
 	if err != nil {
 		return err
@@ -200,7 +210,7 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 			c.cleanupTicket(a, true)
 		}
 	}()
-	pbTicket, err := buildOMTicket(t.user, t.game, search.Mode, room.Region, mmr, data, search.QueuedAt, search.Sequence, s.opts.TicketStateTTL)
+	pbTicket, err := buildOMTicket(t.user, t.game, search.Mode, room.Region, mmr, data, dataToken, search.QueuedAt, search.Sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		return err
 	}
@@ -333,7 +343,7 @@ func (t *teamMatch) finishLeaving(c *conn, a *activeTicket, entry string) {
 				t.stopLocal(c, false)
 				t.mu.Unlock()
 				c.cleanupTicket(a, false)
-				t.result(c, a, readErr == nil)
+				t.result(c, a, readErr == nil, "")
 				return
 			}
 		}
@@ -346,7 +356,7 @@ func (t *teamMatch) finishLeaving(c *conn, a *activeTicket, entry string) {
 	}
 }
 
-func (t *teamMatch) result(c *conn, a *activeTicket, matched bool) {
+func (t *teamMatch) result(c *conn, a *activeTicket, matched bool, matchID string) {
 	ctx, cancel := opContext()
 	defer cancel()
 	err := t.update(ctx, c.server, func(room *teamMatchRoom) (bool, error) {
@@ -357,6 +367,9 @@ func (t *teamMatch) result(c *conn, a *activeTicket, matched bool) {
 		seat := search.Seats[t.session]
 		seat.Done = true
 		search.Seats[t.session] = seat
+		if matched && matchID != "" {
+			room.MatchID = matchID
+		}
 		if i := room.index(t.session); matched && i >= 0 {
 			room.Members[i].Ready = false
 		}

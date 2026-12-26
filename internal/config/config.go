@@ -29,19 +29,25 @@ type Config struct {
 	OMCoreAddr string
 	MMFAddr    string
 
-	FrontendHTTPAddr     string
-	FrontendPort         int
-	AuthMode             string
-	UserServiceSecret    string
-	UserServiceURL       string
-	UserServiceTimeoutMS int
-	RateLimitIPPerMin    int
-	RateLimitUserPerMin  int
-	TicketStateTTLSec    int
-	WSMaxMessageBytes    int64
-	WSIdleTimeoutSec     int
-	WSAllowedOrigins     string
-	TrustProxyHeaders    bool
+	FrontendHTTPAddr           string
+	FrontendPort               int
+	AuthMode                   string
+	UserServiceSecret          string
+	UserServiceURL             string
+	UserServiceTimeoutMS       int
+	UserServiceMaxResponseKB   int
+	UserServiceDataTokenTTL    int
+	UserDataURL                string
+	RateLimitIPPerMin          int
+	RateLimitUserPerMin        int
+	TicketStateTTLSec          int
+	WSMaxMessageBytes          int64
+	WSIdleTimeoutSec           int
+	CustomMatchStartTimeoutSec int
+	TeamMatchSearchTimeoutSec  int
+	MatchReturnTimeoutSec      int
+	WSAllowedOrigins           string
+	TrustProxyHeaders          bool
 
 	AdminAPIHTTPAddr                string
 	GameServerAPIBaseURL            string
@@ -212,13 +218,22 @@ func (l *loader) common() {
 	}
 	c.UserServiceSecret = l.secret("USER_SERVICE_SECRET")
 	c.UserServiceURL = l.str("USER_SERVICE_URL", "")
+	c.UserDataURL = l.httpURL("USER_DATA_URL")
+	c.UserServiceDataTokenTTL = l.positiveInt("USER_SERVICE_DATA_TOKEN_TTL_SEC", 3600)
+	if c.UserServiceDataTokenTTL > 86400 {
+		l.fail("USER_SERVICE_DATA_TOKEN_TTL_SEC must not exceed 86400")
+	}
 	c.UserServiceTimeoutMS = l.positiveInt("USER_SERVICE_TIMEOUT_MS", 2000)
+	c.UserServiceMaxResponseKB = l.positiveInt("USER_SERVICE_MAX_RESPONSE_KB", 2048)
 	c.RateLimitIPPerMin = l.nonNegativeInt("RATE_LIMIT_IP_PER_MIN", 60)
 	c.RateLimitUserPerMin = l.nonNegativeInt("RATE_LIMIT_USER_PER_MIN", 10)
 	c.TicketStateTTLSec = l.positiveInt("TICKET_STATE_TTL_SEC", 900)
 	c.WSMaxMessageBytes = l.int64Val("WS_MAX_MESSAGE_BYTES", 4096)
 	c.WSIdleTimeoutSec = l.positiveInt("WS_IDLE_TIMEOUT_SEC", 30)
 	c.WSAllowedOrigins = l.str("WS_ALLOWED_ORIGINS", "*")
+	c.CustomMatchStartTimeoutSec = l.nonNegativeInt("CUSTOM_MATCH_START_TIMEOUT_SEC", 600)
+	c.TeamMatchSearchTimeoutSec = l.nonNegativeInt("TEAM_MATCH_SEARCH_TIMEOUT_SEC", 600)
+	c.MatchReturnTimeoutSec = l.nonNegativeInt("MATCH_RETURN_TIMEOUT_SEC", 60)
 	c.TrustProxyHeaders = l.boolVal("TRUST_PROXY_HEADERS", false)
 
 	c.AdminAPIHTTPAddr = l.str("ADMIN_API_HTTP_ADDR", ":8082")
@@ -241,6 +256,19 @@ func (l *loader) common() {
 	c.ServerCooldownSec = l.nonNegativeInt("SERVER_COOLDOWN_SEC", 20)
 	c.ServerOfflineFailureThreshold = l.positiveInt("SERVER_OFFLINE_FAILURE_THRESHOLD", 3)
 	c.NoServerRequeueGraceSec = l.nonNegativeInt("NO_SERVER_REQUEUE_GRACE_SEC", 15)
+}
+
+// httpURL đọc URL http hoặc https không bắt buộc.
+func (l *loader) httpURL(name string) string {
+	raw := l.str(name, "")
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		l.fail("%s must be an http or https URL without userinfo", name)
+	}
+	return raw
 }
 
 func (l *loader) cidrs(name string) []string {

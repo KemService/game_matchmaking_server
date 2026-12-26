@@ -35,6 +35,9 @@ func (s *testAllocationState) ResetFailures(_ context.Context, id string) error 
 	return nil
 }
 
+func (s *testAllocationState) SetMatchActive(context.Context, string, string) error { return nil }
+func (s *testAllocationState) ClearMatchActive(context.Context, string) error       { return nil }
+
 type testAllocationCache struct {
 	allocationCache
 	candidates []redisstore.ServerConfig

@@ -89,7 +89,7 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				}
 			}))
 			defer api.Close()
-			client, err := auth.NewHTTPUserAuthClient(api.URL, time.Second, t.Name())
+			client, err := auth.NewHTTPUserAuthClient(api.URL, time.Second, t.Name(), 0, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +103,7 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 				defer cancel()
 				c := conn{ws: ws, ctx: ctx, cancel: cancel, server: NewServer(nil, nil, nil, nil, client, Options{}, nil)}
-				_, err = client.VerifyPlayer(ctx, "player-credential", "game")
+				_, err = client.VerifyPlayer(ctx, "player-credential", "game", true)
 				if err == nil {
 					t.Error("expected rejection")
 					return

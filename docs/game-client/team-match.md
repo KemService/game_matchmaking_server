@@ -22,11 +22,18 @@ Mọi yêu cầu gửi `game_id`. Khi tạo hoặc tham gia đội, gửi `token
 | `leave_team_match` | Nếu trưởng đội rời, thành viên vào sớm nhất còn lại trở thành trưởng đội. Mất kết nối cũng làm thành viên rời đội. |
 | `find_team_match` | Chỉ trưởng đội. Bắt đầu một lượt tìm trận cho cả đội. |
 | `cancel_team_match` | Bất kỳ thành viên hiện tại nào cũng có thể hủy lượt tìm trước khi Director giữ chỗ. |
-| `team_match_ready` | Gửi khi quay lại màn hình đội sau trận. Mọi thành viên hiện tại phải sẵn sàng trước lượt tìm tiếp theo. |
+| `team_match_ready` | Gửi khi quay lại màn hình đội, kể cả khi trận chưa kết thúc. Mọi thành viên hiện tại phải sẵn sàng trước lượt tìm tiếp theo. |
 
 ## Đồng bộ đội và nhận kết quả
 
 - `team_match_updated` chứa mode, region, danh sách thành viên cùng trạng thái sẵn sàng, `you_index` và `leader_index` tính từ 0, và trạng thái tìm trận. Trưởng đội nhận mã mời trong bản cập nhật và trong `team_match_invite` khi tạo đội hoặc đổi mã.
 - `team_match_left` được gửi cho người rời đội nếu kết nối còn mở. Khi một thành viên rời hoặc mất kết nối trong lúc đội đang xếp hàng, lượt tìm của cả đội bị hủy.
 - Mỗi thành viên nhận `queued` và `match_found` của mình. Trường `mode` trong hai sự kiện là mode Solo Match đã liên kết. Mỗi thành viên nhận `join_token` riêng trong `match_found` và dùng token để [vào phòng](solo-match.md#vào-phòng).
-- Giữ WebSocket mở trong lúc chơi để giữ đội và mã mời. Khi quay lại màn hình đội, client gửi `team_match_ready`. Game Logic Server không cần gửi callback cho bước này.
+- Giữ WebSocket mở trong lúc chơi để giữ đội và mã mời. Khi quay lại màn hình đội, client gửi `team_match_ready`. Game Logic Server phải [báo hết trận](../game-logic-server/match-end.md).
+
+## Trong trận và giới hạn giữ đội
+
+- Sau `match_found`, `team_match_updated` có `in_match=true`. Người thoát trận sớm quay về đội có hai lựa chọn: `leave_team_match` để chơi trận khác, hoặc gửi `team_match_ready` rồi chờ trận kết thúc (không cần gửi lại). `find_team_match` và `join_team_match` trả `TEAM_MATCH_IN_PROGRESS`.
+- Khi trận kết thúc, `in_match=false`. Thành viên chưa gửi `team_match_ready` trước `return_by` nhận `team_match_left` với `reason=not_returned`.
+- Đội chưa tìm trận quá `expires_at` bị giải tán, mọi người nhận `team_match_left` với `reason=expired`. Hạn tính từ lúc tạo đội và chỉ đặt lại khi đã vào trận và Game Server báo hết trận. Thời gian tìm trận không tính; hủy hoặc lỗi tìm trận thì đếm tiếp phần còn lại.
+- `expires_at` và `return_by` là Unix mili giây, `0` là không có.

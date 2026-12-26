@@ -78,3 +78,12 @@ func (r *Repo) DeregisterGameServer(ctx context.Context, secret string) (string,
 	err := r.db.Pool.QueryRow(ctx, `DELETE FROM game_servers WHERE server_secret=$1 AND verified_at IS NOT NULL RETURNING server_id`, secret).Scan(&id)
 	return id, mapError(err)
 }
+
+// ServerIDBySecret trả về máy chủ đã xác thực đang giữ secret.
+func (r *Repo) ServerIDBySecret(ctx context.Context, secret string) (string, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	var id string
+	err := r.db.Pool.QueryRow(ctx, `SELECT server_id FROM game_servers WHERE server_secret=$1 AND verified_at IS NOT NULL`, secret).Scan(&id)
+	return id, mapError(err)
+}

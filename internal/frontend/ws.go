@@ -34,9 +34,10 @@ import (
 )
 
 const (
-	metaExtension     = "mm.meta"
-	userDataExtension = "mm.user_data"
-	writeTimeout      = 5 * time.Second
+	metaExtension      = "mm.meta"
+	userDataExtension  = "mm.user_data"
+	dataTokenExtension = "mm.data_token"
+	writeTimeout       = 5 * time.Second
 )
 
 var regionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -62,6 +63,11 @@ type Options struct {
 	WSAllowedOrigins     string
 	TrustProxyHeaders    bool
 	PingInterval         time.Duration
+
+	// Giới hạn giữ phòng; 0 là không giới hạn.
+	CustomMatchStartTimeout time.Duration
+	TeamMatchSearchTimeout  time.Duration
+	MatchReturnTimeout      time.Duration
 }
 
 // Server xử lý WebSocket /ws/matchmaking và health endpoint.
@@ -305,6 +311,7 @@ type activeTicket struct {
 	mode      string
 	region    string
 	userData  json.RawMessage
+	dataToken auth.DataToken
 	matched   bool
 	ended     bool
 	sub       *redis.PubSub
@@ -555,7 +562,7 @@ func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessag
 	switch msg.Type {
 	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code":
 		c.handleTeamMatch(msg, fields)
-	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready":
+	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready", "custom_match_return":
 		if c.teamMatch.Load() != nil {
 			c.teamMatchError(teamMatchFailure("TEAM_MATCH_BUSY"))
 			return
@@ -682,7 +689,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		if gameCode == "" {
 			gameCode = game.GameID
 		}
-		info, err = s.auth.VerifyPlayer(ctx, token, gameCode)
+		info, err = s.auth.VerifyPlayer(ctx, token, gameCode, true)
 		if err != nil {
 			c.sendAuthError(err)
 			return
@@ -751,7 +758,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
-	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, queuedAt, sequence, s.opts.TicketStateTTL)
+	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, info.DataToken, queuedAt, sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("build ticket failed", "error", err.Error())
@@ -832,6 +839,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		mode:      msg.Mode,
 		region:    region,
 		userData:  info.UserData,
+		dataToken: info.DataToken,
 		sub:       sub,
 		subCancel: subCancel,
 		queuedAt:  queuedAt,
@@ -864,7 +872,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	go c.maintainTicket(subCtx, t)
 }
 
-func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, queuedAt, queueSequence int64, ttl time.Duration) (*pb.Ticket, error) {
+func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, dataToken auth.DataToken, queuedAt, queueSequence int64, ttl time.Duration) (*pb.Ticket, error) {
 	meta, err := json.Marshal(struct {
 		UserID        string  `json:"user_id"`
 		GameID        string  `json:"game_id"`
@@ -885,6 +893,17 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData js
 	if err != nil {
 		return nil, fmt.Errorf("encode mm.user_data extension: %w", err)
 	}
+	extensions := map[string]*anypb.Any{metaExtension: ext, userDataExtension: userDataExt}
+	if dataToken.Token != "" {
+		encoded, err := json.Marshal(dataToken)
+		if err != nil {
+			return nil, fmt.Errorf("encode mm.data_token: %w", err)
+		}
+		extensions[dataTokenExtension], err = anypb.New(&wrapperspb.StringValue{Value: string(encoded)})
+		if err != nil {
+			return nil, fmt.Errorf("encode mm.data_token extension: %w", err)
+		}
+	}
 	return &pb.Ticket{
 		ExpirationTime: timestamppb.New(time.Now().Add(ttl)),
 		Attributes: &pb.Ticket_FilterableData{
@@ -898,7 +917,7 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData js
 			DoubleArgs:   map[string]float64{"mmr": mmr},
 			CreationTime: timestamppb.New(time.Unix(queuedAt, 0)),
 		},
-		Extensions: map[string]*anypb.Any{metaExtension: ext, userDataExtension: userDataExt},
+		Extensions: extensions,
 	}, nil
 }
 
@@ -1012,7 +1031,7 @@ func (c *conn) rotateTicket(parent context.Context, t *activeTicket, ttl time.Du
 	if err != nil || st.State != tickets.StateQueued {
 		return "", err
 	}
-	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.queuedAt, st.QueueSequence, ttl)
+	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.dataToken, t.queuedAt, st.QueueSequence, ttl)
 	if err != nil {
 		return "", err
 	}
@@ -1077,7 +1096,8 @@ func (c *conn) sendMatchFailed(ticketID, code, message string) {
 // handleResult chuyển kết quả tới client. Trả về true khi ticket kết thúc.
 func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 	var head struct {
-		Type string `json:"type"`
+		Type    string `json:"type"`
+		MatchID string `json:"match_id"`
 	}
 	if err := json.Unmarshal(payload, &head); err != nil {
 		c.server.logger.Warn("invalid match result payload", "ticket_id", t.ticketID)
@@ -1107,7 +1127,7 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 	}
 
 	if t.team != nil {
-		t.team.result(c, t, head.Type == "match_found")
+		t.team.result(c, t, head.Type == "match_found", head.MatchID)
 		c.finishResultTicket(t)
 	}
 	if head.Type == "error" {

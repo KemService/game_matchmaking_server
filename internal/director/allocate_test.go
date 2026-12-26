@@ -9,8 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchfunction"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/googleforgames/open-match2/v2/pkg/pb"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 func TestRoster(t *testing.T) {
@@ -45,7 +49,7 @@ func TestAcceptHTTP(t *testing.T) {
 	key := t.Name()
 	members := []lobbyPlayer{
 		{member: matchfunction.Member{UserID: "b", IsBot: true}, team: 1},
-		{member: matchfunction.Member{UserID: "a"}, team: 2, ticketID: "first"},
+		{member: matchfunction.Member{UserID: "a"}, team: 2, ticketID: "first", data: auth.DataToken{Token: "dt", ExpiresAt: "2030-01-01T00:00:00Z"}},
 		{member: matchfunction.Member{UserID: "c"}, team: 1, ticketID: "second"},
 	}
 	roster, err := acceptPlayers(members)
@@ -53,7 +57,7 @@ func TestAcceptHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := AllocateRequest{MatchID: "m", GameID: "g", Mode: "mode", Region: "r", Players: roster}
-	a := Allocator{acceptTimeout: time.Second}
+	a := Allocator{acceptTimeout: time.Second, UserDataURL: "http://account/api/v1/data"}
 	for _, tc := range []struct {
 		status  int
 		body    string
@@ -70,7 +74,7 @@ func TestAcceptHTTP(t *testing.T) {
 			}
 			var wire map[string]json.RawMessage
 			var roster []map[string]any
-			if json.Unmarshal(body, &wire) != nil || len(wire) != 3 || string(wire["match_id"]) != `"m"` ||
+			if json.Unmarshal(body, &wire) != nil || len(wire) != 4 || string(wire["user_data_url"]) != `"http://account/api/v1/data"` || string(wire["match_id"]) != `"m"` ||
 				string(wire["mode"]) != `"mode"` ||
 				json.Unmarshal(wire["players"], &roster) != nil || len(roster) != len(members) {
 				t.Error("unexpected Accept payload")
@@ -82,7 +86,14 @@ func TestAcceptHTTP(t *testing.T) {
 			}
 			for i, entry := range roster[1:] {
 				member := members[i+1]
-				if len(entry) != 5 || entry["is_bot"] != false || entry["player_id"] != member.member.UserID ||
+				fields := 5
+				if member.data.Token != "" {
+					fields = 7
+					if entry["data_token"] != member.data.Token || entry["data_token_expires_at"] != member.data.ExpiresAt {
+						t.Error("unexpected data token")
+					}
+				}
+				if len(entry) != fields || entry["is_bot"] != false || entry["player_id"] != member.member.UserID ||
 					entry["join_token"] != member.token || entry["team"] != float64(member.team) || entry["is_room_master"] != (i == 0) {
 					t.Error("unexpected human payload")
 				}
@@ -136,5 +147,19 @@ func TestAcceptValidation(t *testing.T) {
 	res := classifyAccept(200, []byte(`{"success":true,"error_code":"","error_message":"","data":{"client_host":"g","client_port":1}}`))
 	if res.outcome != acceptAccepted || res.ttl != nil {
 		t.Fatal("optional TTL")
+	}
+}
+
+func TestRosterDataTokens(t *testing.T) {
+	value, err := anypb.New(wrapperspb.String(`{"data_token":"dt","data_token_expires_at":"later"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rosterDataTokens(&pb.Match{Rosters: map[string]*pb.Roster{"team_1": {Tickets: []*pb.Ticket{
+		{Id: "with", Extensions: map[string]*anypb.Any{"mm.data_token": value}},
+		{Id: "without"},
+	}}}})
+	if got["with"] != (auth.DataToken{Token: "dt", ExpiresAt: "later"}) || got["without"] != (auth.DataToken{}) {
+		t.Fatal("unexpected data tokens")
 	}
 }

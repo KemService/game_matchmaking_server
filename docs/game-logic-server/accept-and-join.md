@@ -12,9 +12,10 @@ Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Serve
 {
   "match_id": "m1",
   "mode": "duel",
+  "user_data_url": "<USER_DATA_URL>",
   "players": [
     {"bot_id":"bot_1","team":1,"is_bot":true,"is_room_master":false,"join_token":"<bot token>"},
-    {"player_id":"p1","team":2,"is_bot":false,"is_room_master":true,"join_token":"<player token>"}
+    {"player_id":"p1","team":2,"is_bot":false,"is_room_master":true,"join_token":"<player token>","data_token":"<data token>","data_token_expires_at":"<thời điểm hết hạn>"}
   ]
 }
 ```
@@ -22,6 +23,34 @@ Gửi `Content-Type: application/json` cùng Bearer token của Game Logic Serve
 `mode` là mã mode đã được chọn cho trận. Game Logic Server nhận mode cùng roster khi tạo phòng.
 
 Mỗi thành viên có phiên Game Client dùng `is_bot: false`, `player_id`, `team`, `is_room_master` và `join_token`. Mục do Matchmaking tạo để bù chỗ bot có `is_bot: true`, `bot_id`, `team`, `join_token` và `is_room_master: false`. Đếm hai loại suất từ `players`. Game Logic Server dùng `is_room_master` để xác định Master. Với Custom Match, trưởng phòng ở thời điểm cấp trận là Master duy nhất. Matchmaking chọn server theo game và khu vực, rồi giữ nguyên roster khi thử server khác.
+
+### Data token của người chơi
+
+Accept không chứa `user_data`. Khi `AUTH_MODE=enabled`, mỗi người chơi thật có `data_token` và `data_token_expires_at`; `user_data_url` ở cấp ngoài cùng là API dùng cùng token đó (có khi `USER_DATA_URL` được đặt). Bot và `AUTH_MODE=disabled` không có token. Game Logic Server không cần SECRET_KEY của `user_service`.
+
+Đọc `user_data` và `version`:
+
+```http
+GET <user_data_url>
+Authorization: Bearer <data_token>
+```
+
+Ghi đè toàn bộ, gửi đúng `version` vừa đọc:
+
+```http
+PUT <user_data_url>
+Authorization: Bearer <data_token>
+
+{"user_data":{"mmr":1510},"version":3}
+```
+
+- Đọc được nhiều lần, ghi thành công đúng một lần cho mỗi token.
+- 409 `DATA_CONFLICT`: chưa ghi gì; gộp thay đổi vào bản trả về rồi ghi lại bằng `version` mới.
+- 401 `INVALID_TOKEN`: token sai, hết hạn hoặc đã ghi.
+- Token tính hạn từ lúc người chơi bắt đầu tìm trận (Solo, Team) hoặc lúc bắt đầu trận (Custom), nên `USER_SERVICE_DATA_TOKEN_TTL_SEC` phải bao cả thời gian chờ ghép và trận đấu.
+- Ai cầm token đều ghi được: không gửi cho Game Client, không ghi log.
+
+Game Client cũng có thể ghi `user_data` trên hệ thống tài khoản, nên không dùng nó làm nguồn duy nhất để tính thưởng hay tiền trong game.
 
 ### Chấp nhận lobby
 

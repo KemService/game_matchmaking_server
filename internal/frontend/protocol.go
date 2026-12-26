@@ -54,6 +54,7 @@ var commandOpcodes = map[byte]string{
 	0x58: "remove_custom_match_bot",
 	0x59: "start_custom_match",
 	0x5A: "custom_match_ready",
+	0x5B: "custom_match_return",
 }
 
 // commandFields là các trường được phép trong data của mỗi lệnh.
@@ -80,6 +81,7 @@ var commandFields = map[string][]string{
 	"remove_custom_match_bot":  {"token", "game_id", "custom_match_id", "member_id"},
 	"start_custom_match":       {"token", "game_id", "custom_match_id"},
 	"custom_match_ready":       {"token", "game_id", "custom_match_id", "ready_id", "ready"},
+	"custom_match_return":      {"token", "game_id", "custom_match_id"},
 }
 
 // eventOpcodes ánh xạ tên sự kiện sang opcode server.

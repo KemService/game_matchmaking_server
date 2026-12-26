@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/games"
 	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
@@ -28,10 +29,11 @@ type Team = matchmaking.Team
 type Member = matchmaking.Member
 
 const (
-	paramsExtension   = "mm.params"
-	metaExtension     = "mm.meta"
-	resultExtension   = "mm.result"
-	userDataExtension = "mm.user_data"
+	paramsExtension    = "mm.params"
+	metaExtension      = "mm.meta"
+	resultExtension    = "mm.result"
+	userDataExtension  = "mm.user_data"
+	dataTokenExtension = "mm.data_token"
 )
 
 // Service implement open_match2.MatchMakingFunctionService.
@@ -303,6 +305,17 @@ func readParams(profile *pb.Profile) (profileParams, error) {
 		return params, errors.New("mm.params is missing game_id or mode")
 	}
 	return params, nil
+}
+
+// TicketDataToken trả data token đính trong ticket Open Match, rỗng nếu không có.
+func TicketDataToken(t *pb.Ticket) auth.DataToken {
+	var out auth.DataToken
+	if raw := t.GetExtensions()[dataTokenExtension]; raw != nil {
+		if value, err := stringValue(raw); err == nil && json.Unmarshal([]byte(value), &out) != nil {
+			return auth.DataToken{}
+		}
+	}
+	return out
 }
 
 func stringValue(raw *anypb.Any) (string, error) {

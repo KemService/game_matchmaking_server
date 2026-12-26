@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,15 +42,80 @@ func TestAuthenticate(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			c, err := NewHTTPUserAuthClient(srv.URL, time.Second, key)
+			c, err := NewHTTPUserAuthClient(srv.URL, time.Second, key, 0, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := c.VerifyPlayer(t.Context(), "player", "game")
+			info, err := c.VerifyPlayer(t.Context(), "player", "game", true)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if err == nil && (info.UserID != "p" || MMRFromUserData(info.UserData) != 42) {
+				t.Error("incorrect identity")
+			}
+		})
+	}
+}
+
+func TestVerifyPlayerFields(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body = nil
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		data := `{"user_id":"p"}`
+		if body["read_user_data"] == true {
+			data = `{"user_id":"p","user_data":{},"data_token":"dt","data_token_expires_at":"later"}`
+		}
+		if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":`+data+`}`); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	c, err := NewHTTPUserAuthClient(srv.URL, time.Second, "key", 0, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := c.VerifyPlayer(t.Context(), "player", "game", true)
+	if err != nil || body["create_data_token"] != true || body["data_token_expires_in"] != float64(600) ||
+		info.DataToken != (DataToken{Token: "dt", ExpiresAt: "later"}) {
+		t.Fatalf("with data: %v, %d fields", err, len(body))
+	}
+	info, err = c.VerifyPlayer(t.Context(), "player", "game", false)
+	if err != nil || len(body) != 2 || info.UserID != "p" || info.UserData != nil || info.DataToken != (DataToken{}) {
+		t.Fatalf("identity only: %v, %d fields", err, len(body))
+	}
+}
+
+func TestResponseLimit(t *testing.T) {
+	large := `{"success":true,"error_code":"","error_message":"","data":{"user_id":"p","user_data":{"v":"` +
+		strings.Repeat("a", 1<<20) + `"},"user_data_version":3}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := io.WriteString(w, large); err != nil {
+			t.Log(err)
+		}
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		name  string
+		limit int
+		want  error
+	}{
+		{"default", 0, nil},
+		{"exact", len(large), nil},
+		{"too small", len(large) - 1, ErrAuthUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := NewHTTPUserAuthClient(srv.URL, 5*time.Second, "key", tc.limit, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := c.VerifyPlayer(t.Context(), "player", "game", true)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if err == nil && (info.UserID != "p" || len(info.UserData) < 1<<20) {
 				t.Error("incorrect identity")
 			}
 		})

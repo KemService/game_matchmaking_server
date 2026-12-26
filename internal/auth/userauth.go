@@ -48,22 +48,31 @@ func PlayerMessage(err error, fallback string) string {
 	return fallback
 }
 
-// maxAuthResponseBytes giới hạn kích thước body phản hồi HTTP của user_service.
-const maxAuthResponseBytes = 64 << 10
+// defaultMaxResponseBytes giới hạn body phản hồi của user_service khi không cấu hình.
+const defaultMaxResponseBytes = 2 << 20
 
 // HTTPAuthPath là đường dẫn HTTP API xác thực trên user_service.
 const HTTPAuthPath = "/internal/users/authenticate"
+
+// DataToken cho Game Server đọc user_data của một người chơi và ghi một lần.
+// Không gửi cho Game Client.
+type DataToken struct {
+	Token     string `json:"data_token,omitempty"`
+	ExpiresAt string `json:"data_token_expires_at,omitempty"`
+}
 
 // PlayerInfo là kết quả xác thực người chơi.
 type PlayerInfo struct {
 	UserID string
 	// UserData là JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200}.
-	UserData json.RawMessage
+	UserData  json.RawMessage
+	DataToken DataToken
 }
 
-// UserAuthClient xác thực access token của người chơi cho một game và lấy user_data.
+// UserAuthClient xác thực access token của người chơi cho một game.
+// withData lấy thêm user_data và data token; không có thì chỉ trả UserID.
 type UserAuthClient interface {
-	VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error)
+	VerifyPlayer(ctx context.Context, accessToken, gameCode string, withData bool) (PlayerInfo, error)
 }
 
 // NormalizeUserData trả về user_data nếu là JSON object; ngược lại trả object rỗng.
@@ -101,10 +110,16 @@ type HTTPUserAuthClient struct {
 	client   *http.Client
 	timeout  time.Duration
 	secret   string
+	maxBytes int
+	tokenTTL time.Duration
 }
 
-// NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL.
-func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string) (*HTTPUserAuthClient, error) {
+// defaultDataTokenTTL là thời hạn data token khi không cấu hình.
+const defaultDataTokenTTL = time.Hour
+
+// NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL. maxBytes giới hạn body phản hồi,
+// tokenTTL là thời hạn data token xin từ user_service.
+func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string, maxBytes int, tokenTTL time.Duration) (*HTTPUserAuthClient, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
 		return nil, errors.New("USER_SERVICE_URL is required")
@@ -119,11 +134,19 @@ func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string)
 	if timeout <= 0 {
 		timeout = 2 * time.Second
 	}
+	if maxBytes <= 0 {
+		maxBytes = defaultMaxResponseBytes
+	}
+	if tokenTTL <= 0 {
+		tokenTTL = defaultDataTokenTTL
+	}
 	endpoint := strings.TrimRight(u.String(), "/") + HTTPAuthPath
 	return &HTTPUserAuthClient{
 		endpoint: endpoint,
 		timeout:  timeout,
 		secret:   secret,
+		maxBytes: maxBytes,
+		tokenTTL: tokenTTL,
 		client: &http.Client{
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -133,21 +156,30 @@ func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string)
 }
 
 type httpAuthRequest struct {
-	AccessToken string `json:"access_token"`
-	GameCode    string `json:"game_code"`
+	AccessToken        string `json:"access_token"`
+	GameCode           string `json:"game_code"`
+	ReadUserData       bool   `json:"read_user_data,omitempty"`
+	CreateDataToken    bool   `json:"create_data_token,omitempty"`
+	DataTokenExpiresIn int    `json:"data_token_expires_in,omitempty"`
 }
 
 type httpAuthResponse struct {
 	UserID   string          `json:"user_id"`
 	UserData json.RawMessage `json:"user_data"`
+	DataToken
 }
 
 // VerifyPlayer gọi HTTP API xác thực của user_service.
-func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string) (PlayerInfo, error) {
+func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string, withData bool) (PlayerInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	body, err := json.Marshal(httpAuthRequest{AccessToken: accessToken, GameCode: gameCode})
+	request := httpAuthRequest{AccessToken: accessToken, GameCode: gameCode}
+	if withData {
+		request.ReadUserData, request.CreateDataToken = true, true
+		request.DataTokenExpiresIn = int(c.tokenTTL / time.Second)
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return PlayerInfo{}, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
 	}
@@ -165,11 +197,11 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAuthResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(c.maxBytes)+1))
 	if err != nil {
 		return PlayerInfo{}, fmt.Errorf("%w: read response", ErrAuthUnavailable)
 	}
-	if len(data) > maxAuthResponseBytes {
+	if len(data) > c.maxBytes {
 		return PlayerInfo{}, fmt.Errorf("%w: response too large", ErrAuthUnavailable)
 	}
 	r, ok := httpx.DecodeServiceResponse(resp.StatusCode, data)
@@ -183,10 +215,16 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 		return PlayerInfo{}, rejection(ErrUserBanned, r.Message, accessToken, c.secret)
 	case httpx.CodeOK:
 		var out httpAuthResponse
-		if json.Unmarshal(r.Data, &out) != nil || strings.TrimSpace(out.UserID) == "" || len(out.UserData) == 0 || out.UserData[0] != '{' {
+		if json.Unmarshal(r.Data, &out) != nil || strings.TrimSpace(out.UserID) == "" {
 			return PlayerInfo{}, ErrAuthUnavailable
 		}
-		return PlayerInfo{UserID: out.UserID, UserData: NormalizeUserData(out.UserData)}, nil
+		if !withData {
+			return PlayerInfo{UserID: out.UserID}, nil
+		}
+		if len(out.UserData) == 0 || out.UserData[0] != '{' {
+			return PlayerInfo{}, ErrAuthUnavailable
+		}
+		return PlayerInfo{UserID: out.UserID, UserData: NormalizeUserData(out.UserData), DataToken: out.DataToken}, nil
 	default:
 		return PlayerInfo{}, ErrAuthUnavailable
 	}

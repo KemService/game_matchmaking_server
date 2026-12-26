@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/director"
@@ -49,8 +50,11 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 		if index < 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_UNAVAILABLE")
 		}
+		if err := c.server.finishCustomMatch(ctx, r); err != nil {
+			return customMatchChange{}, err
+		}
 		switch msg.Type {
-		case "leave_custom_match", "change_custom_match_team", "custom_match_ready":
+		case "leave_custom_match", "change_custom_match_team", "custom_match_ready", "custom_match_return":
 		default:
 			if r.Host != user {
 				return customMatchChange{}, customMatchError("CUSTOM_MATCH_HOST_REQUIRED")
@@ -58,6 +62,9 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 		}
 		if r.State == customMatchStarting {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_BUSY")
+		}
+		if r.State == customMatchInMatch && msg.Type != "leave_custom_match" && msg.Type != "custom_match_return" {
+			return customMatchChange{}, customMatchError("CUSTOM_MATCH_IN_PROGRESS")
 		}
 		if r.State == customMatchReady && time.Now().UnixMilli() >= r.Deadline {
 			r.resetReady()
@@ -117,9 +124,13 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 				if c.server.opts.CustomMatchAllocator == nil {
 					return customMatchChange{}, customMatchError("CUSTOM_MATCH_ALLOCATION_UNAVAILABLE")
 				}
-				if !rules.ValidateStart(r.counts(rules)) {
+				if r.anyoneAway() || !rules.ValidateStart(r.counts(rules)) {
 					return customMatchChange{}, customMatchError("CUSTOM_MATCH_START_CONDITIONS_NOT_MET")
 				}
+				if passed(r.ExpiresAt, time.Now().UnixMilli()) {
+					return customMatchChange{}, customMatchError("CUSTOM_MATCH_UNAVAILABLE")
+				}
+				r.pauseExpiry()
 				r.Attempt = generated
 				if r.Mode.ReadyCheckEnabled {
 					r.State = customMatchReady
@@ -129,6 +140,11 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 					r.State, r.Deadline = customMatchStarting, time.Now().Add(time.Minute).UnixMilli()
 					allocate = r
 				}
+			}
+		case "custom_match_return":
+			r.Members[index].Away = false
+			if !r.anyoneAway() {
+				r.ReturnBy = 0
 			}
 		case "custom_match_ready":
 			if r.State != customMatchReady || r.Attempt != customMatchString(fields, "ready_id") {
@@ -212,6 +228,31 @@ func (c *conn) disconnectCustomMatch() {
 
 const customMatchStartFailedMessage = "custom match could not be started"
 
+// addDataTokens xác thực lại mọi người chơi thật và gắn data token; players cùng thứ tự với members.
+func (s *Server) addDataTokens(ctx context.Context, gameID string, members []customMatchMember, players []director.AllocatePlayer) error {
+	game, ok := s.cache.Game(gameID)
+	if !ok || s.auth == nil {
+		return errors.New("player verification is not available")
+	}
+	errs := make([]error, len(members))
+	var wg sync.WaitGroup
+	for i, member := range members {
+		if member.Bot {
+			continue
+		}
+		wg.Go(func() {
+			info, err := s.auth.VerifyPlayer(ctx, member.AccessToken, game.GameCode, true)
+			if err == nil && info.UserID != member.ID {
+				err = errors.New("verified identity does not match room member")
+			}
+			errs[i] = err
+			players[i].DataToken = info.DataToken
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
 func (s *Server) allocateCustomMatch(game string, room customMatch) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -238,6 +279,12 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 	}
 	if allocationErr == nil && !hasRoomMaster {
 		allocationErr = errors.New("custom match roster has no human host")
+	}
+	if allocationErr == nil && s.opts.AuthEnabled {
+		allocationErr = s.addDataTokens(ctx, game, room.Members, players)
+		if allocationErr != nil {
+			s.logger.Warn("verify custom match players failed", "custom_match_id", room.ID, "error", allocationErr.Error())
+		}
 	}
 	if allocationErr == nil {
 		allocation, allocationErr = s.opts.CustomMatchAllocator.AllocateCustomMatch(ctx, director.AllocateRequest{
@@ -268,8 +315,13 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 			}
 			return change, nil
 		}
-		current.State = customMatchClosed
-		change.release = current.Members
+		// Phòng được giữ tới khi Game Server báo kết thúc trận.
+		current.resetReady()
+		current.State, current.MatchID = customMatchInMatch, room.Attempt
+		current.ExpiresAt, current.ReturnBy = 0, 0
+		for i := range current.Members {
+			current.Members[i].Away = !current.Members[i].Bot
+		}
 		var expiresAt *int64
 		if allocation.TokenTTLSeconds != nil {
 			expires := allocation.AcceptedAt.Unix() + *allocation.TokenTTLSeconds

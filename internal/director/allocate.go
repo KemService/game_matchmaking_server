@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
@@ -42,6 +43,8 @@ type AllocatePlayer struct {
 	Team         int    `json:"team"`
 	JoinToken    string `json:"join_token"`
 	IsBot        bool   `json:"is_bot"`
+	// DataToken chỉ có với người chơi thật đã xác thực.
+	auth.DataToken
 }
 
 // AllocateRequest includes internal routing and the roster to admit.
@@ -51,12 +54,15 @@ type AllocateRequest struct {
 	Mode    string
 	Region  string
 	Players []AllocatePlayer
+	// TrackEnd đánh dấu trận có phòng đang chờ Game Server báo kết thúc.
+	TrackEnd bool
 }
 
 type acceptPayload struct {
-	Mode    string           `json:"mode"`
-	MatchID string           `json:"match_id"`
-	Players []AllocatePlayer `json:"players"`
+	Mode        string           `json:"mode"`
+	MatchID     string           `json:"match_id"`
+	UserDataURL string           `json:"user_data_url,omitempty"`
+	Players     []AllocatePlayer `json:"players"`
 }
 
 type acceptResponse struct {
@@ -104,6 +110,8 @@ type allocationState interface {
 	ResetFailures(context.Context, string) error
 	PublishConfigChanged(context.Context, redisstore.ConfigChangedEvent) error
 	ReplaceServers(context.Context, []redisstore.ServerConfig) (int64, error)
+	SetMatchActive(context.Context, string, string) error
+	ClearMatchActive(context.Context, string) error
 }
 
 type allocationCache interface {
@@ -113,6 +121,9 @@ type allocationCache interface {
 
 // Allocator chọn Game Logic Server và hỏi máy chủ có nhận lobby hay không.
 type Allocator struct {
+	// UserDataURL là API Game Server dùng cùng data token; rỗng thì không gửi.
+	UserDataURL string
+
 	redis allocationState
 	cache allocationCache
 	db    ServerStore
@@ -293,10 +304,23 @@ func (a *Allocator) Allocate(ctx context.Context, req AllocateRequest) (*Allocat
 }
 
 func (a *Allocator) AllocateCustomMatch(ctx context.Context, req AllocateRequest) (*Allocation, error) {
+	req.TrackEnd = true
 	return a.allocate(ctx, req, true)
 }
 
-func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bool) (*Allocation, error) {
+func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bool) (allocation *Allocation, err error) {
+	if req.TrackEnd {
+		defer func() {
+			if allocation != nil {
+				return
+			}
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if clearErr := a.redis.ClearMatchActive(cleanup, req.MatchID); clearErr != nil {
+				a.logger.Warn("clear active match failed", "match_id", req.MatchID, "error", clearErr.Error())
+			}
+		}()
+	}
 	candidates, err := a.candidates(ctx, req.GameID, req.Region)
 	if err != nil {
 		return nil, err
@@ -310,6 +334,12 @@ func (a *Allocator) allocate(ctx context.Context, req AllocateRequest, strict bo
 		current, err := a.db.GetGameServer(ctx, srv.ServerID)
 		if err != nil || current.ServerSecret == "" {
 			continue
+		}
+		// Ghi trước khi gửi Accept để không bỏ lỡ trận kết thúc ngay sau khi được nhận.
+		if req.TrackEnd {
+			if err := a.redis.SetMatchActive(ctx, req.MatchID, srv.ServerID); err != nil {
+				return nil, err
+			}
 		}
 		sent, err := a.db.WithAdmission(ctx, srv.ServerID, srv.GameID, srv.Region, srv.AcceptURL, func(locked context.Context) {
 			result = a.postAcceptWithSecret(locked, srv, req, current.ServerSecret)
@@ -481,7 +511,7 @@ func (a *Allocator) postAcceptWithSecret(ctx context.Context, srv redisstore.Ser
 		},
 	}
 
-	wire := acceptPayload{MatchID: body.MatchID, Mode: body.Mode, Players: body.Players}
+	wire := acceptPayload{MatchID: body.MatchID, Mode: body.Mode, UserDataURL: a.UserDataURL, Players: body.Players}
 	payload, err := json.Marshal(wire)
 	if err != nil {
 		return dead(fmt.Sprintf("encode accept request: %v", err))

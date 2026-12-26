@@ -6,15 +6,36 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/director"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
 )
+
+// testRoomAuth coi token là user_id.
+type testRoomAuth struct {
+	calls, dataCalls atomic.Int32
+	failData         atomic.Bool
+}
+
+func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData bool) (auth.PlayerInfo, error) {
+	a.calls.Add(1)
+	info := auth.PlayerInfo{UserID: token}
+	if withData {
+		a.dataCalls.Add(1)
+		if a.failData.Load() {
+			return auth.PlayerInfo{}, auth.ErrUserBanned
+		}
+		info.DataToken = auth.DataToken{Token: "data-" + token}
+	}
+	return info, nil
+}
 
 type testCustomMatchAllocator struct{ requests chan director.AllocateRequest }
 
@@ -43,9 +64,10 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 		t.Fatal(err)
 	}
 	allocator := testCustomMatchAllocator{make(chan director.AllocateRequest, 1)}
+	verifier := &testRoomAuth{}
 	connect := func() *websocket.Conn {
 		t.Helper()
-		server := NewServer(store, nil, cache, nil, nil, Options{CustomMatchAllocator: allocator, WSIdleTimeout: time.Second, RateLimitIPPerMin: 100, RateLimitUserPerMin: 100}, nil)
+		server := NewServer(store, nil, cache, nil, verifier, Options{AuthEnabled: true, CustomMatchAllocator: allocator, WSIdleTimeout: time.Second, RateLimitIPPerMin: 100, RateLimitUserPerMin: 100}, nil)
 		disconnected := make(chan struct{})
 		httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			server.handleWS(w, r)
@@ -72,6 +94,10 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	send := func(ws *websocket.Conn, body map[string]any) {
 		t.Helper()
 		body["game_id"] = "game"
+		body["token"] = "guest"
+		if ws == host {
+			body["token"] = "host"
+		}
 		if err := writeTestCommand(ctx, ws, body); err != nil {
 			t.Fatal(err)
 		}
@@ -85,6 +111,15 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 			}
 			if body["type"] == "error" {
 				t.Fatalf("unexpected error: %v", body["code"])
+			}
+			if members, ok := body["members"].([]any); ok {
+				for _, member := range members {
+					for _, field := range []string{"access_token", "data_token", "user_data"} {
+						if _, leaked := member.(map[string]any)[field]; leaked {
+							t.Fatalf("%s sent to client", field)
+						}
+					}
+				}
 			}
 			if body["type"] == kind {
 				return body
@@ -111,9 +146,13 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if ready["state"] != customMatchReady {
 		t.Fatalf("state: %v", ready["state"])
 	}
+	calls := verifier.calls.Load()
 	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": false})
 	if got := receive(host, "custom_match_updated")["state"]; got != customMatchWaiting {
 		t.Fatalf("state after decline: %v", got)
+	}
+	if verifier.calls.Load() != calls || verifier.dataCalls.Load() != 0 {
+		t.Fatal("ready must not verify, and room commands must not read user data")
 	}
 
 	send(host, map[string]any{"type": "kick_custom_match_member", "custom_match_id": room, "member_id": guestID})
@@ -153,8 +192,21 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if got := receive(guest, "custom_match_updated")["host_id"]; got != guestID {
 		t.Fatalf("transferred host: got %v, want %v", got, guestID)
 	}
+	verifier.failData.Store(true)
 	send(guest, map[string]any{"type": "start_custom_match", "custom_match_id": room})
 	ready = receive(guest, "custom_match_updated")
+	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
+	if got := receive(guest, "custom_match_start_failed")["error_code"]; got != "CUSTOM_MATCH_ALLOCATION_FAILED" {
+		t.Fatalf("start failure: %v", got)
+	}
+	if len(allocator.requests) != 0 {
+		t.Fatal("allocated with an unverified player")
+	}
+	verifier.failData.Store(false)
+	send(guest, map[string]any{"type": "start_custom_match", "custom_match_id": room})
+	for ready = receive(guest, "custom_match_updated"); ready["state"] != customMatchReady; {
+		ready = receive(guest, "custom_match_updated")
+	}
 	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
 	result := receive(guest, "match_found")
 	select {
@@ -163,6 +215,13 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 			t.Fatal("invalid allocation roster")
 		}
 		for _, player := range request.Players {
+			want := ""
+			if !player.IsBot {
+				want = "data-" + player.PlayerID
+			}
+			if player.Token != want {
+				t.Fatal("unexpected data token")
+			}
 			isHost := player.PlayerID == guestID && !player.IsBot
 			if player.IsRoomMaster != isHost {
 				t.Fatal("only the transferred host should be room master")

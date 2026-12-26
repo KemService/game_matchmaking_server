@@ -26,6 +26,10 @@ type customMatchMember struct {
 	Bot     bool   `json:"is_bot"`
 	Session string `json:"session,omitempty"`
 	Ready   bool   `json:"ready"`
+	// Away là người chưa quay lại phòng sau trận.
+	Away bool `json:"away"`
+	// AccessToken dùng để lấy data token lúc cấp trận; không gửi cho client, không ghi log.
+	AccessToken string `json:"access_token,omitempty"`
 }
 
 type customMatch struct {
@@ -40,6 +44,12 @@ type customMatch struct {
 	State    string              `json:"state"`
 	Attempt  string              `json:"ready_id,omitempty"`
 	Deadline int64               `json:"ready_deadline,omitempty"`
+	MatchID  string              `json:"match_id,omitempty"`
+	// ExpiresAt là hạn bắt đầu trận, ReturnBy là hạn quay lại phòng (unix ms, 0 là không giới hạn).
+	ExpiresAt int64 `json:"expires_at,omitempty"`
+	ReturnBy  int64 `json:"return_by,omitempty"`
+	// Remaining là thời hạn còn lại (ms) khi đang xác nhận hoặc cấp trận.
+	Remaining int64 `json:"remaining,omitempty"`
 }
 
 type customMatchEvent struct {
@@ -63,6 +73,7 @@ const (
 	customMatchReady    = "ready"
 	customMatchStarting = "starting"
 	customMatchClosed   = "closed"
+	customMatchInMatch  = "in_match"
 )
 
 func customMatchKey(game string) string           { return "mm:custom_rooms:" + game }
@@ -137,10 +148,12 @@ func (s *Server) changeCustomMatch(ctx context.Context, game, claimUser string, 
 				members := slices.Clone(room.Members)
 				for i := range members {
 					members[i].Session = ""
+					members[i].AccessToken = ""
 				}
 				event := map[string]any{"type": "custom_match_updated", "game_id": game, "custom_match_id": room.ID,
 					"mode": room.Mode.ModeID, "region": room.Region, "public": room.Public, "host_id": room.Host,
-					"state": room.State, "members": members, "ready_id": room.Attempt, "ready_deadline": room.Deadline}
+					"state": room.State, "members": members, "ready_id": room.Attempt, "ready_deadline": room.Deadline,
+					"expires_at": room.ExpiresAt, "return_by": room.ReturnBy}
 				for _, member := range room.Members {
 					if !member.Bot {
 						events = append(events, customMatchEvent{member.Session, event})
@@ -211,16 +224,68 @@ func (r *customMatch) availableTeam(rules games.CustomMatchRules, requested int)
 	return team
 }
 
+// pauseExpiry dừng thời hạn trong lúc xác nhận và cấp trận.
+func (r *customMatch) pauseExpiry() {
+	if r.ExpiresAt > 0 {
+		r.Remaining = max(r.ExpiresAt-time.Now().UnixMilli(), 1)
+		r.ExpiresAt = 0
+	}
+}
+
 func (r *customMatch) resetReady() {
+	if r.Remaining > 0 {
+		r.ExpiresAt, r.Remaining = time.Now().UnixMilli()+r.Remaining, 0
+	}
 	r.State, r.Attempt, r.Deadline = customMatchWaiting, "", 0
 	for i := range r.Members {
 		r.Members[i].Ready = false
 	}
 }
 
+// deadlineAfter trả về thời điểm unix ms sau timeout, hoặc 0 khi không giới hạn.
+func deadlineAfter(timeout time.Duration) int64 {
+	if timeout <= 0 {
+		return 0
+	}
+	return time.Now().Add(timeout).UnixMilli()
+}
+
+func passed(deadline, now int64) bool { return deadline > 0 && deadline <= now }
+
+func (r *customMatch) anyoneAway() bool {
+	return slices.ContainsFunc(r.Members, func(m customMatchMember) bool { return m.Away })
+}
+
+// endMatch mở lại phòng khi Game Server đã báo kết thúc trận.
+func (r *customMatch) endMatch(startTimeout, returnTimeout time.Duration) {
+	r.resetReady()
+	r.MatchID = ""
+	r.ExpiresAt, r.ReturnBy = deadlineAfter(startTimeout), 0
+	// Người đã quay lại trong lúc trận còn diễn ra không cần xác nhận lại.
+	if r.anyoneAway() {
+		r.ReturnBy = deadlineAfter(returnTimeout)
+	}
+}
+
+// finishCustomMatch gọi endMatch nếu trận của phòng không còn diễn ra.
+func (s *Server) finishCustomMatch(ctx context.Context, r *customMatch) error {
+	if r.State != customMatchInMatch {
+		return nil
+	}
+	active, err := s.redis.MatchActive(ctx, r.MatchID)
+	if err != nil || active {
+		return err
+	}
+	r.endMatch(s.opts.CustomMatchStartTimeout, s.opts.MatchReturnTimeout)
+	return nil
+}
+
 func (r *customMatch) remove(index int, reason string) customMatchChange {
 	member := r.Members[index]
 	r.Members = slices.Delete(r.Members, index, index+1)
+	if !r.anyoneAway() {
+		r.ReturnBy = 0
+	}
 	if r.State == customMatchReady {
 		r.resetReady()
 	}
@@ -327,10 +392,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 					c.server.logger.Warn("invalid room event")
 					continue
 				}
-				if event.Type == "match_found" {
-					c.matchDelivered.Store(true)
-				}
-				if event.Type == "custom_match_left" || event.Type == "match_found" || (event.Type == "custom_match_start_failed" && event.Code == "CUSTOM_MATCH_ALLOCATION_UNKNOWN") {
+				if event.Type == "custom_match_left" || (event.Type == "custom_match_start_failed" && event.Code == "CUSTOM_MATCH_ALLOCATION_UNKNOWN") {
 					c.inCustomMatch.Store(false)
 					c.touchActivity()
 				}
@@ -378,7 +440,8 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 		}
 	}
 	user := c.userID
-	if s.opts.AuthEnabled {
+	// custom_match_ready và custom_match_return dùng danh tính đã xác thực của kết nối.
+	if s.opts.AuthEnabled && msg.Type != "custom_match_ready" && msg.Type != "custom_match_return" {
 		token := c.accessToken
 		if token == "" {
 			token = msg.Token
@@ -387,7 +450,7 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 			c.customMatchFailure(customMatchError("INVALID_TOKEN"))
 			return
 		}
-		info, err := s.auth.VerifyPlayer(ctx, token, game.GameCode)
+		info, err := s.auth.VerifyPlayer(ctx, token, game.GameCode, false)
 		if err != nil {
 			c.sendAuthError(err)
 			return
@@ -561,7 +624,8 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 				return customMatchChange{}, customMatchError("CUSTOM_MATCH_BUSY")
 			}
 			*rooms = append(*rooms, customMatch{ID: customMatchID, Mode: mode, Region: region, Public: public, Code: code,
-				Host: user, Kicked: map[string]bool{}, State: customMatchWaiting})
+				Host: user, Kicked: map[string]bool{}, State: customMatchWaiting,
+				ExpiresAt: deadlineAfter(c.server.opts.CustomMatchStartTimeout)})
 			r = &(*rooms)[len(*rooms)-1]
 		} else if r == nil || (code == "" && (!r.Public || r.Kicked[user])) {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_UNAVAILABLE")
@@ -577,7 +641,7 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		if team == 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_FULL")
 		}
-		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession}
+		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession, AccessToken: c.accessToken}
 		r.Members = append(r.Members, member)
 		joinedID = r.ID
 		change := customMatchChange{room: r, claim: &member}

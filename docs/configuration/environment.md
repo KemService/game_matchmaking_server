@@ -65,13 +65,19 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 | `AUTH_MODE` | `disabled` | `enabled`: xác thực người chơi với `user_service`. `disabled`: không xác thực, `user_data` lấy từ Game Client |
 | `USER_SERVICE_SECRET` | rỗng | Bearer token riêng của User Service, bắt buộc khi bật Auth |
 | `USER_SERVICE_URL` | rỗng | URL gốc HTTP hoặc HTTPS của User Service, bắt buộc khi bật Auth |
+| `USER_DATA_URL` | rỗng | URL API `user_data` của User Service mà Game Logic Server truy cập được; đặt cho frontend và director. Rỗng thì Accept không có `user_data_url` |
 | `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ lời gọi `user_service`, tính bằng mili giây |
+| `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Kích thước tối đa của phản hồi `user_service`, gồm cả `user_data`, tính bằng KB |
+| `USER_SERVICE_DATA_TOKEN_TTL_SEC` | `3600` | Thời hạn data token của người chơi, từ 1 đến 86400 giây |
 | `RATE_LIMIT_IP_PER_MIN` | `60` | Số lần `find_solo_match` tối đa mỗi phút cho một IP |
 | `RATE_LIMIT_USER_PER_MIN` | `10` | Số lần `find_solo_match` tối đa mỗi phút cho một `user_id` |
 | `TICKET_STATE_TTL_SEC` | `900` | Thời gian sống của từng ticket nội bộ trong Redis và Open Match, tính bằng giây. Frontend thay ticket nội bộ khi kết nối còn đang tìm trận. |
 | `WS_MAX_MESSAGE_BYTES` | `4096` | Kích thước tối đa của một frame WebSocket |
 | `WS_IDLE_TIMEOUT_SEC` | `30` | Thời gian chờ message hợp lệ đầu tiên trên kết nối WebSocket, tính bằng giây |
 | `WS_ALLOWED_ORIGINS` | `*` | Danh sách origin được phép, cách nhau bởi dấu phẩy, hoặc `*` |
+| `CUSTOM_MATCH_START_TIMEOUT_SEC` | `600` | Phòng custom match chưa bắt đầu trận quá thời gian này thì giải tán. `0` là không giới hạn |
+| `TEAM_MATCH_SEARCH_TIMEOUT_SEC` | `600` | Đội team match chưa tìm trận quá thời gian này thì giải tán. `0` là không giới hạn |
+| `MATCH_RETURN_TIMEOUT_SEC` | `60` | Sau khi trận kết thúc, thành viên chưa quay lại phòng quá thời gian này thì bị đưa ra. `0` là không giới hạn |
 | `TRUST_PROXY_HEADERS` | `false` | `true`: lấy IP client từ `X-Forwarded-For`. Chỉ bật khi `frontend` nằm sau reverse proxy tin cậy |
 
 ### Admin

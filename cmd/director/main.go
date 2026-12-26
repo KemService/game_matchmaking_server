@@ -115,6 +115,7 @@ func run() error {
 		cfg.ServerOfflineFailureThreshold,
 		logger,
 	)
+	allocator.UserDataURL = cfg.UserDataURL
 	ticketStore := tickets.NewStore(rdb, time.Duration(cfg.TicketStateTTLSec)*time.Second)
 	d := director.New(rdb, ticketStore, cache, om, allocator, director.Options{
 		DirectorID:       id,

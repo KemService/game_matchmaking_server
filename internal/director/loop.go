@@ -15,6 +15,7 @@ import (
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/games"
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
@@ -300,12 +301,24 @@ func parseMatch(m *pb.Match, fallback queueKey) (matchResult, error) {
 	return result, nil
 }
 
+// rosterDataTokens ánh xạ id ticket Open Match sang data token của người chơi.
+func rosterDataTokens(m *pb.Match) map[string]auth.DataToken {
+	out := make(map[string]auth.DataToken)
+	for _, roster := range m.GetRosters() {
+		for _, t := range roster.GetTickets() {
+			out[t.GetId()] = matchfunction.TicketDataToken(t)
+		}
+	}
+	return out
+}
+
 type lobbyPlayer struct {
 	member   matchfunction.Member
 	team     int
 	token    string
 	ticketID string
 	state    *tickets.State
+	data     auth.DataToken
 }
 
 // Build the roster once so all candidate servers see the same master and tokens.
@@ -327,6 +340,7 @@ func acceptPlayers(players []lobbyPlayer) ([]AllocatePlayer, error) {
 			entry.BotID = p.member.UserID
 		} else {
 			entry.PlayerID = p.member.UserID
+			entry.DataToken = p.data
 			entry.IsRoomMaster = !hasMaster
 			hasMaster = true
 		}
@@ -363,9 +377,10 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 	var refs []redisstore.TicketRef
 	var activate []string
 	seen := map[string]bool{}
+	dataTokens := rosterDataTokens(m)
 	for _, team := range result.Teams {
 		for _, member := range team.Members {
-			p := lobbyPlayer{member: member, team: team.Team}
+			p := lobbyPlayer{member: member, team: team.Team, data: dataTokens[member.TicketID]}
 			if !member.IsBot {
 				st, err := d.tickets.GetByOMTicketID(ctx, member.TicketID)
 				if errors.Is(err, tickets.ErrNotFound) {
@@ -461,6 +476,8 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 	if err != nil {
 		return err
 	}
+
+	req.TrackEnd = teamMode != ""
 
 	claimed, err := d.redis.TransitionTickets(ctx, refs, tickets.StateQueued, tickets.StateAllocating)
 	if err != nil {

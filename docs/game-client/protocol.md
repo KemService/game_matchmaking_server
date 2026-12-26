@@ -50,6 +50,7 @@ Payload là JSON UTF-8:
 | `0x58` | `REMOVE_CUSTOM_MATCH_BOT` | `game_id`, `custom_match_id`, `member_id`, `token` |
 | `0x59` | `START_CUSTOM_MATCH` | `game_id`, `custom_match_id`, `token` |
 | `0x5A` | `CUSTOM_MATCH_READY` | `game_id`, `custom_match_id`, `ready_id`, `ready`, `token` |
+| `0x5B` | `CUSTOM_MATCH_RETURN` | `game_id`, `custom_match_id`, `token` |
 
 `token` chỉ cần khi `AUTH_MODE=enabled` và kết nối chưa xác thực.
 
@@ -85,7 +86,7 @@ Payload là `{ "data": { … } }`.
 | `0x63` | `match_failed` | `ticket_id`, `error_code`, `error_message` |
 | `0x68` | `team_match_updated` | [Team Match](team-match.md) |
 | `0x69` | `team_match_invite` | `invite_code` |
-| `0x6A` | `team_match_left` | `{}` |
+| `0x6A` | `team_match_left` | `reason` (`expired` hoặc `not_returned`; không có khi tự rời) |
 | `0x70` | `custom_match_updated` | [Custom Match](custom-match.md) |
 | `0x71` | `custom_match_invite` | `custom_match_id`, `invite_code` |
 | `0x72` | `custom_match_left` | `custom_match_id`, `reason` |
