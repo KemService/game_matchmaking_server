@@ -84,6 +84,10 @@ Các lệnh trong `Makefile`:
 - Trong `.env.example`, chú thích của `USER_SERVICE_SECRET` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` được đặt ở dòng phía trên. Docker Compose giữ lại chú thích cùng dòng khi giá trị để trống, khiến `admin` nhận giá trị CIDR không hợp lệ và dừng khi khởi động.
 - `OM_CORE_IMAGE` mặc định dùng tag `latest`. Khi triển khai production, nên ghim một tag hoặc digest cụ thể.
 
+## Nhiều instance hoặc nhiều máy
+
+Xem [Mở rộng và triển khai nhiều máy](../scaling.md).
+
 ## Bảo mật khi triển khai
 
 - Cổng Admin mặc định chỉ bind vào `127.0.0.1`. Khi cho phép truy cập từ xa, đặt reverse proxy có TLS hoặc VPN phía trước, và đặt `ADMIN_COOKIE_SECURE=true` khi trang Admin chạy qua HTTPS.

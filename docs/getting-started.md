@@ -14,3 +14,4 @@ Dùng hướng dẫn này để chạy Matchmaking Server và kiểm tra các d�
 - [Chạy local](getting-started/local.md)
 - [Kiến trúc và container](getting-started/architecture.md)
 - [Vận hành và triển khai](getting-started/operations.md)
+- [Mở rộng và triển khai nhiều máy](scaling.md)

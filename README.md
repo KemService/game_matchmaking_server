@@ -46,6 +46,7 @@ Hướng dẫn chi tiết về vận hành, dừng cụm và build nằm trong [
 ## Tài liệu
 
 - [Cài đặt và vận hành](docs/getting-started.md): kiến trúc, các container, khởi động bằng Docker Compose, kiểm tra sức khỏe, build và ghi chú triển khai.
+- [Mở rộng và triển khai nhiều máy](docs/scaling.md): nhiều instance, nhiều máy, Kubernetes, dung lượng và sự cố.
 - [Tích hợp Game Client](docs/game-client.md): giao thức WebSocket, message tìm trận, kết quả ghép trận, mã lỗi và tích hợp `user_service`.
 - [Tích hợp Game Logic Server](docs/game-logic-server.md): endpoint health và accept, tự đăng ký, hủy đăng ký, `join_token` và phát hiện máy chủ chết.
 - [Hướng dẫn trang Admin](docs/admin.md): tài khoản quản trị, game và mode, Registration Key, máy chủ game, tổng quan và audit log.
