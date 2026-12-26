@@ -119,7 +119,7 @@ func run() error {
 		WSIdleTimeout:        time.Duration(cfg.WSIdleTimeoutSec) * time.Second,
 		WSAllowedOrigins:     cfg.WSAllowedOrigins,
 		TrustProxyHeaders:    cfg.TrustProxyHeaders,
-		PingInterval:         20 * time.Second,
+		PingInterval:         15 * time.Second,
 	}, logger)
 
 	mux := http.NewServeMux()

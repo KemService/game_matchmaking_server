@@ -22,7 +22,7 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 	if msg.Type == "change_custom_match_team" || msg.Type == "add_custom_match_bot" {
 		team, err = customMatchInt(fields, "team", 0)
 		if err != nil || (team == 0 && msg.Type == "change_custom_match_team") {
-			return customMatchError("INVALID_PAYLOAD")
+			return customMatchError("INVALID_REQUEST")
 		}
 	}
 	var generated string
@@ -136,7 +136,7 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 			}
 			accepted, err := customMatchBool(fields, "ready", false)
 			if err != nil || len(fields["ready"]) == 0 {
-				return customMatchChange{}, customMatchError("INVALID_PAYLOAD")
+				return customMatchChange{}, customMatchError("INVALID_REQUEST")
 			}
 			if !accepted {
 				r.resetReady()
@@ -210,6 +210,8 @@ func (c *conn) disconnectCustomMatch() {
 	}
 }
 
+const customMatchStartFailedMessage = "custom match could not be started"
+
 func (s *Server) allocateCustomMatch(game string, room customMatch) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -261,7 +263,7 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 			}
 			for _, m := range current.Members {
 				if !m.Bot {
-					change.events = append(change.events, customMatchEvent{m.Session, map[string]any{"type": "custom_match_start_failed", "custom_match_id": room.ID, "code": reason}})
+					change.events = append(change.events, customMatchEvent{m.Session, map[string]any{"type": "custom_match_start_failed", "custom_match_id": room.ID, "error_code": reason, "error_message": customMatchStartFailedMessage}})
 				}
 			}
 			return change, nil

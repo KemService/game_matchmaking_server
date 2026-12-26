@@ -85,7 +85,7 @@ func NewServer(rdb *redisstore.Store, ticketStore *tickets.Store, cache *configc
 		logger = slog.Default()
 	}
 	if opts.PingInterval <= 0 {
-		opts.PingInterval = 20 * time.Second
+		opts.PingInterval = 15 * time.Second
 	}
 	if opts.FrontendID == "" {
 		opts.FrontendID = NewFrontendID()
@@ -147,7 +147,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	})
 }
 
-// Shutdown đóng mọi kết nối với code 1012 và hủy các ticket đang chờ của instance.
+// Shutdown đóng mọi kết nối với code 1001 và hủy các ticket đang chờ của instance.
 func (s *Server) Shutdown() {
 	s.mu.Lock()
 	s.shutdown = true
@@ -163,7 +163,7 @@ func (s *Server) Shutdown() {
 		go func(c *conn) {
 			defer wg.Done()
 			c.closing.Store(true)
-			_ = c.ws.Close(websocket.StatusServiceRestart, "service restart")
+			_ = c.ws.Close(websocket.StatusGoingAway, "server stopping")
 			c.disconnectTeamMatch()
 			c.cancelQueued("shutdown")
 		}(c)
@@ -226,9 +226,27 @@ func clientIP(r *http.Request, trustProxy bool) string {
 	return host
 }
 
+func offersSubprotocol(r *http.Request) bool {
+	for _, header := range r.Header.Values("Sec-WebSocket-Protocol") {
+		for _, offered := range strings.Split(header, ",") {
+			if strings.TrimSpace(offered) == Subprotocol {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	if !offersSubprotocol(r) {
+		if err := httpx.WriteError(w, http.StatusBadRequest, CodeUnsupportedVersion, "a supported WebSocket subprotocol is required", nil); err != nil {
+			s.logger.Debug("write handshake rejection failed", "error", err.Error())
+		}
+		return
+	}
 	patterns, allowAll := s.originPatterns()
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:       []string{Subprotocol},
 		OriginPatterns:     patterns,
 		InsecureSkipVerify: allowAll,
 	})
@@ -258,7 +276,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		c.userID = userID
 	}
 	if !s.register(c) {
-		_ = ws.Close(websocket.StatusServiceRestart, "service restart")
+		_ = ws.Close(websocket.StatusGoingAway, "server stopping")
 		cancel()
 		return
 	}
@@ -317,6 +335,8 @@ type conn struct {
 	authenticated atomicBool
 	accessToken   string
 	userID        string
+	// command chỉ được đọc/ghi trong readLoop.
+	command *command
 
 	lastActivity atomicTime
 	closing      atomicBool
@@ -344,10 +364,10 @@ func (c *conn) sendAuthError(err error) {
 		code, message = CodeUserBanned, "user is banned"
 	default:
 		c.server.logger.Warn("verify player failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
-	c.sendError(code, auth.PlayerMessage(err, message), nil)
+	c.sendError(code, auth.PlayerMessage(err, message))
 	if closeErr := c.ws.Close(websocket.StatusPolicyViolation, code); closeErr != nil {
 		c.server.logger.Debug("close after player rejection failed", "code", code)
 	}
@@ -388,25 +408,47 @@ func (a *atomicBool) Load() bool {
 	return a.v
 }
 
+// writeJSON gửi một sự kiện có trường type.
 func (c *conn) writeJSON(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return c.writeRaw(data)
+	return c.writeEvent(data)
 }
 
-func (c *conn) writeRaw(data []byte) error {
+func (c *conn) writeEvent(event []byte) error {
+	frame, err := encodeEvent(event)
+	if err != nil {
+		return err
+	}
+	return c.writeFrame(frame)
+}
+
+func (c *conn) writeFrame(frame []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
-	return c.ws.Write(ctx, websocket.MessageText, data)
+	return c.ws.Write(ctx, websocket.MessageBinary, frame)
 }
 
-func (c *conn) sendError(code, message string, ticketID *string) {
-	if err := c.writeJSON(newError(code, message, ticketID)); err != nil {
-		c.server.logger.Debug("write error message failed", "error", err.Error())
+// respond trả response cho lệnh đang xử lý; chỉ gọi từ readLoop.
+func (c *conn) respond(response responseMessage) error {
+	if c.command != nil {
+		response.RequestID, response.Action = c.command.requestID, c.command.action
+		c.command.replied = true
+	}
+	payload, err := json.Marshal(response)
+	if err != nil {
+		return err
+	}
+	return c.writeFrame(encodeFrame(opResponse, payload))
+}
+
+func (c *conn) sendError(code, message string) {
+	if err := c.respond(responseMessage{ErrorCode: &code, ErrorMessage: &message}); err != nil {
+		c.server.logger.Debug("write error response failed", "error", err.Error())
 	}
 }
 
@@ -468,20 +510,48 @@ func (c *conn) readLoop() {
 			}
 			return
 		}
-		if typ != websocket.MessageText {
-			c.sendError(CodeInvalidPayload, "only text frames are supported", nil)
+		if typ != websocket.MessageBinary {
+			c.command = nil
+			c.sendError(CodeInvalidFrame, "only binary frames are supported")
 			continue
 		}
-		c.handleMessage(data)
+		c.handleFrame(data)
 	}
 }
 
-func (c *conn) handleMessage(data []byte) {
-	msg, fields, ok := parseClientMessage(data)
-	if !ok {
-		c.sendError(CodeInvalidPayload, "message must be a JSON object with a string type", nil)
+func (c *conn) handleFrame(frame []byte) {
+	if len(frame) > 0 && frame[0] == opPing {
+		c.handlePing(frame)
 		return
 	}
+	cmd, msg, fields, rejected := decodeCommand(frame)
+	if rejected != nil {
+		c.command = &rejected.command
+		c.sendError(rejected.code, rejected.message)
+		return
+	}
+	c.command = &cmd
+	c.handleCommand(msg, fields)
+	if !cmd.replied && c.ctx.Err() == nil {
+		if err := c.respond(responseMessage{Success: true}); err != nil {
+			c.server.logger.Debug("write response failed", "error", err.Error())
+		}
+	}
+}
+
+func (c *conn) handlePing(frame []byte) {
+	if len(frame) != headerSize+pingSize || frame[1] != 0 || frame[2] != 0 {
+		c.command = nil
+		c.sendError(CodeInvalidFrame, "invalid ping frame")
+		return
+	}
+	c.touchActivity()
+	if err := c.writeFrame(encodeFrame(opPong, frame[headerSize:])); err != nil {
+		c.server.logger.Debug("write pong failed", "error", err.Error())
+	}
+}
+
+func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessage) {
 	switch msg.Type {
 	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code":
 		c.handleTeamMatch(msg, fields)
@@ -500,17 +570,10 @@ func (c *conn) handleMessage(data []byte) {
 	case "cancel_solo_match":
 		c.touchActivity()
 		if !fieldsAreStrings(fields, "ticket_id") {
-			c.sendError(CodeInvalidPayload, "ticket_id must be a string", nil)
+			c.sendError(CodeInvalidRequest, "ticket_id must be a string")
 			return
 		}
 		c.handleCancelSoloMatch(msg)
-	case "ping":
-		c.touchActivity()
-		if err := c.writeJSON(PongMessage{Type: "pong", ServerTime: time.Now().Unix()}); err != nil {
-			c.server.logger.Debug("write pong failed", "error", err.Error())
-		}
-	default:
-		c.sendError(CodeInvalidPayload, "unsupported message type", nil)
 	}
 }
 
@@ -521,11 +584,11 @@ func opContext() (context.Context, context.CancelFunc) {
 func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
 	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") {
-		c.sendError(CodeInvalidPayload, "token, game_id, mode and region must be strings", nil)
+		c.sendError(CodeInvalidRequest, "token, game_id, mode and region must be strings")
 		return
 	}
 	if strings.TrimSpace(msg.GameID) == "" || strings.TrimSpace(msg.Mode) == "" {
-		c.sendError(CodeInvalidPayload, "find_solo_match requires game_id and mode", nil)
+		c.sendError(CodeInvalidRequest, "find_solo_match requires game_id and mode")
 		return
 	}
 	s := c.server
@@ -538,19 +601,19 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 			token = c.accessToken
 		} else {
 			if strings.TrimSpace(msg.Token) == "" {
-				c.sendError(CodeInvalidPayload, "find_solo_match requires token until the connection is authenticated", nil)
+				c.sendError(CodeInvalidRequest, "find_solo_match requires token until the connection is authenticated")
 				return
 			}
 			token = msg.Token
 		}
 	} else {
 		if !msg.hasUserData {
-			c.sendError(CodeInvalidPayload, "find_solo_match requires user_data", nil)
+			c.sendError(CodeInvalidRequest, "find_solo_match requires user_data")
 			return
 		}
 		data, ok := userDataObject(msg.UserData)
 		if !ok {
-			c.sendError(CodeInvalidPayload, "user_data must be a JSON object", nil)
+			c.sendError(CodeInvalidRequest, "user_data must be a JSON object")
 			return
 		}
 		clientUserData = data
@@ -570,11 +633,11 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	_, allowed, err := s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSIP(c.ip, now), s.opts.RateLimitIPPerMin)
 	if err != nil {
 		s.logger.Error("ip rate limit failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if !allowed {
-		c.sendError(CodeRateLimited, "too many find_solo_match requests from this address", nil)
+		c.sendError(CodeRateLimited, "too many find_solo_match requests from this address")
 		return
 	}
 
@@ -583,27 +646,27 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	busy := c.ticket != nil && !c.ticket.ended
 	c.mu.Unlock()
 	if busy {
-		c.sendError(CodeAlreadyInQueue, "connection already has an active ticket", nil)
+		c.sendError(CodeAlreadyInQueue, "connection already has an active ticket")
 		return
 	}
 
 	// 4. Game, mode và region. game_code của game được gửi tới user_service.
 	game, found := s.cache.Game(msg.GameID)
 	if !found {
-		c.sendError(CodeGameNotFound, "game not found", nil)
+		c.sendError(CodeGameNotFound, "game not found")
 		return
 	}
 	if game.Status != "enabled" || len(game.Modes) == 0 {
-		c.sendError(CodeGameDisabled, "game is disabled", nil)
+		c.sendError(CodeGameDisabled, "game is disabled")
 		return
 	}
 	mode, found := game.FindMode(msg.Mode)
 	if !found || !mode.Enabled {
-		c.sendError(CodeInvalidMode, "mode is not available", nil)
+		c.sendError(CodeInvalidMode, "mode is not available")
 		return
 	}
 	if !regionPattern.MatchString(region) {
-		c.sendError(CodeInvalidPayload, "region has an invalid format", nil)
+		c.sendError(CodeInvalidRequest, "region has an invalid format")
 		return
 	}
 
@@ -612,7 +675,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	if authEnabled {
 		if s.auth == nil {
 			s.logger.Error("user_service client is not configured")
-			c.sendError(CodeInternalError, "internal server error", nil)
+			c.sendError(CodeInternalError, "internal server error")
 			return
 		}
 		gameCode := game.GameCode
@@ -626,7 +689,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		}
 		if info.UserID == "" {
 			s.logger.Warn("user_service returned empty user_id", "game_id", msg.GameID)
-			c.sendError(CodeInternalError, "internal server error", nil)
+			c.sendError(CodeInternalError, "internal server error")
 			return
 		}
 		info.UserData = auth.NormalizeUserData(info.UserData)
@@ -638,12 +701,12 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	algorithm, ok := registry.Lookup(mode.Algorithm)
 	matcher, configErr := mode.Matcher()
 	if !ok || configErr != nil {
-		c.sendError(CodeInvalidMode, "mode is not available", nil)
+		c.sendError(CodeInvalidMode, "mode is not available")
 		return
 	}
 	attributes, err := algorithm.PlayerAttributes(info.UserData)
 	if err != nil {
-		c.sendError(CodeInvalidPayload, "invalid matchmaking player data", nil)
+		c.sendError(CodeInvalidRequest, "invalid matchmaking player data")
 		return
 	}
 	mmr := auth.MMRFromUserData(attributes)
@@ -652,18 +715,18 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	_, allowed, err = s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(info.UserID, now), s.opts.RateLimitUserPerMin)
 	if err != nil {
 		s.logger.Error("user rate limit failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if !allowed {
-		c.sendError(CodeRateLimited, "too many find_solo_match requests for this user", nil)
+		c.sendError(CodeRateLimited, "too many find_solo_match requests for this user")
 		return
 	}
 
 	ticketID, err := ids.NewTicketID()
 	if err != nil {
 		s.logger.Error("generate ticket id failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 
@@ -671,11 +734,11 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	acquired, err := s.redis.AcquireUserTicket(ctx, msg.GameID, info.UserID, ticketID, s.opts.TicketStateTTL)
 	if err != nil {
 		s.logger.Error("acquire user ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if !acquired {
-		c.sendError(CodeAlreadyInQueue, "user already has an active ticket for this game", nil)
+		c.sendError(CodeAlreadyInQueue, "user already has an active ticket for this game")
 		return
 	}
 
@@ -685,21 +748,21 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("allocate queue sequence failed")
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, queuedAt, sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("build ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	omID, err := s.om.CreateTicket(ctx, omTicket)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("create open match ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	cleanupOM := func() {
@@ -729,19 +792,19 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	}); err != nil {
 		cleanupOM()
 		s.logger.Error("save ticket state failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if err := s.redis.AddWaitingTicket(ctx, ticketID, queuedAt); err != nil {
 		cleanupOM()
 		s.logger.Error("add waiting ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if err := s.redis.AddActiveQueue(ctx, msg.GameID, msg.Mode, region); err != nil {
 		cleanupOM()
 		s.logger.Error("add active queue failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 
@@ -749,7 +812,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	if err != nil {
 		cleanupOM()
 		s.logger.Error("subscribe match result failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if err := s.om.ActivateTickets(ctx, []string{omID}); err != nil {
@@ -758,7 +821,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		}
 		cleanupOM()
 		s.logger.Error("activate open match ticket failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", nil)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	subCtx, subCancel := context.WithCancel(c.ctx)
@@ -998,11 +1061,17 @@ func (c *conn) sendMatchError(ticketID string, payload []byte) {
 	}
 	if err := json.Unmarshal(payload, &result); err == nil {
 		if message := tickets.MatchErrorMessage(result.Code); message != "" {
-			c.sendError(result.Code, message, &ticketID)
+			c.sendMatchFailed(ticketID, result.Code, message)
 			return
 		}
 	}
-	c.sendError(CodeInternalError, "matchmaking failed", &ticketID)
+	c.sendMatchFailed(ticketID, CodeInternalError, "matchmaking failed")
+}
+
+func (c *conn) sendMatchFailed(ticketID, code, message string) {
+	if err := c.writeJSON(MatchFailedMessage{Type: "match_failed", TicketID: ticketID, ErrorCode: code, ErrorMessage: message}); err != nil {
+		c.server.logger.Debug("write match failure failed", "ticket_id", ticketID, "error", err.Error())
+	}
 }
 
 // handleResult chuyển kết quả tới client. Trả về true khi ticket kết thúc.
@@ -1043,7 +1112,7 @@ func (c *conn) handleResult(t *activeTicket, payload []byte) bool {
 	}
 	if head.Type == "error" {
 		c.sendMatchError(t.ticketID, payload)
-	} else if err := c.writeRaw(payload); err != nil {
+	} else if err := c.writeEvent(payload); err != nil {
 		c.server.logger.Debug("write match result failed", "ticket_id", t.ticketID, "error", err.Error())
 	}
 	if t.team == nil {
@@ -1107,17 +1176,11 @@ func (c *conn) handleCancelSoloMatch(msg ClientMessage) {
 		c.teamMatchError(teamMatchFailure("TEAM_MATCH_BUSY"))
 		return
 	}
-	var requested *string
-	if msg.hasTicketID {
-		id := msg.TicketID
-		requested = &id
-	}
-
 	c.mu.Lock()
 	t := c.ticket
 	if t == nil || t.ended || t.matched || (msg.hasTicketID && msg.TicketID != t.ticketID) {
 		c.mu.Unlock()
-		c.sendError(CodeTicketNotFound, "no active ticket to cancel", requested)
+		c.sendError(CodeTicketNotFound, "no active ticket to cancel")
 		return
 	}
 	c.mu.Unlock()
@@ -1125,19 +1188,18 @@ func (c *conn) handleCancelSoloMatch(msg ClientMessage) {
 	closed, err := c.closeWaitingTicket(t)
 	if err != nil {
 		c.server.logger.Error("close ticket failed", "ticket_id", t.ticketID, "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error", &t.ticketID)
+		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
 	if !closed {
-		c.sendError(CodeTicketNotFound, "ticket is no longer queued", &t.ticketID)
+		c.sendError(CodeTicketNotFound, "ticket is no longer queued")
 		return
 	}
 
 	c.mu.Lock()
 	if c.ticket != t || t.ended {
 		c.mu.Unlock()
-		id := t.ticketID
-		c.sendError(CodeTicketNotFound, "ticket is no longer queued", &id)
+		c.sendError(CodeTicketNotFound, "ticket is no longer queued")
 		return
 	}
 	t.ended = true

@@ -21,7 +21,6 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/protobuf/proto"
 )
@@ -55,7 +54,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	t.Cleanup(server.Close)
 	t.Cleanup(guestServer.Close)
 	dial := func(server *httptest.Server) *websocket.Conn {
-		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), testDialOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,7 +68,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	send := func(ws *websocket.Conn, m map[string]any) {
 		t.Helper()
 		m["game_id"] = "game"
-		if err := wsjson.Write(ctx, ws, m); err != nil {
+		if err := writeTestCommand(ctx, ws, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,7 +76,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 		t.Helper()
 		for {
 			var msg map[string]any
-			if err := wsjson.Read(ctx, ws, &msg); err != nil {
+			if err := readTestMessage(ctx, ws, &msg); err != nil {
 				t.Fatal(err)
 			}
 			if msg["type"] == kind {
@@ -97,7 +96,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	}
 	for _, invalid := range []string{"tkt_01ARZ3NDEKTSV4RRFFQ69G5FAV", "C001AAAA"} {
 		send(guest, map[string]any{"type": "join_team_match", "invite_code": invalid})
-		if code := receive(guest, "error")["code"]; code != CodeInvalidPayload {
+		if code := receive(guest, "error")["code"]; code != CodeInvalidRequest {
 			t.Fatalf("expected invalid invite payload, got %v", code)
 		}
 	}

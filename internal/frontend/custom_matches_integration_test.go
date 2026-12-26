@@ -14,7 +14,6 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 type testCustomMatchAllocator struct{ requests chan director.AllocateRequest }
@@ -53,7 +52,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 			close(disconnected)
 		}))
 		t.Cleanup(httpServer.Close)
-		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http"), nil)
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http"), testDialOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +72,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	send := func(ws *websocket.Conn, body map[string]any) {
 		t.Helper()
 		body["game_id"] = "game"
-		if err := wsjson.Write(ctx, ws, body); err != nil {
+		if err := writeTestCommand(ctx, ws, body); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,7 +80,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 		t.Helper()
 		for {
 			var body map[string]any
-			if err := wsjson.Read(ctx, ws, &body); err != nil {
+			if err := readTestMessage(ctx, ws, &body); err != nil {
 				t.Fatal(err)
 			}
 			if body["type"] == "error" {
@@ -125,7 +124,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	expectError := func(ws *websocket.Conn, code string) {
 		t.Helper()
 		var response ErrorMessage
-		if err := wsjson.Read(ctx, ws, &response); err != nil {
+		if err := readTestMessage(ctx, ws, &response); err != nil {
 			t.Fatal(err)
 		}
 		if response.Type != "error" || response.Code != code {
@@ -135,9 +134,9 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	send(guest, map[string]any{"type": "join_custom_match", "custom_match_id": room})
 	expectError(guest, "CUSTOM_MATCH_UNAVAILABLE")
 	send(guest, map[string]any{"type": "join_custom_match", "invite_code": "C" + strings.Repeat("A", 42)})
-	expectError(guest, CodeInvalidPayload)
+	expectError(guest, CodeInvalidRequest)
 	send(guest, map[string]any{"type": "join_custom_match", "invite_code": "T001AAAA"})
-	expectError(guest, CodeInvalidPayload)
+	expectError(guest, CodeInvalidRequest)
 	send(host, map[string]any{"type": "rotate_custom_match_code", "custom_match_id": room})
 	receive(host, "custom_match_updated")
 	replacement := receive(host, "custom_match_invite")

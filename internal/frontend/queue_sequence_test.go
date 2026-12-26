@@ -16,7 +16,6 @@ import (
 	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -53,7 +52,7 @@ func TestQueueSequenceOnAdmissionAndReplacement(t *testing.T) {
 		server := NewServer(rdb, store, cache, om, nil, options, nil)
 		httpServer := httptest.NewServer(http.HandlerFunc(server.handleWS))
 		t.Cleanup(httpServer.Close)
-		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http"), nil)
+		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http"), testDialOptions())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,14 +61,14 @@ func TestQueueSequenceOnAdmissionAndReplacement(t *testing.T) {
 				t.Log(err)
 			}
 		})
-		if err := wsjson.Write(ctx, ws, map[string]any{"type": "find_solo_match", "game_id": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
+		if err := writeTestCommand(ctx, ws, map[string]any{"type": "find_solo_match", "game_id": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
 			t.Fatal(err)
 		}
 		var queued struct {
 			QueuedMessage
 			Code string `json:"code"`
 		}
-		if err := wsjson.Read(ctx, ws, &queued); err != nil || queued.Type != "queued" {
+		if err := readTestMessage(ctx, ws, &queued); err != nil || queued.Type != "queued" {
 			t.Fatalf("queue response: %+v, %v", queued, err)
 		}
 		want := int64(1)

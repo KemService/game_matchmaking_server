@@ -146,16 +146,16 @@ func (e teamMatchFailure) Error() string { return string(e) }
 func (c *conn) teamMatchError(err error) {
 	var failure teamMatchFailure
 	if errors.As(err, &failure) {
-		c.sendError(string(failure), "Team Match request rejected", nil)
+		c.sendError(string(failure), "Team Match request rejected")
 		return
 	}
 	c.server.logger.Warn("team match operation failed")
-	c.sendError(CodeInternalError, "internal server error", nil)
+	c.sendError(CodeInternalError, "internal server error")
 }
 
 func (c *conn) handleTeamMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "invite_code") || msg.GameID == "" || len(msg.GameID) > 128 {
-		c.teamMatchError(teamMatchFailure(CodeInvalidPayload))
+		c.teamMatchError(teamMatchFailure(CodeInvalidRequest))
 		return
 	}
 	c.touchActivity()
@@ -265,7 +265,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 		var valid bool
 		invite, valid = normalizeInviteCode(rawInvite, teamInvitePrefix)
 		if !valid {
-			return teamMatchFailure(CodeInvalidPayload)
+			return teamMatchFailure(CodeInvalidRequest)
 		}
 		client := c.server.redis.Client()
 		team.roomID, err = client.Get(ctx, teamMatchInviteKey(team.game, invite)).Result()
@@ -283,7 +283,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 		}
 	}
 	if !regionPattern.MatchString(room.Region) {
-		return teamMatchFailure(CodeInvalidPayload)
+		return teamMatchFailure(CodeInvalidRequest)
 	}
 
 	var mode games.TeamMatchMode
@@ -318,7 +318,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 		info.UserID, info.UserData = verified.UserID, verified.UserData
 	} else if msg.hasUserData {
 		if _, ok := userDataObject(msg.UserData); !ok {
-			return teamMatchFailure(CodeInvalidPayload)
+			return teamMatchFailure(CodeInvalidRequest)
 		}
 	}
 	if info.UserID == "" {

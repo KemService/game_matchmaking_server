@@ -11,6 +11,7 @@ Game Client kết nối với Matchmaking qua WebSocket và kết nối với Ga
 ## Tài liệu
 
 - [Kết nối WebSocket](game-client/connection.md)
+- [Giao thức `mm.v1`](game-client/protocol.md)
 - [Solo Match và vào phòng](game-client/solo-match.md)
 - [Tích hợp User Service](game-client/user-service.md)
 - [Custom Match](game-client/custom-match.md)

@@ -254,8 +254,9 @@ func (r *customMatch) codeEvent(session string) customMatchEvent {
 	return customMatchEvent{session, map[string]any{"type": "custom_match_invite", "custom_match_id": r.ID, "invite_code": r.Code}}
 }
 
-func (c *conn) customMatchReply(v any) {
-	if err := c.writeJSON(v); err != nil {
+// customMatchReply trả dữ liệu trong response của lệnh hiện tại.
+func (c *conn) customMatchReply(data any) {
+	if err := c.respond(responseMessage{Success: true, Data: data}); err != nil {
 		c.cancel()
 	}
 }
@@ -263,11 +264,11 @@ func (c *conn) customMatchReply(v any) {
 func (c *conn) customMatchFailure(err error) {
 	var rejected customMatchError
 	if errors.As(err, &rejected) {
-		c.sendError(string(rejected), strings.ToLower(strings.ReplaceAll(string(rejected), "_", " ")), nil)
+		c.sendError(string(rejected), strings.ToLower(strings.ReplaceAll(string(rejected), "_", " ")))
 		return
 	}
 	c.server.logger.Warn("room operation failed")
-	c.sendError(CodeInternalError, "internal server error", nil)
+	c.sendError(CodeInternalError, "internal server error")
 }
 
 func (c *conn) subscribeCustomMatches(ctx context.Context) error {
@@ -320,7 +321,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 				}
 				var event struct {
 					Type string `json:"type"`
-					Code string `json:"code"`
+					Code string `json:"error_code"`
 				}
 				if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
 					c.server.logger.Warn("invalid room event")
@@ -333,7 +334,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 					c.inCustomMatch.Store(false)
 					c.touchActivity()
 				}
-				if err := c.writeRaw([]byte(msg.Payload)); err != nil {
+				if err := c.writeEvent([]byte(msg.Payload)); err != nil {
 					c.cancel()
 					return
 				}
@@ -346,7 +347,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "custom_match_id", "invite_code", "member_id", "ready_id") ||
 		strings.TrimSpace(msg.GameID) == "" || len(msg.GameID) > 128 {
-		c.customMatchFailure(customMatchError("INVALID_PAYLOAD"))
+		c.customMatchFailure(customMatchError("INVALID_REQUEST"))
 		return
 	}
 	c.touchActivity()
@@ -434,7 +435,7 @@ func customMatchInt(fields map[string]json.RawMessage, name string, fallback int
 	}
 	n, err := strconv.Atoi(string(raw))
 	if err != nil || n < 1 {
-		return 0, customMatchError("INVALID_PAYLOAD")
+		return 0, customMatchError("INVALID_REQUEST")
 	}
 	return n, nil
 }
@@ -448,7 +449,7 @@ func customMatchBool(fields map[string]json.RawMessage, name string, fallback bo
 	case "false":
 		return false, nil
 	default:
-		return false, customMatchError("INVALID_PAYLOAD")
+		return false, customMatchError("INVALID_REQUEST")
 	}
 }
 
@@ -459,7 +460,7 @@ func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[st
 	}
 	size, err := customMatchInt(fields, "page_size", 20)
 	if err != nil || size > 100 || page > 1000000 {
-		return customMatchError("INVALID_PAYLOAD")
+		return customMatchError("INVALID_REQUEST")
 	}
 	rooms, err := readCustomMatches(ctx, c.server.redis.Client(), game)
 	if err != nil {
@@ -481,7 +482,7 @@ func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[st
 		}
 		total++
 	}
-	c.customMatchReply(map[string]any{"type": "custom_match_list", "game_id": game, "page": page, "page_size": size, "total": total, "items": items})
+	c.customMatchReply(map[string]any{"game_id": game, "page": page, "page_size": size, "total": total, "items": items})
 	return nil
 }
 
@@ -519,7 +520,7 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 			region = c.server.opts.DefaultRegion
 		}
 		if !regionPattern.MatchString(region) {
-			return customMatchError("INVALID_PAYLOAD")
+			return customMatchError("INVALID_REQUEST")
 		}
 		for _, candidate := range modes {
 			if candidate.ModeID == msg.Mode && candidate.Enabled {
@@ -542,13 +543,13 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 	} else {
 		customMatchID, code = customMatchString(fields, "custom_match_id"), customMatchString(fields, "invite_code")
 		if (customMatchID == "") == (code == "") || len(customMatchID) > 128 {
-			return customMatchError("INVALID_PAYLOAD")
+			return customMatchError("INVALID_REQUEST")
 		}
 		if code != "" {
 			var valid bool
 			code, valid = normalizeInviteCode(code, customInvitePrefix)
 			if !valid {
-				return customMatchError("INVALID_PAYLOAD")
+				return customMatchError("INVALID_REQUEST")
 			}
 		}
 	}

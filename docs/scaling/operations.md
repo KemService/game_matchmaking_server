@@ -9,7 +9,7 @@
 3. Cập nhật `mmf` và `director`.
 4. Cập nhật `frontend` lần lượt từng instance.
 
-Khi một `frontend` tắt, nó đóng mọi WebSocket với mã `1012` (service restart) và hủy các ticket đang chờ của instance đó. **Game Client phải tự kết nối lại và tìm trận lại**; hãy xử lý mã này ở client. Rút instance khỏi load balancer trước khi tắt để kết nối mới không đi vào nó. Cho container ít nhất 20 giây để tắt (quá trình tắt chờ tối đa 15 giây); với Compose dùng `docker compose stop -t 30`.
+Khi một `frontend` tắt, nó đóng mọi WebSocket với mã `1001` (going away) và hủy các ticket đang chờ của instance đó. **Game Client phải tự kết nối lại và tìm trận lại**; hãy xử lý mã này ở client. Rút instance khỏi load balancer trước khi tắt để kết nối mới không đi vào nó. Cho container ít nhất 20 giây để tắt (quá trình tắt chờ tối đa 15 giây); với Compose dùng `docker compose stop -t 30`.
 
 Chạy lẫn phiên bản cũ và mới chưa được bảo đảm tương thích. Nếu bản mới đổi định dạng dữ liệu trong Redis hoặc schema, lên kế hoạch dừng ngắn thay vì rolling update.
 

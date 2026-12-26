@@ -68,7 +68,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	server.Register(mux)
 	httpServer := httptest.NewServer(mux)
 	defer httpServer.Close()
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/ws/matchmaking", nil)
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(httpServer.URL, "http")+"/ws/matchmaking", testDialOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,10 +77,10 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 			t.Log(err)
 		}
 	}()
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"},"user_id":"forged"}`, gameID))); err != nil {
+	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err := ws.Read(ctx)
+	raw, err := readTestRaw(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +120,10 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if len(distinct) < 3 {
 		t.Fatalf("only observed %d Open Match IDs", len(distinct))
 	}
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"cancel_solo_match","ticket_id":%q}`, queued.TicketID))); err != nil {
+	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"cancel_solo_match","ticket_id":%q}`, queued.TicketID))); err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err = ws.Read(ctx)
+	raw, err = readTestRaw(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,10 +137,10 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if _, err := store.Get(ctx, queued.TicketID); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("ticket still exists: %v", err)
 	}
-	if err := ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
+	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
-	_, raw, err = ws.Read(ctx)
+	raw, err = readTestRaw(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	d := director.New(redis, store, cache, sweepMatchmaker{om}, nil, director.Options{Interval: 100 * time.Millisecond}, nil)
 	go func() { defer close(stopped); d.Run(runCtx) }()
 	defer func() { stopDirector(); <-stopped }()
-	_, raw, err = ws.Read(ctx)
+	raw, err = readTestRaw(ctx, ws)
 	if err != nil {
 		t.Fatal(err)
 	}

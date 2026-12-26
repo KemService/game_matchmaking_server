@@ -76,7 +76,7 @@ func (s *Server) sweepCustomMatches(ctx context.Context, game string) error {
 				for _, member := range room.Members {
 					if !member.Bot {
 						change.events = append(change.events, customMatchEvent{member.Session, map[string]any{
-							"type": "custom_match_start_failed", "code": "CUSTOM_MATCH_ALLOCATION_UNKNOWN", "custom_match_id": room.ID,
+							"type": "custom_match_start_failed", "error_code": "CUSTOM_MATCH_ALLOCATION_UNKNOWN", "error_message": customMatchStartFailedMessage, "custom_match_id": room.ID,
 						}})
 					}
 				}

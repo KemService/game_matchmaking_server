@@ -6,10 +6,12 @@ Tạo mode Team Match trên Admin và liên kết với một mode Solo Match đ
 
 ## Tạo đội và tìm trận
 
+Lệnh và sự kiện theo [giao thức `mm.v1`](protocol.md). Tên lệnh viết thường dưới đây ứng với lệnh viết hoa trong bảng opcode.
+
 Mọi yêu cầu gửi `game_id`. Khi tạo hoặc tham gia đội, gửi `token` nếu bật xác thực và kết nối chưa xác thực. Khi tắt xác thực, có thể gửi MMR dạng số trong `user_data.mmr`. Máy chủ cấp ID thành viên.
 
 ```json
-{"type":"create_team_match","game_id":"<game_id>","mode":"<team_mode_id>"}
+{"request_id":1,"data":{"game_id":"<game_id>","mode":"<team_mode_id>"}}
 ```
 
 | Lệnh | Trường bổ sung và hành vi |
@@ -26,5 +28,5 @@ Mọi yêu cầu gửi `game_id`. Khi tạo hoặc tham gia đội, gửi `token
 
 - `team_match_updated` chứa mode, region, danh sách thành viên cùng trạng thái sẵn sàng, `you_index` và `leader_index` tính từ 0, và trạng thái tìm trận. Trưởng đội nhận mã mời trong bản cập nhật và trong `team_match_invite` khi tạo đội hoặc đổi mã.
 - `team_match_left` được gửi cho người rời đội nếu kết nối còn mở. Khi một thành viên rời hoặc mất kết nối trong lúc đội đang xếp hàng, lượt tìm của cả đội bị hủy.
-- Mỗi thành viên nhận `queued` và `match_found` của mình. Trường `mode` trong hai message là mode Solo Match đã liên kết. Mỗi thành viên nhận `join_token` riêng trong `match_found` và dùng token để [vào phòng](solo-match.md#vào-phòng).
+- Mỗi thành viên nhận `queued` và `match_found` của mình. Trường `mode` trong hai sự kiện là mode Solo Match đã liên kết. Mỗi thành viên nhận `join_token` riêng trong `match_found` và dùng token để [vào phòng](solo-match.md#vào-phòng).
 - Giữ WebSocket mở trong lúc chơi để giữ đội và mã mời. Khi quay lại màn hình đội, client gửi `team_match_ready`. Game Logic Server không cần gửi callback cho bước này.

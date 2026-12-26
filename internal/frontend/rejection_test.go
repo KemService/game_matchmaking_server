@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 func TestFindSoloMatchRejection(t *testing.T) {
@@ -20,20 +19,20 @@ func TestFindSoloMatchRejection(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), testDialOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
 	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_id":"g","mode":2}`, `{"type":"find_solo_match","game_id":"g","mode":"m","token":" "}`} {
-		if err := ws.Write(ctx, websocket.MessageText, []byte(req)); err != nil {
+		if err := writeTestCommand(ctx, ws, []byte(req)); err != nil {
 			t.Fatal(err)
 		}
 		var msg ErrorMessage
-		if err := wsjson.Read(ctx, ws, &msg); err != nil {
+		if err := readTestMessage(ctx, ws, &msg); err != nil {
 			t.Fatal(err)
 		}
-		if msg.Type != "error" || msg.Code != CodeInvalidPayload || msg.Message == "" || msg.TicketID != nil {
+		if msg.Type != "error" || msg.Code != CodeInvalidRequest || msg.Message == "" || msg.TicketID != nil {
 			t.Fatal("invalid rejection")
 		}
 	}
@@ -53,14 +52,14 @@ func TestQueuedRejection(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), testDialOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
 	for _, code := range []string{"QUEUE_TIMEOUT", CodeInternalError} {
 		var msg ErrorMessage
-		if err := wsjson.Read(ctx, ws, &msg); err != nil {
+		if err := readTestMessage(ctx, ws, &msg); err != nil {
 			t.Fatal(err)
 		}
 		if msg.Type != "error" || msg.Code != code || msg.Message == "" || msg.Message == "private" || msg.TicketID == nil || *msg.TicketID != "active" {
@@ -114,18 +113,21 @@ func TestAuthErrorToPlayer(t *testing.T) {
 			defer srv.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+			ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), testDialOptions())
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer ws.CloseNow()
-			// Decode into a map to check the field names game clients rely on.
+			// Read the raw frame to check the field names game clients rely on.
+			_, frame, err := ws.Read(ctx)
+			if err != nil || len(frame) < headerSize || frame[0] != opResponse {
+				t.Fatalf("expected a response frame: %q %v", frame, err)
+			}
 			var msg map[string]any
-			if err := wsjson.Read(ctx, ws, &msg); err != nil {
+			if err := json.Unmarshal(frame[headerSize:], &msg); err != nil {
 				t.Fatal(err)
 			}
-			ticketID, hasTicketID := msg["ticket_id"]
-			if len(msg) != 4 || msg["type"] != "error" || msg["code"] != tc.wantCode || msg["message"] != tc.wantMessage || !hasTicketID || ticketID != nil {
+			if len(msg) != 6 || msg["success"] != false || msg["error_code"] != tc.wantCode || msg["error_message"] != tc.wantMessage || msg["data"] != nil {
 				t.Fatal("wrong auth rejection")
 			}
 			if tc.status == 403 {

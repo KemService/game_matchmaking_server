@@ -31,7 +31,7 @@ Mọi phản hồi có đủ `success`, `error_code`, `error_message`, `data`. K
 
 Phản hồi lỗi dùng `success=false`, `data=null`, `error_code` là mã lỗi và `error_message` dạng chuỗi.
 
-Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `error_message` cho người chơi trong frame `error` trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
+Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `error_message` cho người chơi trong response lỗi trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
 
 | HTTP và `error_code` | Kết quả WebSocket |
 |---|---|

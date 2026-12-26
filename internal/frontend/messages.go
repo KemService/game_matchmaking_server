@@ -6,21 +6,23 @@ import (
 	"encoding/json"
 )
 
-// Mã lỗi WebSocket theo docs/game-client.md.
+// Mã lỗi WebSocket theo docs/game-client/protocol.md.
 const (
-	CodeInvalidPayload = "INVALID_PAYLOAD"
-	CodeInvalidToken   = "INVALID_TOKEN"
-	CodeUserBanned     = "USER_BANNED"
-	CodeAlreadyInQueue = "ALREADY_IN_QUEUE"
-	CodeGameNotFound   = "GAME_NOT_FOUND"
-	CodeGameDisabled   = "GAME_DISABLED"
-	CodeInvalidMode    = "INVALID_MODE"
-	CodeRateLimited    = "RATE_LIMITED"
-	CodeTicketNotFound = "TICKET_NOT_FOUND"
-	CodeInternalError  = "INTERNAL_ERROR"
+	CodeInvalidFrame       = "INVALID_FRAME"
+	CodeInvalidRequest     = "INVALID_REQUEST"
+	CodeUnsupportedVersion = "UNSUPPORTED_VERSION"
+	CodeInvalidToken       = "INVALID_TOKEN"
+	CodeUserBanned         = "USER_BANNED"
+	CodeAlreadyInQueue     = "ALREADY_IN_QUEUE"
+	CodeGameNotFound       = "GAME_NOT_FOUND"
+	CodeGameDisabled       = "GAME_DISABLED"
+	CodeInvalidMode        = "INVALID_MODE"
+	CodeRateLimited        = "RATE_LIMITED"
+	CodeTicketNotFound     = "TICKET_NOT_FOUND"
+	CodeInternalError      = "INTERNAL_ERROR"
 )
 
-// ClientMessage là message JSON client gửi lên.
+// ClientMessage là lệnh client gửi lên; Type là tên lệnh suy ra từ opcode.
 type ClientMessage struct {
 	Type     string
 	Token    string
@@ -34,7 +36,7 @@ type ClientMessage struct {
 	hasUserData bool
 }
 
-// QueuedMessage là phản hồi queued.
+// QueuedMessage là sự kiện queued.
 type QueuedMessage struct {
 	Type       string `json:"type"`
 	TicketID   string `json:"ticket_id"`
@@ -45,29 +47,19 @@ type QueuedMessage struct {
 	QueuedAt   int64  `json:"queued_at"`
 }
 
-// CanceledMessage là phản hồi canceled.
+// CanceledMessage là sự kiện canceled.
 type CanceledMessage struct {
 	Type     string `json:"type"`
 	TicketID string `json:"ticket_id"`
 	Reason   string `json:"reason"`
 }
 
-// PongMessage là phản hồi pong.
-type PongMessage struct {
-	Type       string `json:"type"`
-	ServerTime int64  `json:"server_time"`
-}
-
-// ErrorMessage là phản hồi lỗi. TicketID bằng nil được ghi thành null.
-type ErrorMessage struct {
-	Type     string  `json:"type"`
-	Code     string  `json:"code"`
-	Message  string  `json:"message"`
-	TicketID *string `json:"ticket_id"`
-}
-
-func newError(code, message string, ticketID *string) ErrorMessage {
-	return ErrorMessage{Type: "error", Code: code, Message: message, TicketID: ticketID}
+// MatchFailedMessage là sự kiện match_failed cho ticket đã vào hàng đợi.
+type MatchFailedMessage struct {
+	Type         string `json:"type"`
+	TicketID     string `json:"ticket_id"`
+	ErrorCode    string `json:"error_code"`
+	ErrorMessage string `json:"error_message"`
 }
 
 func stringField(fields map[string]json.RawMessage, name string) (string, bool, bool) {
@@ -85,22 +77,9 @@ func stringField(fields map[string]json.RawMessage, name string) (string, bool, 
 	return s, true, true
 }
 
-// parseClientMessage giải mã một frame JSON. ok=false khi JSON không phải object.
-func parseClientMessage(data []byte) (ClientMessage, map[string]json.RawMessage, bool) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return ClientMessage{}, nil, false
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
-		return ClientMessage{}, nil, false
-	}
-	var msg ClientMessage
-	var valid bool
-	msg.Type, _, valid = stringField(fields, "type")
-	if !valid {
-		return msg, fields, false
-	}
+// newClientMessage đọc các trường chung từ data của một lệnh.
+func newClientMessage(name string, fields map[string]json.RawMessage) ClientMessage {
+	msg := ClientMessage{Type: name}
 	msg.Token, _, _ = stringField(fields, "token")
 	msg.GameID, _, _ = stringField(fields, "game_id")
 	msg.Mode, _, _ = stringField(fields, "mode")
@@ -112,7 +91,7 @@ func parseClientMessage(data []byte) (ClientMessage, map[string]json.RawMessage,
 		msg.hasUserData = true
 		msg.UserData = raw
 	}
-	return msg, fields, true
+	return msg
 }
 
 // userDataObject trả về user_data khi nó là JSON object.
