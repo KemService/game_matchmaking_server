@@ -21,6 +21,7 @@ const adminRegisterLimitPerMinute = 10
 type registerAdminRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	profileRequest
 }
 
 // handleRegisterAdmin là đăng ký công khai tài khoản admin. Tài khoản mới ở trạng thái pending.
@@ -50,15 +51,19 @@ func (a *API) handleRegisterAdmin(w http.ResponseWriter, r *http.Request) {
 		validationError(w, "password", "password length must be between 8 and 128")
 		return
 	}
+	if field, message := req.normalize(); field != "" {
+		validationError(w, field, message)
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		a.internalError(w, r, "hash password", err)
 		return
 	}
-	user, err := a.repo.CreatePendingAdminUser(r.Context(), username, hash)
+	user, err := a.repo.CreatePendingAdminUser(r.Context(), username, hash, req.DisplayName, req.Email)
 	if err != nil {
 		if errors.Is(err, postgres.ErrConflict) {
-			writeError(w, http.StatusConflict, "CONFLICT", "username already exists", nil)
+			profileConflict(w, err)
 			return
 		}
 		a.internalError(w, r, "create pending admin user", err)
@@ -72,7 +77,7 @@ func (a *API) handleRegisterAdmin(w http.ResponseWriter, r *http.Request) {
 		Action:     "admin_user.register",
 		TargetType: "admin_user",
 		TargetID:   user.ID,
-		Diff:       marshalDiff(map[string]any{"username": user.Username, "status": user.Status}),
+		Diff:       marshalDiff(map[string]any{"username": user.Username, "display_name": user.DisplayName, "status": user.Status}),
 		IPAddress:  &ip,
 	})
 

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { Overview as OverviewData } from '../api/types'
 import { ErrorMessage, StatusBadge, formatDurationSince, formatTime } from '../components/Feedback'
+import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
+import { Icon, type IconName } from '../components/Icons'
 import { Link, navigate } from '../router'
 
 const REFRESH_MS = 5000
@@ -40,49 +42,31 @@ export function Overview() {
   return (
     <div>
       <div className="page-header">
-        <h1>Tổng quan</h1>
-        {data && <span className="muted">Cập nhật lúc {formatTime(data.generated_at)} · tự làm mới mỗi 5 giây</span>}
+        <h1>Overview</h1>
+        {data && <span className="muted">Updated at {formatTime(data.generated_at)} · refreshes every 5s</span>}
       </div>
       <ErrorMessage message={error} />
       {!data ? (
-        !error && <p className="muted">Đang tải…</p>
+        !error && <p className="muted">Loading…</p>
       ) : (
         <>
           <div className="stats">
-            <div className="stat">
-              <span className="stat-label">Người đang chờ</span>
-              <span className="stat-value">{data.queued_players_total}</span>
-            </div>
-            <div className="stat">
-              <span className="stat-label">Trận đã tạo</span>
-              <span className="stat-value">{data.matches_created_total}</span>
-            </div>
-            <div className="stat">
-              <span className="stat-label">Máy chủ</span>
-              <span className="stat-value">{data.servers.total}</span>
-            </div>
-            <div className="stat">
-              <span className="stat-label">Máy chủ cooldown</span>
-              <span className="stat-value">{data.servers.in_cooldown}</span>
-            </div>
-            <div className="stat">
-              <span className="stat-label">Máy chủ unresponsive</span>
-              <span className="stat-value">{data.servers.in_unresponsive}</span>
-            </div>
-            <div className="stat">
-              <span className="stat-label">Game</span>
-              <span className="stat-value">{data.games.total}</span>
-              <span className="muted small">
-                {data.games.enabled} bật · {data.games.disabled} tắt
-              </span>
-            </div>
+            <Stat icon="users" label="Players queued" value={data.queued_players_total} />
+            <Stat icon="games" label="Matches created" value={data.matches_created_total} />
+            <Stat icon="servers" label="Servers" value={data.servers.total} />
+            <Stat icon="pending" label="Servers in cooldown" value={data.servers.in_cooldown}
+              tone={data.servers.in_cooldown > 0 ? 'warn' : undefined} />
+            <Stat icon="servers" label="Unresponsive servers" value={data.servers.in_unresponsive}
+              tone={data.servers.in_unresponsive > 0 ? 'danger' : undefined} />
+            <Stat icon="games" label="Games" value={data.games.total}
+              note={`${data.games.enabled} enabled · ${data.games.disabled} disabled`} />
           </div>
 
           <section className="card">
-            <h2>Máy chủ theo trạng thái</h2>
-            <div className="status-counts">
+            <h2>Servers by status</h2>
+            <div className="actions">
               {statuses.map((status) => (
-                <div key={status} className="status-count">
+                <div key={status} className="actions">
                   <StatusBadge status={status} />
                   <strong>{data.servers.by_status?.[status] ?? 0}</strong>
                 </div>
@@ -90,131 +74,94 @@ export function Overview() {
             </div>
           </section>
 
-          <section className="card">
-            <h2>Người đang chờ theo game / mode / region</h2>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Game</th>
-                    <th>Mode</th>
-                    <th>Region</th>
-                    <th>Số người chờ</th>
-                    <th>Chờ lâu nhất (giây)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.queues.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="empty">
-                        Không có người chơi đang chờ
-                      </td>
-                    </tr>
-                  )}
-                  {data.queues.map((q) => (
-                    <tr key={`${q.game_id}|${q.mode}|${q.region}`}>
-                      <td>
-                        <Link to={`/games/${encodeURIComponent(q.game_id)}`}>{q.game_id}</Link>
-                      </td>
-                      <td>{q.mode}</td>
-                      <td>{q.region}</td>
-                      <td>{q.queued_players}</td>
-                      <td>{q.oldest_wait_sec}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <section className="section">
+            <h2>Queues by game / mode / region</h2>
+            <CardList empty={data.queues.length === 0} emptyText="No players are waiting">
+              {data.queues.map((q) => (
+                <ExpandableCard
+                  key={`${q.game_id}|${q.mode}|${q.region}`}
+                  name={`${q.game_id} ${q.mode} ${q.region}`}
+                  title={q.game_id}
+                  subtitle={`${q.mode} · ${q.region}`}
+                  facts={[['Players queued', q.queued_players]]}
+                >
+                  <Details items={[
+                    ['Game', <Link to={`/games/${encodeURIComponent(q.game_id)}`}>{q.game_id}</Link>],
+                    ['Mode', q.mode],
+                    ['Region', q.region],
+                    ['Players queued', q.queued_players],
+                    ['Longest wait (seconds)', q.oldest_wait_sec],
+                  ]} />
+                </ExpandableCard>
+              ))}
+            </CardList>
           </section>
 
-          <section className="card">
-            <h2>Máy chủ đang cooldown</h2>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Server ID</th>
-                    <th>Game</th>
-                    <th>Cooldown đến</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.cooldown_servers.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="empty">
-                        Không có máy chủ đang cooldown
-                      </td>
-                    </tr>
-                  )}
-                  {data.cooldown_servers.map((s) => (
-                    <tr key={s.server_id}>
-                      <td>{s.server_id}</td>
-                      <td>{s.game_id}</td>
-                      <td>{formatTime(s.cooldown_until)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <section className="section">
+            <h2>Servers in cooldown</h2>
+            <CardList empty={data.cooldown_servers.length === 0} emptyText="No servers in cooldown">
+              {data.cooldown_servers.map((s) => (
+                <ExpandableCard key={s.server_id} name={s.server_id} tone="warn" title={<span className="mono">{s.server_id}</span>}
+                  facts={[['Game', s.game_id], ['Cooldown until', formatTime(s.cooldown_until)]]}>
+                  <Details items={[
+                    ['Server ID', s.server_id],
+                    ['Game', s.game_id],
+                    ['Cooldown until', formatTime(s.cooldown_until)],
+                  ]} />
+                </ExpandableCard>
+              ))}
+            </CardList>
           </section>
 
-          <section className="card">
-            <div className="page-header">
-              <h2>Máy chủ đang Unresponsive</h2>
+          <section className="section">
+            <div className="section-header">
+              <h2>Unresponsive servers</h2>
               {data.servers.in_unresponsive > 0 && (
                 <Link to="/servers?unresponsive=true" className="btn">
-                  Xem tất cả trên trang Máy chủ
+                  View all on Game Servers
                 </Link>
               )}
             </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Server ID</th>
-                    <th>Game</th>
-                    <th>Trạng thái</th>
-                    <th>Thời lượng unresponsive</th>
-                    <th>Từ lúc</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.unresponsive_servers.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="empty">
-                        Không có máy chủ đang unresponsive
-                      </td>
-                    </tr>
-                  )}
-                  {data.unresponsive_servers.map((s) => (
-                    <tr key={s.server_id}>
-                      <td>{s.server_id}</td>
-                      <td>{s.game_id}</td>
-                      <td>
-                        <StatusBadge status={s.is_online ? 'online' : 'offline'} />
-                      </td>
-                      <td>{formatDurationSince(s.unresponsive_since)}</td>
-                      <td>{formatTime(s.unresponsive_since)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-small btn-primary"
-                          onClick={() =>
-                            navigate(`/servers?unresponsive=true&server_id=${encodeURIComponent(s.server_id)}`)
-                          }
-                        >
-                          Quản lý
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <CardList empty={data.unresponsive_servers.length === 0} emptyText="No unresponsive servers">
+              {data.unresponsive_servers.map((s) => (
+                <ExpandableCard key={s.server_id} name={s.server_id} tone="danger" title={<span className="mono">{s.server_id}</span>}
+                  badges={<StatusBadge status={s.is_online ? 'online' : 'offline'} />}
+                  facts={[['Game', s.game_id], ['Unresponsive for', formatDurationSince(s.unresponsive_since)]]}
+                  actions={
+                    <button type="button" className="btn btn-small btn-primary"
+                      onClick={() => navigate(`/servers?unresponsive=true&server_id=${encodeURIComponent(s.server_id)}`)}>
+                      Manage
+                    </button>
+                  }>
+                  <Details items={[
+                    ['Server ID', s.server_id],
+                    ['Game', s.game_id],
+                    ['Status', <StatusBadge status={s.is_online ? 'online' : 'offline'} />],
+                    ['Unresponsive for', formatDurationSince(s.unresponsive_since)],
+                    ['Unresponsive since', formatTime(s.unresponsive_since)],
+                  ]} />
+                </ExpandableCard>
+              ))}
+            </CardList>
           </section>
         </>
       )}
+    </div>
+  )
+}
+
+function Stat({ icon, label, value, note, tone }: {
+  icon: IconName
+  label: string
+  value: number
+  note?: string
+  tone?: 'warn' | 'danger'
+}) {
+  return (
+    <div className={tone ? `stat stat-${tone}` : 'stat'}>
+      <span className="stat-label"><Icon name={icon} size={16} />{label}</span>
+      <span className="stat-value">{value}</span>
+      {note && <span className="muted small">{note}</span>}
     </div>
   )
 }

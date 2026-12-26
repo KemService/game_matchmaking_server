@@ -23,6 +23,8 @@ CREATE TABLE admin_users (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_login_at   TIMESTAMPTZ,
+    display_name    TEXT NOT NULL DEFAULT '',
+    email           TEXT NOT NULL DEFAULT '',    -- duy nhất khi khác rỗng
     CONSTRAINT admin_users_username_format CHECK (username ~ '^[a-zA-Z0-9._-]{3,64}$'),
     CONSTRAINT admin_users_role_check CHECK (role IN ('super_admin', 'operator')),
     CONSTRAINT admin_users_status_check CHECK (status IN ('pending', 'active', 'disabled')),
@@ -31,6 +33,7 @@ CREATE TABLE admin_users (
     CONSTRAINT admin_users_active_sync CHECK (is_active = (status = 'active'))
 );
 CREATE UNIQUE INDEX admin_users_username_lower_uq ON admin_users (lower(username));
+CREATE UNIQUE INDEX admin_users_email_lower_uq ON admin_users (lower(email)) WHERE email <> '';
 CREATE UNIQUE INDEX admin_users_single_root_uq
     ON admin_users ((role)) WHERE role = 'super_admin';
 CREATE INDEX admin_users_status_idx ON admin_users (status);

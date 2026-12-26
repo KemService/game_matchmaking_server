@@ -3,10 +3,10 @@ import { api, errorMessage } from '../api/client'
 import { ErrorMessage } from './Feedback'
 
 const endpoints = [
-  ['register', 'Đăng ký'],
-  ['online', 'Báo online'],
-  ['offline', 'Báo offline'],
-  ['deregister', 'Hủy đăng ký'],
+  ['register', 'Register'],
+  ['online', 'Report online'],
+  ['offline', 'Report offline'],
+  ['deregister', 'Deregister'],
 ] as const
 
 function EndpointURL({ path, label, base }: { path: string; label: string; base: string }) {
@@ -26,11 +26,11 @@ function EndpointURL({ path, label, base }: { path: string; label: string; base:
         input.select()
         if (!document.execCommand('copy')) throw new Error('copy failed')
       }
-      setFeedback('Đã sao chép.')
+      setFeedback('Copied.')
     } catch {
       input.focus()
       input.select()
-      setFeedback('URL đã được chọn. Hãy sao chép thủ công.')
+      setFeedback('URL selected. Copy it manually.')
     }
   }
 
@@ -40,9 +40,9 @@ function EndpointURL({ path, label, base }: { path: string; label: string; base:
       <div className="api-url-controls">
         <input className="mono" readOnly value={url} ref={inputRef}
           onFocus={(event) => event.currentTarget.select()} id={inputId} />
-        <button type="button" className="btn" aria-label={`Sao chép URL ${label}`}
+        <button type="button" className="btn" aria-label={`Copy ${label} URL`}
           onClick={copy}>
-          Sao chép
+          Copy
         </button>
       </div>
       <span role="status">{feedback}</span>
@@ -71,15 +71,15 @@ export function GameServerAPIURLs() {
 
   return (
     <section className="card" aria-labelledby="game-server-api-title">
-      <h2 id="game-server-api-title">API cho Game Logic Server</h2>
+      <h2 id="game-server-api-title">Game Logic Server API</h2>
       <ErrorMessage message={error} />
-      {configuredBase === undefined ? !error && <p role="status">Đang tải địa chỉ API…</p> : (
+      {configuredBase === undefined ? !error && <p role="status">Loading API address…</p> : (
         <>
-          <p>{configuredBase ? 'Địa chỉ API từ cấu hình.' : 'Địa chỉ API lấy từ trang quản trị đang mở.'}</p>
+          <p>{configuredBase ? 'API address from configuration.' : 'API address taken from the current admin page.'}</p>
           {isLoopback && (
             <p className="alert alert-warning">
-              Game Logic Server chạy trên máy khác cần một địa chỉ API mà nó truy cập được.
-              Đặt địa chỉ đó qua GAME_SERVER_API_BASE_URL.
+              A Game Logic Server on another machine needs an API address it can reach.
+              Set that address with GAME_SERVER_API_BASE_URL.
             </p>
           )}
           {endpoints.map(([path, label]) => (

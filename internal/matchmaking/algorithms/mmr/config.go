@@ -35,10 +35,10 @@ func bound(n float64) *float64 { return &n }
 var schema = matchmaking.Schema{ID: ID, Name: "MMR", Fields: slices.Concat(
 	lobby.TeamFields,
 	[]matchmaking.Field{
-		{Key: "initial_mmr_range", Label: "Khoảng MMR ban đầu", Group: "MMR", Type: "number", Default: 100, Min: bound(0)},
-		{Key: "expand_step", Label: "Mức tăng khoảng MMR", Group: "MMR", Type: "number", Default: 50, Min: bound(0)},
-		{Key: "expand_interval_sec", Label: "Chu kỳ mở rộng (giây)", Group: "MMR", Type: "integer", Default: 10, Min: bound(1), Max: bound(math.MaxInt32)},
-		{Key: "max_mmr_range", Label: "Khoảng MMR tối đa", Group: "MMR", Type: "number", Default: 600, Min: bound(0)},
+		{Key: "initial_mmr_range", Label: "Initial MMR range", Group: "MMR", Type: "number", Default: 100, Min: bound(0)},
+		{Key: "expand_step", Label: "MMR range step", Group: "MMR", Type: "number", Default: 50, Min: bound(0)},
+		{Key: "expand_interval_sec", Label: "Expand interval (seconds)", Group: "MMR", Type: "integer", Default: 10, Min: bound(1), Max: bound(math.MaxInt32)},
+		{Key: "max_mmr_range", Label: "Maximum MMR range", Group: "MMR", Type: "number", Default: 600, Min: bound(0)},
 	},
 	lobby.WaitFields,
 )}

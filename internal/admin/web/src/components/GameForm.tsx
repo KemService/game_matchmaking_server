@@ -7,10 +7,14 @@ const modeIDPattern = /^[a-z0-9][a-z0-9_-]{1,63}$/
 interface ModeDraft extends Omit<Mode, 'ready_check_timeout_sec'> {
   ready_check_timeout_sec: string
   solo_mode_id?: string
+  /** Client-only key so cards keep their open state when modes are removed. */
+  uid: number
 }
 
+let nextUID = 0
+
 function toDraft(mode: Mode): ModeDraft {
-  return { ...mode, ready_check_timeout_sec: String(mode.ready_check_timeout_sec) }
+  return { ...mode, ready_check_timeout_sec: String(mode.ready_check_timeout_sec), uid: ++nextUID }
 }
 
 function defaultMode(): Mode {
@@ -47,7 +51,7 @@ function fieldVisible(mode: ModeDraft, def: AlgorithmField, schema: AlgorithmSch
 function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], fieldPrefix: string): { errors: string[]; modes: Mode[] } {
   const errors: string[] = []
   const modes: Mode[] = []
-  if (drafts.length > 50) errors.push('Tối đa 50 mode.')
+  if (drafts.length > 50) errors.push('At most 50 modes.')
   const seen = new Set<string>()
 
   drafts.forEach((draft, i) => {
@@ -55,19 +59,19 @@ function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], fieldPre
     const modeID = draft.mode_id.trim()
     const displayName = draft.display_name.trim()
     const timeout = Number(draft.ready_check_timeout_sec)
-    if (!modeIDPattern.test(modeID)) errors.push(`${field('mode_id')}: định dạng không hợp lệ`)
-    if (seen.has(modeID)) errors.push(`${field('mode_id')}: trùng với mode khác`)
+    if (!modeIDPattern.test(modeID)) errors.push(`${field('mode_id')}: invalid format`)
+    if (seen.has(modeID)) errors.push(`${field('mode_id')}: duplicates another mode`)
     seen.add(modeID)
     if (runeLength(displayName) < 1 || runeLength(displayName) > 100) {
-      errors.push(`${field('display_name')}: cần từ 1 đến 100 ký tự`)
+      errors.push(`${field('display_name')}: must be 1 to 100 characters`)
     }
     if (!Number.isInteger(timeout) || timeout < 5 || timeout > 60) {
-      errors.push(`${field('ready_check_timeout_sec')}: cần số nguyên từ 5 đến 60`)
+      errors.push(`${field('ready_check_timeout_sec')}: must be a whole number from 5 to 60`)
     }
 
     const schema = selectSchema(draft, schemas)
     if (!schema) {
-      errors.push(`${field('algorithm')}: hãy chọn thuật toán được hỗ trợ`)
+      errors.push(`${field('algorithm')}: choose a supported algorithm`)
       return
     }
     const config: Record<string, AlgorithmValue> = {}
@@ -78,7 +82,7 @@ function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], fieldPre
         const value = typeof raw === 'boolean' || raw === '' ? NaN : Number(raw)
         if (!Number.isFinite(value) || (def.type === 'integer' && !Number.isInteger(value)) ||
           (def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)) {
-          errors.push(`${field('algorithm_config.' + def.key)}: giá trị không hợp lệ`)
+          errors.push(`${field('algorithm_config.' + def.key)}: invalid value`)
           continue
         }
         config[def.key] = value
@@ -91,11 +95,12 @@ function validateModes(drafts: ModeDraft[], schemas: AlgorithmSchema[], fieldPre
       const value = config[def.key]
       const threshold = config[def.zero_or_greater_than]
       if (typeof value === 'number' && typeof threshold === 'number' && value !== 0 && value <= threshold) {
-        errors.push(`${field('algorithm_config.' + def.key)}: phải bằng 0 hoặc lớn hơn ${def.zero_or_greater_than}`)
+        errors.push(`${field('algorithm_config.' + def.key)}: must be 0 or greater than ${def.zero_or_greater_than}`)
       }
     }
+    const { uid: _uid, ...rest } = draft
     modes.push({
-      ...draft, mode_id: modeID, display_name: displayName, ready_check_timeout_sec: timeout,
+      ...rest, mode_id: modeID, display_name: displayName, ready_check_timeout_sec: timeout,
       algorithm: schema.id, algorithm_config: config,
     })
   })
@@ -185,7 +190,7 @@ export function GameForm({
           setSoloMatchSchemas(result)
           setCustomMatchSchemas(customMatchResult)
           setTeamMatchSchemas(teamMatchResult)
-          if (result.length === 0) setSchemaError('Chưa có thuật toán ghép trận.')
+          if (result.length === 0) setSchemaError('No matchmaking algorithms are available.')
         }
       })
       .catch((error: unknown) => {
@@ -193,6 +198,29 @@ export function GameForm({
       })
     return () => abort.abort()
   }, [schemaAttempt])
+
+  const [openModes, setOpenModes] = useState(new Set<number>())
+
+  function setModeOpen(uid: number, open: boolean) {
+    setOpenModes((current) => {
+      if (current.has(uid) === open) return current
+      const next = new Set(current)
+      if (open) next.add(uid)
+      else next.delete(uid)
+      return next
+    })
+  }
+
+  // Show the first mode that failed validation, which may be in another tab or collapsed.
+  function revealError(errors: string[]) {
+    const match = errors.map((err) => err.match(/^(modes|custom_match_modes|team_match_modes)\[(\d+)\]/)).find(Boolean)
+    if (!match) return
+    const [tab, drafts] = match[1] === 'modes' ? ['solo' as const, soloMatchModes]
+      : match[1] === 'custom_match_modes' ? ['custom' as const, customMatchModes] : ['team' as const, teamMatchModes]
+    setModeTab(tab)
+    const uid = drafts[Number(match[2])]?.uid
+    if (uid !== undefined) setModeOpen(uid, true)
+  }
 
   function updateMode(index: number, patch: Partial<ModeDraft> & { solo_mode_id?: string }) {
     setModes((current) => current.map((mode, i) => (i === index ? { ...mode, ...patch } : mode)))
@@ -224,7 +252,9 @@ export function GameForm({
     if (editingTeamMatches) next.algorithm = teamMatchSchemas[0]?.id ?? ''
     next.mode_id = ''
     next.display_name = ''
-    setModes((current) => [...current, toDraft(next)])
+    const draft = toDraft(next)
+    setModes((current) => [...current, draft])
+    setModeOpen(draft.uid, true)
   }
 
   function removeMode(index: number) {
@@ -235,9 +265,9 @@ export function GameForm({
     event.preventDefault()
     const errors: string[] = []
     const gameCodeLength = runeLength(gameCode.trim())
-    if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: độ dài phải từ 1 đến 255')
+    if (gameCodeLength < 1 || gameCodeLength > 255) errors.push('game_code: length must be 1 to 255')
     const nameLength = runeLength(name.trim())
-    if (nameLength < 1 || nameLength > 100) errors.push('name: độ dài phải từ 1 đến 100')
+    if (nameLength < 1 || nameLength > 100) errors.push('name: length must be 1 to 100')
     const checked = validateModes(soloMatchModes, soloMatchSchemas, 'modes')
     const checkedCustomMatches = validateModes(customMatchModes, customMatchSchemas, 'custom_match_modes')
     errors.push(...checked.errors, ...checkedCustomMatches.errors)
@@ -245,11 +275,11 @@ export function GameForm({
     errors.push(...checkedTeamMatches.errors)
     const teamModes = checkedTeamMatches.modes.map(({ ready_check_enabled: _ready, ready_check_timeout_sec: _timeout, ...mode }, index) => {
       const linked = teamMatchModes[index]?.solo_mode_id ?? ''
-      if (!checked.modes.some((solo) => solo.mode_id === linked)) errors.push('Team Match requires a linked Solo Match mode.')
+      if (!checked.modes.some((solo) => solo.mode_id === linked)) errors.push(`team_match_modes[${index}].solo_mode_id: Team Match requires a linked Solo Match mode.`)
       return { ...mode, solo_mode_id: linked }
     })
     setClientErrors(errors)
-    if (errors.length > 0) return
+    if (errors.length > 0) return revealError(errors)
 
     const body: GameInput = {
       game_code: gameCode.trim(),
@@ -275,7 +305,7 @@ export function GameForm({
           </label>
         )}
         <label>
-          Tên game
+          Game name
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label>
@@ -283,53 +313,58 @@ export function GameForm({
           <input value={gameCode} onChange={(e) => setGameCode(e.target.value)} maxLength={255} />
         </label>
         <label>
-          Trạng thái
+          Status
           <select value={status} onChange={(e) => setStatus(e.target.value as GameStatus)}>
-            <option value="enabled">Đang bật</option>
-            <option value="disabled">Đã tắt</option>
+            <option value="enabled">Enabled</option>
+            <option value="disabled">Disabled</option>
           </select>
         </label>
         <label>
-          Mô tả
+          Description
           <input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
       </div>
 
       </fieldset>
 
-      <div className="actions" role="tablist" aria-label="Loại mode">
-        <button type="button" role="tab" aria-selected={modeTab === "solo"} aria-controls="game-mode-panel"
-          className={modeTab === 'solo' ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('solo')}>Solo Match</button>
-        <button type="button" role="tab" aria-selected={editingCustomMatches} aria-controls="game-mode-panel"
-          className={editingCustomMatches ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('custom')}>Custom Match</button>
-        <button type="button" role="tab" aria-selected={editingTeamMatches} aria-controls="game-mode-panel"
-          className={editingTeamMatches ? 'btn btn-primary' : 'btn'} onClick={() => setModeTab('team')}>Team Match</button>
+      <div className="segmented" role="tablist" aria-label="Mode type">
+        {([['solo', 'Solo Match', soloMatchModes], ['custom', 'Custom Match', customMatchModes], ['team', 'Team Match', teamMatchModes]] as const).map(
+          ([id, label, drafts]) => (
+            <button key={id} type="button" role="tab" aria-selected={modeTab === id} aria-controls="game-mode-panel"
+              onClick={() => setModeTab(id)}>{label} ({drafts.length})</button>
+          ))}
       </div>
       <div id="game-mode-panel" role="tabpanel">
       <fieldset className="form-fields" disabled={readOnly}>
       <div className="section-header">
-        <h3>Danh sách mode ({modes.length})</h3>
+        <h3>Modes ({modes.length})</h3>
         <button type="button" className="btn btn-small" onClick={addMode} disabled={modes.length >= 50}>
-          + Thêm mode
+          + Add mode
         </button>
       </div>
 
       {modes.map((mode, index) => (
-        <fieldset className="mode-card" key={index}>
-          <legend>Mode #{index + 1}</legend>
+        <details className="mode-card" key={mode.uid} open={openModes.has(mode.uid)}
+          onToggle={(event) => setModeOpen(mode.uid, event.currentTarget.open)}>
+          <summary>
+            {mode.display_name || 'New mode'}
+            <span className={`badge badge-${mode.enabled ? 'enabled' : 'disabled'}`}>{mode.enabled ? 'Enabled' : 'Disabled'}</span>
+            <span className="muted small">{[mode.mode_id, selectSchema(mode, schemas)?.name].filter(Boolean).join(' · ')}</span>
+          </summary>
+          <div className="mode-body">
           <div className="grid-3">
             <label>
               mode_id
               <input value={mode.mode_id} onChange={(e) => updateMode(index, { mode_id: e.target.value })} />
             </label>
             <label>
-              Tên hiển thị
+              Display name
               <input value={mode.display_name} onChange={(e) => updateMode(index, { display_name: e.target.value })} />
             </label>
             <div className="checkbox-group">
               <label className="checkbox">
                 <input type="checkbox" checked={mode.enabled} onChange={(e) => updateMode(index, { enabled: e.target.checked })} />
-                Bật mode
+                Enable mode
               </label>
               {!editingTeamMatches && <label className="checkbox">
                 <input
@@ -341,7 +376,7 @@ export function GameForm({
               </label>}
             </div>
             {!editingTeamMatches && <label>
-              Thời gian Ready Check (giây)
+              Ready check timeout (seconds)
               <input type="number" min={5} max={60} value={mode.ready_check_timeout_sec}
                 onChange={(event) => updateMode(index, { ready_check_timeout_sec: event.target.value })} />
             </label>}
@@ -353,11 +388,11 @@ export function GameForm({
               </select>
             </label>}
             <label>
-              Thuật toán ghép trận
+              Matchmaking algorithm
               <select value={selectSchema(mode, schemas)?.id ?? mode.algorithm}
                 onChange={(event) => updateMode(index, { algorithm: event.target.value, algorithm_config: {} })}
                 disabled={schemas.length === 0}>
-                {!selectSchema(mode, schemas) && <option value={mode.algorithm}>{mode.algorithm || 'Đang tải'}</option>}
+                {!selectSchema(mode, schemas) && <option value={mode.algorithm}>{mode.algorithm || 'Loading'}</option>}
                 {schemas.map((schema) => <option key={schema.id} value={schema.id}>{schema.name}</option>)}
               </select>
             </label>
@@ -365,10 +400,11 @@ export function GameForm({
           {renderAlgorithmConfig(mode, index)}
           <div className="actions actions-end">
             <button type="button" className="btn btn-small btn-danger-outline" onClick={() => removeMode(index)}>
-              Xóa mode
+              Remove mode
             </button>
           </div>
-        </fieldset>
+          </div>
+        </details>
       ))}
 
       </fieldset>
@@ -389,17 +425,17 @@ export function GameForm({
         <button type="button" className="btn" onClick={() => {
           setSchemaError('')
           setSchemaAttempt((attempt) => attempt + 1)
-        }}>Tải lại thuật toán</button>
+        }}>Reload algorithms</button>
       </div>}
 
       {!readOnly && (
-        <div className="actions">
+        <div className="actions save-bar">
           <button type="submit" className="btn btn-primary" disabled={busy || soloMatchSchemas.length === 0 || customMatchSchemas.length === 0 || teamMatchSchemas.length === 0}>
-            {busy ? 'Đang lưu…' : submitLabel}
+            {busy ? 'Saving…' : submitLabel}
           </button>
           {onCancel && (
             <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-              Hủy
+              Cancel
             </button>
           )}
         </div>

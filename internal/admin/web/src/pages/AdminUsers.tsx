@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { AdminUser } from '../api/types'
 import { isRoot, useCurrentUser } from '../auth'
+import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
 import { ConfirmDialog, ErrorMessage, Pagination, StatusBadge, SuccessMessage, formatTime } from '../components/Feedback'
 
 const PAGE_SIZE = 20
@@ -13,7 +14,7 @@ function roleLabel(role: string): string {
 function permissionLabel(user: AdminUser): string {
   if (user.role === 'super_admin' || user.can_write) return 'Read + Write'
   if (user.can_read) return 'Read'
-  return 'Không có quyền'
+  return 'No access'
 }
 
 type PendingAction =
@@ -68,9 +69,9 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
   if (!isRoot(current)) {
     return (
       <div>
-        <h1>{pendingOnly ? 'Tài khoản chờ duyệt' : 'Danh sách tài khoản'}</h1>
+        <h1>{pendingOnly ? 'Pending Approvals' : 'Accounts'}</h1>
         <div className="alert alert-error" role="alert">
-          Bạn không có quyền truy cập trang này. Chỉ root được quản lý tài khoản.
+          You do not have access to this page. Only root can manage accounts.
         </div>
       </div>
     )
@@ -89,23 +90,23 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
       switch (action.kind) {
         case 'approve':
           await api.approveAdminUser(action.user.id)
-          setNotice(`Đã duyệt tài khoản ${action.user.username}. Tài khoản có quyền Read.`)
+          setNotice(`Approved ${action.user.username}. The account has Read permission.`)
           break
         case 'reject':
           await api.rejectAdminUser(action.user.id)
-          setNotice(`Đã từ chối và xóa tài khoản ${action.user.username}.`)
+          setNotice(`Rejected and deleted ${action.user.username}.`)
           break
         case 'disable':
           await api.disableAdminUser(action.user.id)
-          setNotice(`Đã disable tài khoản ${action.user.username}.`)
+          setNotice(`Disabled ${action.user.username}.`)
           break
         case 'enable':
           await api.enableAdminUser(action.user.id)
-          setNotice(`Đã bật lại tài khoản ${action.user.username}.`)
+          setNotice(`Enabled ${action.user.username}.`)
           break
         case 'permissions':
           await api.updateAdminPermissions(action.user.id, true, action.canWrite)
-          setNotice(`Đã cập nhật quyền của tài khoản ${action.user.username}.`)
+          setNotice(`Updated permissions for ${action.user.username}.`)
           break
       }
       setAction(null)
@@ -124,15 +125,15 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
   function dialogTitle(): string {
     switch (action?.kind) {
       case 'approve':
-        return 'Duyệt tài khoản'
+        return 'Approve account'
       case 'reject':
-        return 'Từ chối tài khoản'
+        return 'Reject account'
       case 'disable':
-        return 'Disable tài khoản'
+        return 'Disable account'
       case 'enable':
-        return 'Bật lại tài khoản'
+        return 'Enable account'
       default:
-        return 'Đổi quyền'
+        return 'Change permission'
     }
   }
 
@@ -141,17 +142,17 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
     const name = <strong>{action.user.username}</strong>
     switch (action.kind) {
       case 'approve':
-        return <>Duyệt tài khoản {name}? Tài khoản sẽ có quyền Read.</>
+        return <>Approve {name}? The account will get Read permission.</>
       case 'reject':
-        return <>Từ chối tài khoản {name}? Tài khoản sẽ bị xóa và không thể khôi phục.</>
+        return <>Reject {name}? The account will be deleted and cannot be restored.</>
       case 'disable':
-        return <>Disable tài khoản {name}? Tài khoản sẽ bị đăng xuất và không thể đăng nhập.</>
+        return <>Disable {name}? The account will be signed out and cannot sign in.</>
       case 'enable':
-        return <>Bật lại tài khoản {name}?</>
+        return <>Enable {name}?</>
       case 'permissions':
         return (
           <>
-            Đổi quyền của {name} thành <strong>{action.canWrite ? 'Read + Write' : 'Read'}</strong>?
+            Change permission of {name} to <strong>{action.canWrite ? 'Read + Write' : 'Read'}</strong>?
           </>
         )
     }
@@ -160,13 +161,13 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
   return (
     <div>
       <div className="page-header">
-        <h1>{pendingOnly ? 'Tài khoản chờ duyệt' : 'Danh sách tài khoản'}</h1>
+        <h1>{pendingOnly ? 'Pending Approvals' : 'Accounts'}</h1>
       </div>
 
       {!pendingOnly && (
         <div className="filters">
           <label>
-            Trạng thái
+            Status
             <select
               value={status}
               onChange={(e) => {
@@ -174,9 +175,9 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
                 setStatus(e.target.value)
               }}
             >
-              <option value="">Tất cả</option>
-              <option value="active">Đang hoạt động</option>
-              <option value="disabled">Đã disable</option>
+              <option value="">All</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
             </select>
           </label>
         </div>
@@ -185,103 +186,70 @@ export function AdminUsers({ pendingOnly }: { pendingOnly: boolean }) {
       <ErrorMessage message={error} />
       <SuccessMessage message={notice} />
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Tên đăng nhập</th>
-              <th>Vai trò</th>
-              <th>Trạng thái</th>
-              {!pendingOnly && <th>Quyền</th>}
-              <th>Ngày tạo</th>
-              <th>Đăng nhập gần nhất</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={pendingOnly ? 6 : 7} className="empty">
-                  {loading ? 'Đang tải…' : pendingOnly ? 'Không có tài khoản chờ duyệt' : 'Không có tài khoản'}
-                </td>
-              </tr>
-            )}
-            {items.map((user) => {
-              const root = user.role === 'super_admin'
-              return (
-                <tr key={user.id} className={user.status === 'disabled' ? 'row-muted' : ''}>
-                  <td>
-                    <strong>{user.username}</strong>
-                  </td>
-                  <td>{roleLabel(user.role)}</td>
-                  <td>
-                    <StatusBadge status={user.status === 'active' ? 'active' : user.status} />
-                  </td>
-                  {!pendingOnly && (
-                    <td>
-                      {root ? (
-                        permissionLabel(user)
-                      ) : (
-                        <select
-                          className="select-small"
-                          value={user.can_write ? 'write' : 'read'}
-                          aria-label={`Quyền của ${user.username}`}
-                          onChange={(e) => open({ kind: 'permissions', user, canWrite: e.target.value === 'write' })}
-                        >
-                          <option value="read">Read</option>
-                          <option value="write">Read + Write</option>
-                        </select>
-                      )}
-                    </td>
+      <CardList empty={items.length === 0} loading={loading} emptyText={pendingOnly ? 'No accounts awaiting approval' : 'No accounts'}>
+        {items.map((user) => {
+          const root = user.role === 'super_admin'
+          return (
+            <ExpandableCard
+              key={user.id}
+              name={user.username}
+              title={user.username}
+              tone={user.status === 'disabled' ? 'muted' : undefined}
+              badges={<StatusBadge status={user.status} />}
+              facts={[['Display name', user.display_name || '—'], ['Email', user.email || '—'], ['Role', roleLabel(user.role)], ...(pendingOnly ? [] : [['Permission', permissionLabel(user)] as const])]}
+              actions={(pendingOnly || !root) && (
+                <>
+                  {pendingOnly && (
+                    <>
+                      <button type="button" className="btn btn-small btn-primary" onClick={() => open({ kind: 'approve', user })}>
+                        Approve
+                      </button>
+                      <button type="button" className="btn btn-small btn-danger-outline" onClick={() => open({ kind: 'reject', user })}>
+                        Reject
+                      </button>
+                    </>
                   )}
-                  <td>{formatTime(user.created_at)}</td>
-                  <td>{formatTime(user.last_login_at)}</td>
-                  <td>
-                    <div className="row-actions">
-                      {pendingOnly && (
-                        <>
-                          <button type="button" className="btn btn-small btn-primary" onClick={() => open({ kind: 'approve', user })}>
-                            Duyệt
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-small btn-danger-outline"
-                            onClick={() => open({ kind: 'reject', user })}
-                          >
-                            Từ chối
-                          </button>
-                        </>
-                      )}
-                      {!pendingOnly && root && <span className="muted">—</span>}
-                      {!pendingOnly && !root && user.status === 'active' && (
-                        <button
-                          type="button"
-                          className="btn btn-small btn-danger-outline"
-                          onClick={() => open({ kind: 'disable', user })}
-                        >
-                          Disable
-                        </button>
-                      )}
-                      {!pendingOnly && !root && user.status === 'disabled' && (
-                        <button type="button" className="btn btn-small" onClick={() => open({ kind: 'enable', user })}>
-                          Bật lại
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+                  {!pendingOnly && user.status === 'active' && (
+                    <button type="button" className="btn btn-small btn-danger-outline" onClick={() => open({ kind: 'disable', user })}>
+                      Disable
+                    </button>
+                  )}
+                  {!pendingOnly && user.status === 'disabled' && (
+                    <button type="button" className="btn btn-small" onClick={() => open({ kind: 'enable', user })}>
+                      Enable
+                    </button>
+                  )}
+                </>
+              )}
+            >
+              {!pendingOnly && !root && (
+                <label className="permission-field">
+                  Permission
+                  <select
+                    value={user.can_write ? 'write' : 'read'}
+                    aria-label={`Permission for ${user.username}`}
+                    onChange={(e) => open({ kind: 'permissions', user, canWrite: e.target.value === 'write' })}
+                  >
+                    <option value="read">Read</option>
+                    <option value="write">Read + Write</option>
+                  </select>
+                </label>
+              )}
+              <Details items={[
+                ['Created', formatTime(user.created_at)],
+                ['Last sign-in', formatTime(user.last_login_at)],
+              ]} />
+            </ExpandableCard>
+          )
+        })}
+      </CardList>
       <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
 
       {action && (
         <ConfirmDialog
           title={dialogTitle()}
           message={dialogMessage()}
-          confirmLabel={action.kind === 'reject' ? 'Từ chối và xóa' : 'Xác nhận'}
+          confirmLabel={action.kind === 'reject' ? 'Reject and delete' : 'Confirm'}
           danger={action.kind === 'reject' || action.kind === 'disable'}
           busy={busy}
           error={actionError}

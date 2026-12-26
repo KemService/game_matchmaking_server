@@ -14,6 +14,8 @@ import (
 type adminUserResponse struct {
 	ID          string  `json:"id"`
 	Username    string  `json:"username"`
+	DisplayName string  `json:"display_name"`
+	Email       string  `json:"email"`
 	Role        string  `json:"role"`
 	IsActive    bool    `json:"is_active"`
 	Status      string  `json:"status"`
@@ -31,6 +33,8 @@ func toAdminUser(u *postgres.AdminUser) adminUserResponse {
 	return adminUserResponse{
 		ID:          u.ID,
 		Username:    u.Username,
+		DisplayName: u.DisplayName,
+		Email:       u.Email,
 		Role:        u.Role,
 		IsActive:    u.IsActive,
 		Status:      u.Status,

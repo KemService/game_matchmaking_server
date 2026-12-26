@@ -19,7 +19,7 @@ Bấm tạo game để thêm game mới. Tài khoản chỉ có quyền Read xem
 | Game code | Bắt buộc, dài 1–255 ký tự sau khi bỏ khoảng trắng hai đầu. Không cần duy nhất. Giá trị này được gửi tới `user_service` khi xác thực người chơi |
 | Tên | Bắt buộc, dài 1–100 ký tự |
 | Mô tả | Tùy chọn |
-| Trạng thái | Đang bật (`enabled`) hoặc Đã tắt (`disabled`) |
+| Trạng thái | Enabled (`enabled`) hoặc Disabled (`disabled`) |
 | Mode | Ít nhất 1 mode, tối đa 50 mode |
 
 `game_id` do server tự sinh, dạng `game_` + ULID viết thường, và không sửa được. Game Client dùng `game_id` này trong `find_solo_match`.

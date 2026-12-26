@@ -11,15 +11,13 @@ export function Servers() {
   return (
     <div>
       <div className="page-header">
-        <h1>Máy chủ game</h1>
+        <h1>Game Servers</h1>
       </div>
-      <section className="card">
-        <ServersPanel
-          key={`${initialUnresponsive}|${initialServerID}`}
-          initialUnresponsive={initialUnresponsive}
-          initialServerID={initialServerID}
-        />
-      </section>
+      <ServersPanel
+        key={`${initialUnresponsive}|${initialServerID}`}
+        initialUnresponsive={initialUnresponsive}
+        initialServerID={initialServerID}
+      />
     </div>
   )
 }

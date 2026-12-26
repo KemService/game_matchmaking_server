@@ -12,9 +12,9 @@ import { Link, navigate, useLocation } from '../router'
 type Tab = 'config' | 'keys' | 'servers'
 
 const tabs: { id: Tab; label: string }[] = [
-  { id: 'config', label: 'Cấu hình' },
+  { id: 'config', label: 'Configuration' },
   { id: 'keys', label: 'Registration Keys' },
-  { id: 'servers', label: 'Máy chủ' },
+  { id: 'servers', label: 'Servers' },
 ]
 
 export function GameDetail({ gameId }: { gameId: string }) {
@@ -56,7 +56,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
       const updated = await api.updateGame(gameId, body)
       setGame(updated)
       setFormVersion((v) => v + 1)
-      setSaved('Đã lưu cấu hình game.')
+      setSaved('Game configuration saved.')
     } catch (err) {
       setSaveError(errorMessage(err))
     } finally {
@@ -82,7 +82,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
   return (
     <div>
       <div className="breadcrumb">
-        <Link to="/games">Danh sách game</Link> / {gameId}
+        <Link to="/games">Games</Link> / {gameId}
       </div>
       <div className="page-header">
         <h1>
@@ -90,7 +90,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
         </h1>
         {game && (
           <div className="actions">
-            <span className="muted small">Cập nhật {formatTime(game.updated_at)}</span>
+            <span className="muted small">Updated {formatTime(game.updated_at)}</span>
             {canWrite && (
               <button
                 type="button"
@@ -100,7 +100,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
                   setDeleting(true)
                 }}
               >
-                Xóa game
+                Delete game
               </button>
             )}
           </div>
@@ -140,7 +140,7 @@ export function GameDetail({ gameId }: { gameId: string }) {
             }}
             busy={saveBusy}
             apiError={saveError}
-            submitLabel="Lưu thay đổi"
+            submitLabel="Save changes"
             onSubmit={save}
           />
         </section>
@@ -154,21 +154,19 @@ export function GameDetail({ gameId }: { gameId: string }) {
         </>
       )}
       {game && tab === 'servers' && (
-        <section className="card">
-          <ServersPanel fixedGameID={gameId} showGameFilter={false} />
-        </section>
+        <ServersPanel fixedGameID={gameId} showGameFilter={false} />
       )}
-      {!game && !loadError && <p className="muted">Đang tải…</p>}
+      {!game && !loadError && <p className="muted">Loading…</p>}
 
       {deleting && (
         <ConfirmDialog
-          title="Xóa game"
+          title="Delete game"
           message={
             <>
-              Xóa game <strong>{gameId}</strong>? Registration Key và máy chủ của game cũng sẽ bị xóa.
+              Delete game <strong>{gameId}</strong>? Its Registration Keys and servers will also be deleted.
             </>
           }
-          confirmLabel="Xóa"
+          confirmLabel="Delete"
           danger
           busy={deleteBusy}
           error={deleteError}

@@ -11,15 +11,15 @@ export function initialMonitoringRows(rows: GameServer[]): GameServer[] {
 
 export function monitoringStats(rows: GameServer[]) {
   if (!rows.some(row => row.last_health)) {
-    return [['Máy chủ đang xem', rows.length], ['Kết nối được', '—'], ['Mất kết nối', '—'],
-      ['Người chơi', '—'], ['Trận đang chạy', '—']] as const
+    return [['Servers shown', rows.length], ['Reachable', '—'], ['Unreachable', '—'],
+      ['Players', '—'], ['Active matches', '—']] as const
   }
   const online = rows.filter(r => r.last_health?.ok)
   return [
-    ['Máy chủ đang xem', rows.length],
-    ['Kết nối được', online.length],
-    ['Mất kết nối', rows.filter(r => r.last_health?.ok === false).length],
-    ['Người chơi', online.reduce((n, r) => n + (r.last_health?.metrics?.player_count ?? 0), 0)],
-    ['Trận đang chạy', online.reduce((n, r) => n + (r.last_health?.metrics?.active_matches ?? 0), 0)],
+    ['Servers shown', rows.length],
+    ['Reachable', online.length],
+    ['Unreachable', rows.filter(r => r.last_health?.ok === false).length],
+    ['Players', online.reduce((n, r) => n + (r.last_health?.metrics?.player_count ?? 0), 0)],
+    ['Active matches', online.reduce((n, r) => n + (r.last_health?.metrics?.active_matches ?? 0), 0)],
   ] as const
 }

@@ -18,9 +18,9 @@ type customMatchAlgorithm struct {
 }
 
 var customMatchAlgorithms = []customMatchAlgorithm{{
-	schema: matchmaking.Schema{ID: "each_team_occupied", Name: "Mỗi đội có thành viên", Fields: append(
+	schema: matchmaking.Schema{ID: "each_team_occupied", Name: "Each team has a member", Fields: append(
 		append([]matchmaking.Field{}, lobby.TeamFields[:2]...),
-		matchmaking.Field{Key: "allow_bots", Label: "Cho phép bot", Group: "Đội", Type: "boolean", Default: false},
+		matchmaking.Field{Key: "allow_bots", Label: "Allow bots", Group: "Teams", Type: "boolean", Default: false},
 	)},
 	validate: func(counts []int) bool {
 		for _, count := range counts {

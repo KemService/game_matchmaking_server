@@ -180,4 +180,67 @@ func TestManualMonitoring(t *testing.T) {
 	if err != nil || string(view.LastHealth) != "null" {
 		t.Fatal("monitor saved results to redis", err)
 	}
+
+	reader := &postgres.AdminUser{Status: postgres.AdminStatusActive, CanRead: true}
+	writer := &postgres.AdminUser{Status: postgres.AdminStatusActive, CanRead: true, CanWrite: true}
+	call := func(user *postgres.AdminUser, bulk bool) {
+		t.Helper()
+		userCtx := context.WithValue(ctx, userKey, user)
+		w := httptest.NewRecorder()
+		if bulk {
+			body := strings.NewReader(fmt.Sprintf(`{"server_ids":[%q]}`, id))
+			api.handleMonitorServers(w, httptest.NewRequestWithContext(userCtx, "POST", "/api/admin/servers/monitor", body))
+		} else {
+			req := httptest.NewRequestWithContext(userCtx, "POST", "/api/admin/servers/"+id+"/ping", nil)
+			req.SetPathValue("server_id", id)
+			api.handlePingServer(w, req)
+		}
+		if w.Code != http.StatusOK {
+			t.Fatalf("ping response status %d", w.Code)
+		}
+	}
+	check := func(step string, unresponsive, keptPenalty bool) {
+		t.Helper()
+		got, err := api.repo.GetGameServer(ctx, id)
+		if err != nil || got.Unresponsive != unresponsive {
+			t.Fatalf("%s: unexpected unresponsive flag (%v)", step, err)
+		}
+		_, _, cooling, err := store.Cooldown(ctx, id)
+		if err != nil || cooling != keptPenalty {
+			t.Fatalf("%s: unexpected cooldown (%v)", step, err)
+		}
+		failures, err := store.Failures(ctx, id)
+		if err != nil || (failures != 0) != keptPenalty {
+			t.Fatalf("%s: unexpected failure count %d (%v)", step, failures, err)
+		}
+	}
+	if err := store.SetCooldown(ctx, id, "test", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.IncrementFailures(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	// An unreachable address, so that the check reports a connection failure.
+	setURL := func(url string) {
+		t.Helper()
+		if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET health_url=$2 WHERE server_id=$1`, id, url); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+
+	setURL(closed.URL)
+	call(reader, false)
+	call(reader, true)
+	check("reader failed ping", false, true)
+	call(writer, true)
+	check("writer failed Ping All", true, true)
+
+	setURL(srv.URL)
+	call(reader, false)
+	call(reader, true)
+	check("reader successful ping", true, true)
+	call(writer, false)
+	check("writer successful ping", false, false)
 }

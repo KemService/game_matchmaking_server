@@ -6,7 +6,7 @@
 
 Registration Key cho phép Game Logic Server tự đăng ký. Key được quản lý trong tab Registration Keys của trang chi tiết game.
 
-Trong cùng tab, mục **API cho Game Logic Server** có nút sao chép cho bốn URL đăng ký, báo online, báo offline và hủy đăng ký. Các URL này dùng chung cho mọi game.
+Trong cùng tab, mục **Game Logic Server API** có nút sao chép cho bốn URL đăng ký, báo online, báo offline và hủy đăng ký. Các URL này dùng chung cho mọi game.
 
 Khi tạo key:
 
@@ -14,7 +14,7 @@ Khi tạo key:
 - Region: để trống nghĩa là key dùng được cho mọi region. Nếu nhập region, key chỉ dùng được cho region đó.
 - Tự duyệt: nếu bật, Matchmaking tự gọi API xác thực sau khi lưu đăng ký. Máy chủ chỉ có `is_approved=true` sau khi API trả `204 No Content`. Nếu tắt, máy chủ chờ Admin duyệt.
 
-Key đầy đủ chỉ hiện một lần trong hộp thoại Registration Key mới. Hộp thoại có nút sao chép. Sau khi đóng, danh sách chỉ hiển thị phần đầu và 4 ký tự cuối của key.
+Key đầy đủ chỉ hiện một lần trong hộp thoại New Registration Key. Hộp thoại có nút sao chép. Sau khi đóng, danh sách chỉ hiển thị phần đầu và 4 ký tự cuối của key.
 
 Danh sách key hiển thị tên, region, tùy chọn tự duyệt, người tạo, ngày tạo, lần dùng cuối và trạng thái.
 
@@ -24,12 +24,12 @@ Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](..
 
 ## Máy chủ game
 
-Danh sách máy chủ và trang chi tiết game dùng chung bảng Server_Id, Game (tên), game_id, Region, Trạng thái, Cooldown và Thao tác. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
+Trang **Game Servers** và tab **Servers** của trang chi tiết game dùng chung danh sách thẻ. Phần đầu thẻ hiển thị Server ID, trạng thái, tên game, region và nút **Ping**; mở thẻ để xem game_id, cooldown, thời gian không phản hồi và các điều khiển. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
 
-- **Ping** mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping lại** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#giám-sát-máy-chủ). Ping thành công xóa cờ **Không phản hồi**, cooldown phân trận và bộ đếm lỗi. Giá trị online/offline giữ nguyên. Lỗi kết nối hoặc timeout bật cờ **Không phản hồi** và chặn cấp trận mới. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
-- **Manager** hiển thị chi tiết, hai công tắc có xác nhận, cấu hình game, điều khiển vòng đời và xóa.
+- **Ping** (mọi Admin) mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping All** và **Ping again** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#ping-máy-chủ). Với tài khoản có quyền ghi, Ping thành công xóa cờ **Unresponsive**, cooldown phân trận và bộ đếm lỗi; lỗi kết nối hoặc timeout bật cờ **Unresponsive** và chặn cấp trận mới. Ping của tài khoản chỉ đọc không đổi các trạng thái này. Giá trị online/offline giữ nguyên. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
+- Phần mở rộng của thẻ có hai công tắc có xác nhận (**Server approved**, **Accept new matches**), **Game config**, **Start**, **Stop**, **Reset** và **Delete server**.
 - **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
-- **Nhận trận mới** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.
+- **Accept new matches** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.
 
 ### API quản lý nhận trận và cấu hình
 

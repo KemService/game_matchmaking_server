@@ -1,6 +1,8 @@
 export interface AdminUser {
   id: string
   username: string
+  display_name: string
+  email: string
   role: 'super_admin' | 'operator' | string
   is_active: boolean
   status: 'pending' | 'active' | 'disabled' | string

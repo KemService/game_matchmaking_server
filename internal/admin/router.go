@@ -162,6 +162,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/auth/register", a.handleRegisterAdmin)
 	mux.HandleFunc("POST /api/admin/auth/logout", a.handleLogout)
 	mux.HandleFunc("GET /api/admin/auth/me", a.requireAccess(accessPending, a.handleMe))
+	mux.HandleFunc("PATCH /api/admin/auth/profile", a.requireAccess(accessRead, a.handleUpdateProfile))
 	mux.HandleFunc("POST /api/admin/auth/change-password", a.requireAccess(accessRead, a.handleChangePassword))
 
 	mux.HandleFunc("GET /api/admin/team-match-algorithms", a.requireAccess(accessRead, a.handleTeamMatchAlgorithms))
@@ -191,7 +192,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/servers/{server_id}/config", a.requireAccess(accessWrite, a.handleServerConfig))
 	mux.HandleFunc("PATCH /api/admin/servers/{server_id}/config", a.requireAccess(accessWrite, a.handleServerConfig))
 	mux.HandleFunc("POST /api/admin/servers/{server_id}/approve", a.requireAccess(accessWrite, a.handleApproveServer))
-	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireAccess(accessWrite, a.limitAdminPing(a.handlePingServer)))
+	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireAccess(accessRead, a.limitAdminPing(a.handlePingServer)))
 	mux.HandleFunc("DELETE /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handleDeleteServer))
 
 	mux.HandleFunc("GET /api/admin/overview", a.requireAccess(accessRead, a.handleOverview))

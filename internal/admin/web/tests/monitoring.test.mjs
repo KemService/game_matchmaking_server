@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { capacity, initialMonitoringRows, monitoringStats } from '../src/pages/monitoringState.ts'
+import { capacity, initialMonitoringRows, monitoringStats } from '../src/components/monitoringState.ts'
 
 test('totals ignore stale metrics and unknown servers, capacity preserves zero', () => {
   const metrics = { player_count: 85, active_matches: 12 }

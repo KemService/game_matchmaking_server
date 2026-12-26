@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
-import type { Game, GameInput } from '../api/types'
+import type { Game, GameInput, Mode } from '../api/types'
 import { ConfirmDialog, ErrorMessage, Modal, Pagination, StatusBadge, formatTime } from '../components/Feedback'
+import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
 import { GameForm } from '../components/GameForm'
 import { useCanWrite } from '../auth'
 import { Link, navigate } from '../router'
@@ -111,28 +112,7 @@ export function Games() {
   return (
     <div>
       <div className="page-header">
-        <h1>Danh sách game</h1>
-      </div>
-      <form className="filters" onSubmit={applyFilters}>
-        <label>
-          Tìm kiếm
-          <input
-            value={filters.q}
-            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-            placeholder="game_id hoặc tên"
-          />
-        </label>
-        <label>
-          Trạng thái
-          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">Tất cả</option>
-            <option value="enabled">enabled</option>
-            <option value="disabled">disabled</option>
-          </select>
-        </label>
-        <button type="submit" className="btn">
-          Lọc
-        </button>
+        <h1>Games</h1>
         {canWrite && (
           <button
             type="button"
@@ -142,95 +122,99 @@ export function Games() {
               setCreating(true)
             }}
           >
-            + Tạo game
+            + New game
           </button>
         )}
+      </div>
+      <form className="filters" onSubmit={applyFilters}>
+        <label>
+          Search
+          <input
+            value={filters.q}
+            onChange={(e) => setFilters({ ...filters, q: e.target.value })}
+            placeholder="game_id or name"
+          />
+        </label>
+        <label>
+          Status
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All</option>
+            <option value="enabled">enabled</option>
+            <option value="disabled">disabled</option>
+          </select>
+        </label>
+        <button type="submit" className="btn">
+          Filter
+        </button>
       </form>
 
       <ErrorMessage message={error} />
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Game ID</th>
-              <th>Game code</th>
-              <th>Tên</th>
-              <th>Trạng thái</th>
-              <th>Số mode</th>
-              <th>Cập nhật</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={7} className="empty">
-                  {loading ? 'Đang tải…' : 'Chưa có game nào'}
-                </td>
-              </tr>
-            )}
-            {items.map((game) => {
-              const detail = `/games/${encodeURIComponent(game.game_id)}`
-              return (
-                <tr key={game.game_id}>
-                  <td>
-                    <Link to={detail} className="mono">
-                      {game.game_id}
-                    </Link>
-                  </td>
-                  <td>{game.game_code}</td>
-                  <td>{game.name}</td>
-                  <td>
-                    <StatusBadge status={game.status} />
-                  </td>
-                  <td>{game.modes?.length ?? 0}</td>
-                  <td>{formatTime(game.updated_at)}</td>
-                  <td>
-                    <div className="row-actions">
-                      <Link to={detail} className="btn btn-small">
-                        {canWrite ? 'Sửa' : 'Xem'}
-                      </Link>
-                      {canWrite && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-small"
-                            disabled={toggling === game.game_id}
-                            onClick={() => toggle(game)}
-                          >
-                            {game.status === 'enabled' ? 'Tắt' : 'Bật'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-small btn-danger-outline"
-                            onClick={() => {
-                              setDeleteError('')
-                              setDeleting(game)
-                            }}
-                          >
-                            Xóa
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+      <CardList empty={items.length === 0} loading={loading} emptyText="No games yet">
+        {items.map((game) => {
+          const detail = `/games/${encodeURIComponent(game.game_id)}`
+          return (
+            <ExpandableCard
+              key={game.game_id}
+              name={game.name}
+              title={<Link to={detail}>{game.name}</Link>}
+              badges={<StatusBadge status={game.status} />}
+              subtitle={<span className="mono">{game.game_id}</span>}
+              facts={[['Game code', game.game_code], ['Solo modes', game.modes?.length ?? 0]]}
+              actions={
+                <>
+                  <Link to={detail} className="btn btn-small">
+                    {canWrite ? 'Edit' : 'View'}
+                  </Link>
+                  {canWrite && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={toggling === game.game_id}
+                        onClick={() => toggle(game)}
+                      >
+                        {game.status === 'enabled' ? 'Disable' : 'Enable'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger-outline"
+                        onClick={() => {
+                          setDeleteError('')
+                          setDeleting(game)
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </>
+              }
+            >
+              <Details items={[
+                ['Game ID', <span className="mono">{game.game_id}</span>],
+                ['Game code', game.game_code],
+                ['Description', game.description || '—'],
+                ['Created', formatTime(game.created_at)],
+                ['Updated', formatTime(game.updated_at)],
+                ['Solo Match modes', <ModeList modes={game.modes} />],
+                ['Custom Match modes', <ModeList modes={game.custom_match_modes} />],
+                ['Team Match modes', <ModeList modes={game.team_match_modes} />],
+              ]} />
+            </ExpandableCard>
+          )
+        })}
+      </CardList>
       <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
 
       {creating && (
-        <Modal title="Tạo game" onClose={() => setCreating(false)} wide>
+        <Modal title="New game" onClose={() => setCreating(false)} wide>
           <GameForm
             creating
             initial={{ game_id: '', game_code: '', name: '', description: '', status: 'enabled', modes: [] }}
             busy={createBusy}
             apiError={createError}
-            submitLabel="Tạo game"
+            submitLabel="Create game"
             onSubmit={create}
             onCancel={() => setCreating(false)}
           />
@@ -239,13 +223,13 @@ export function Games() {
 
       {deleting && (
         <ConfirmDialog
-          title="Xóa game"
+          title="Delete game"
           message={
             <>
-              Xóa game <strong>{deleting.game_id}</strong>? Registration Key và máy chủ của game cũng sẽ bị xóa.
+              Delete game <strong>{deleting.game_id}</strong>? Its Registration Keys and servers will also be deleted.
             </>
           }
-          confirmLabel="Xóa"
+          confirmLabel="Delete"
           danger
           busy={deleteBusy}
           error={deleteError}
@@ -254,5 +238,21 @@ export function Games() {
         />
       )}
     </div>
+  )
+}
+
+function ModeList({ modes }: { modes?: (Pick<Mode, 'mode_id' | 'display_name' | 'enabled' | 'algorithm'> & Partial<Mode>)[] }) {
+  if (!modes?.length) return <>—</>
+  return (
+    <ul className="mode-list">
+      {modes.map((mode) => (
+        <li key={mode.mode_id}>
+          {mode.display_name} <span className="muted small">
+            {mode.mode_id} · {mode.algorithm} · {mode.enabled ? 'enabled' : 'disabled'}
+            {mode.ready_check_enabled ? ` · ready check ${mode.ready_check_timeout_sec}s` : ''}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

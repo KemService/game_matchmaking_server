@@ -25,13 +25,13 @@ export function PendingApproval({ user, onLoggedOut }: { user: AdminUser; onLogg
   return (
     <div className="login-page">
       <div className="login-card pending-card">
-        <h1>Tài khoản của bạn đang chờ duyệt</h1>
+        <h1>Your account is awaiting approval</h1>
         <p className="muted">
-          Tài khoản <strong>{user.username}</strong> cần root duyệt trước khi sử dụng trang quản trị.
+          Account <strong>{user.username}</strong> must be approved by root before you can use the admin console.
         </p>
         <ErrorMessage message={error} />
         <button type="button" className="btn btn-block" onClick={logout} disabled={busy}>
-          {busy ? 'Đang đăng xuất…' : 'Đăng xuất'}
+          {busy ? 'Signing out…' : 'Sign out'}
         </button>
       </div>
     </div>

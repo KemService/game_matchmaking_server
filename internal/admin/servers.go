@@ -389,8 +389,13 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, "save health result", err)
 		return
 	}
+	// Readers may ping, but only accounts with write access may change server state.
+	canWrite := false
+	if user := userFrom(ctx); user != nil {
+		canWrite, _ = hasAccess(user, accessWrite)
+	}
 	saved := current
-	if health.OK || health.Unresponsive {
+	if canWrite && (health.OK || health.Unresponsive) {
 		if err := a.setUnresponsive(ctx, current, health.Unresponsive); err != nil {
 			a.internalError(w, r, "save server responsiveness", err)
 			return
@@ -401,7 +406,7 @@ func (a *API) handlePingServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if health.OK {
+	if canWrite && health.OK {
 		if err := a.redis.ClearCooldown(ctx, current.ServerID); err != nil {
 			a.internalError(w, r, "clear cooldown", err)
 			return

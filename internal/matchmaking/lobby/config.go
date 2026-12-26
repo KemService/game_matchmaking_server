@@ -22,18 +22,18 @@ type Config struct {
 func bound(n float64) *float64 { return &n }
 
 var TeamFields = []matchmaking.Field{
-	{Key: "team_count", Label: "Số đội", Group: "Đội", Type: "integer", Default: 2, Min: bound(1), Max: bound(100)},
-	{Key: "players_per_team", Label: "Người mỗi đội", Group: "Đội", Type: "integer", Default: 1, Min: bound(1), Max: bound(100)},
-	{Key: "team_balance_method", Label: "Phương pháp chia đội", Group: "Đội", Type: "select", Default: "round_robin", Options: []string{"round_robin", "snake_draft", "random"}},
+	{Key: "team_count", Label: "Number of teams", Group: "Teams", Type: "integer", Default: 2, Min: bound(1), Max: bound(100)},
+	{Key: "players_per_team", Label: "Players per team", Group: "Teams", Type: "integer", Default: 1, Min: bound(1), Max: bound(100)},
+	{Key: "team_balance_method", Label: "Team balance method", Group: "Teams", Type: "select", Default: "round_robin", Options: []string{"round_robin", "snake_draft", "random"}},
 }
 
 var WaitFields = []matchmaking.Field{
-	{Key: "max_wait_sec", Label: "Chờ tối đa (giây, 0 là không giới hạn)", Group: "Thời gian và bot", Type: "integer", Default: 60, Min: bound(0), Max: bound(3600), ZeroOrGreaterThan: "bot_fill_after_sec"},
-	{Key: "allow_bot_fill", Label: "Cho phép bổ sung bot", Group: "Thời gian và bot", Type: "boolean", Default: false},
-	{Key: "bot_fill_after_sec", Label: "Thêm bot sau (giây)", Group: "Thời gian và bot", Type: "integer", Default: 30, Min: bound(0), Max: bound(3600), EnabledBy: "allow_bot_fill"},
-	{Key: "min_real_players", Label: "Số người thật tối thiểu", Group: "Thời gian và bot", Type: "integer", Default: 1, Min: bound(1), Max: bound(200), EnabledBy: "allow_bot_fill"},
-	{Key: "bot_distribution", Label: "Phân bổ bot", Group: "Thời gian và bot", Type: "select", Default: "balanced", Options: []string{"balanced", "random", "concentrated"}, EnabledBy: "allow_bot_fill"},
-	{Key: "allow_full_bot_team", Label: "Cho phép đội toàn bot", Group: "Thời gian và bot", Type: "boolean", Default: true, EnabledBy: "allow_bot_fill"},
+	{Key: "max_wait_sec", Label: "Max wait (seconds, 0 = unlimited)", Group: "Timing and bots", Type: "integer", Default: 60, Min: bound(0), Max: bound(3600), ZeroOrGreaterThan: "bot_fill_after_sec"},
+	{Key: "allow_bot_fill", Label: "Allow bot fill", Group: "Timing and bots", Type: "boolean", Default: false},
+	{Key: "bot_fill_after_sec", Label: "Add bots after (seconds)", Group: "Timing and bots", Type: "integer", Default: 30, Min: bound(0), Max: bound(3600), EnabledBy: "allow_bot_fill"},
+	{Key: "min_real_players", Label: "Minimum real players", Group: "Timing and bots", Type: "integer", Default: 1, Min: bound(1), Max: bound(200), EnabledBy: "allow_bot_fill"},
+	{Key: "bot_distribution", Label: "Bot distribution", Group: "Timing and bots", Type: "select", Default: "balanced", Options: []string{"balanced", "random", "concentrated"}, EnabledBy: "allow_bot_fill"},
+	{Key: "allow_full_bot_team", Label: "Allow all-bot teams", Group: "Timing and bots", Type: "boolean", Default: true, EnabledBy: "allow_bot_fill"},
 }
 
 func invalid(field, message string) error {

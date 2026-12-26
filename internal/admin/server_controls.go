@@ -38,13 +38,13 @@ func (a *API) handleLifecycle(action string) http.HandlerFunc {
 			}
 			m := h.Metrics
 			if !h.OK || m == nil || m.ActiveMatches == nil || m.PlayerCount == nil || m.BotCount == nil {
-				writeError(w, 502, "HEALTH_UNAVAILABLE", "Không thể xác minh số trận, người chơi và bot. Lệnh đã bị chặn.", nil)
+				writeError(w, 502, "HEALTH_UNAVAILABLE", "Could not verify match, player and bot counts. The command was blocked.", nil)
 				return
 			}
 			if *m.ActiveMatches > 0 || *m.PlayerCount > 0 || *m.BotCount > 0 {
 				counts := fmt.Sprintf("%d-%d-%d", *m.ActiveMatches, *m.PlayerCount, *m.BotCount)
 				if r.URL.Query().Get("confirmed") != counts {
-					writeError(w, 409, "SERVER_BUSY", "Máy chủ vẫn còn hoạt động", map[string]any{"active_matches": *m.ActiveMatches, "player_count": *m.PlayerCount, "bot_count": *m.BotCount, "confirmation": counts})
+					writeError(w, 409, "SERVER_BUSY", "The server is still in use", map[string]any{"active_matches": *m.ActiveMatches, "player_count": *m.PlayerCount, "bot_count": *m.BotCount, "confirmation": counts})
 					return
 				}
 			}
@@ -119,9 +119,9 @@ func (a *API) handleAdmission(paused bool) http.HandlerFunc {
 				}
 			}
 			if errors.Is(remoteErr, context.DeadlineExceeded) {
-				writeError(w, 504, "ADMISSION_TIMEOUT", "Game server chưa phản hồi. Vẫn tạm dừng nhận trận. Hãy thử lại.", nil)
+				writeError(w, 504, "ADMISSION_TIMEOUT", "The game server did not respond. New matches remain paused. Please try again.", nil)
 			} else {
-				writeError(w, 502, "ADMISSION_FAILED", "Game server chưa xác nhận. Vẫn tạm dừng nhận trận. Hãy thử lại.", nil)
+				writeError(w, 502, "ADMISSION_FAILED", "The game server did not acknowledge. New matches remain paused. Please try again.", nil)
 			}
 			return
 		}

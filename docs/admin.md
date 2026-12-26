@@ -7,4 +7,4 @@ Dùng trang Admin để quản lý game, máy chủ và quyền truy cập. Khi 
 - [Tài khoản và phân quyền](admin/accounts.md)
 - [Game, mode và thuật toán](admin/games-and-modes.md)
 - [Máy chủ và Registration Key](admin/servers-and-keys.md)
-- [Tổng quan, giám sát và audit](admin/monitoring.md)
+- [Tổng quan, Ping và audit](admin/monitoring.md)

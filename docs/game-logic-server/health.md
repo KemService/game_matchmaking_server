@@ -26,8 +26,8 @@ Game Logic Server không gửi heartbeat. Hệ thống biết máy chủ không 
 4. Khi máy chủ đang `online` lỗi liên tiếp đủ `SERVER_OFFLINE_FAILURE_THRESHOLD` lần, mặc định 3, trạng thái chuyển sang `offline`.
 5. Máy chủ tắt êm và gọi hủy đăng ký cũng chuyển sang `offline`.
 
-Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi Ping trên trang Máy chủ game thành công hoặc khi máy chủ báo đã bật qua `/online`.
+Bộ đếm lỗi liên tiếp về 0 khi máy chủ chấp nhận lobby, khi tài khoản có quyền ghi Ping thành công trên trang Game Servers hoặc khi máy chủ báo đã bật qua `/online`.
 
 ## Trạng thái máy chủ
 
-Lần xác thực thành công đầu tiên đưa máy chủ lên online. Sau khi khởi động lại, máy chủ gọi `POST /api/internal/servers/online` bằng mã đã lưu. Ping và Start không tự đổi trạng thái. Stop và Reset thành công chuyển máy chủ sang offline. Sau Reset, tiến trình mới dùng lại mã đã lưu để báo đã bật. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis. Cờ `unresponsive` được lưu trong PostgreSQL và chặn cấp trận đến khi Ping thủ công thành công hoặc Game Server báo `/online` hợp lệ. Khi cờ bật, Admin hiển thị `unresponsive_since` — thời điểm lần đầu máy chủ vào trạng thái này cho đến khi recover.
+Lần xác thực thành công đầu tiên đưa máy chủ lên online. Sau khi khởi động lại, máy chủ gọi `POST /api/internal/servers/online` bằng mã đã lưu. Ping và Start không tự đổi trạng thái. Stop và Reset thành công chuyển máy chủ sang offline. Sau Reset, tiến trình mới dùng lại mã đã lưu để báo đã bật. Máy chủ online cần được duyệt và không bị tạm dừng để được xét phân trận. Cooldown là trạng thái tạm trên Redis. Cờ `unresponsive` được lưu trong PostgreSQL và chặn cấp trận đến khi Ping thủ công của tài khoản có quyền ghi thành công hoặc Game Server báo `/online` hợp lệ. Khi cờ bật, Admin hiển thị `unresponsive_since` — thời điểm lần đầu máy chủ vào trạng thái này cho đến khi recover.

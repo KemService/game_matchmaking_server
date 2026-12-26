@@ -46,6 +46,8 @@ func (p Page) normalize() (page, size, offset int) {
 type AdminUser struct {
 	ID           string
 	Username     string
+	DisplayName  string
+	Email        string
 	PasswordHash string
 	Role         string
 	IsActive     bool
@@ -188,12 +190,12 @@ func escapeLike(s string) string {
 // admin_users
 // ---------------------------------------------------------------------------
 
-const adminUserColumns = `id::text, username, password_hash, role, is_active, status, can_read, can_write, created_at, updated_at, last_login_at`
+const adminUserColumns = `id::text, username, password_hash, role, is_active, status, can_read, can_write, created_at, updated_at, last_login_at, display_name, email`
 
 func scanAdminUser(row pgx.Row) (*AdminUser, error) {
 	var u AdminUser
 	if err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.IsActive, &u.Status, &u.CanRead, &u.CanWrite,
-		&u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
+		&u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &u.DisplayName, &u.Email); err != nil {
 		return nil, mapError(err)
 	}
 	return &u, nil
@@ -221,13 +223,13 @@ RETURNING `+adminUserColumns, username, passwordHash, role))
 }
 
 // CreatePendingAdminUser tạo tài khoản đăng ký công khai với role operator và trạng thái pending.
-func (r *Repo) CreatePendingAdminUser(ctx context.Context, username, passwordHash string) (*AdminUser, error) {
+func (r *Repo) CreatePendingAdminUser(ctx context.Context, username, passwordHash, displayName, email string) (*AdminUser, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
 	defer cancel()
 	return scanAdminUser(r.db.Pool.QueryRow(ctx, `
-INSERT INTO admin_users (username, password_hash, role, can_read, can_write, status)
-VALUES ($1, $2, 'operator', TRUE, FALSE, 'pending')
-RETURNING `+adminUserColumns, username, passwordHash))
+INSERT INTO admin_users (username, password_hash, role, can_read, can_write, status, display_name, email)
+VALUES ($1, $2, 'operator', TRUE, FALSE, 'pending', $3, $4)
+RETURNING `+adminUserColumns, username, passwordHash, displayName, email))
 }
 
 // ListAdminUsers liệt kê tài khoản admin theo trạng thái, mới tạo gần nhất trước.
@@ -350,6 +352,16 @@ func (r *Repo) GetAdminUserByID(ctx context.Context, id string) (*AdminUser, err
 	defer cancel()
 	return scanAdminUser(r.db.Pool.QueryRow(ctx,
 		`SELECT `+adminUserColumns+` FROM admin_users WHERE id = $1::uuid`, id))
+}
+
+// UpdateAdminProfile đổi tên hiển thị và email. Email trùng trả về ErrConflict.
+func (r *Repo) UpdateAdminProfile(ctx context.Context, id, displayName, email string) (*AdminUser, error) {
+	ctx, cancel := withTimeout(ctx, defaultTimeout)
+	defer cancel()
+	return scanAdminUser(r.db.Pool.QueryRow(ctx, `
+UPDATE admin_users SET display_name = $2, email = $3, updated_at = now()
+WHERE id = $1::uuid
+RETURNING `+adminUserColumns, id, displayName, email))
 }
 
 // UpdateAdminPassword đổi hash mật khẩu.

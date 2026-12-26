@@ -1,4 +1,4 @@
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 const modalStack: string[] = []
 
@@ -32,6 +32,22 @@ export function Modal({
   wide?: boolean
 }) {
   const modalID = useId()
+  const dialog = useRef<HTMLDivElement>(null)
+
+  // Move focus into the dialog, lock page scroll, and restore both on close.
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null
+    const card = previous?.closest('.xcard')
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
+    return () => {
+      document.body.style.overflow = overflow
+      // The opener may be disabled (ping cooldown, reloading) or removed by now.
+      if (previous?.isConnected && !previous.matches(':disabled')) previous.focus()
+      else (card?.querySelector<HTMLElement>('.xcard-toggle') ?? document.querySelector<HTMLElement>('main'))?.focus()
+    }
+  }, [])
 
   useEffect(() => {
     modalStack.push(modalID)
@@ -43,7 +59,21 @@ export function Modal({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && modalStack[modalStack.length - 1] === modalID) onClose()
+      if (modalStack[modalStack.length - 1] !== modalID) return
+      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Tab' || !dialog.current) return
+      const focusable = Array.from(dialog.current.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], summary, [tabindex="0"]')).filter((el) => !el.matches(':disabled'))
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const active = document.activeElement
+      if (!dialog.current.contains(active) || (event.shiftKey && (active === first || active === dialog.current))) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first)?.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first?.focus()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -51,10 +81,10 @@ export function Modal({
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className={wide ? 'modal modal-wide' : 'modal'} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={dialog} tabIndex={-1} className={wide ? 'modal modal-wide' : 'modal'} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-header">
           <h2>{title}</h2>
-          <button type="button" className="btn btn-link" onClick={onClose} aria-label="Đóng">
+          <button type="button" className="btn btn-link" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </div>
@@ -67,7 +97,7 @@ export function Modal({
 export function ConfirmDialog({
   title,
   message,
-  confirmLabel = 'Xác nhận',
+  confirmLabel = 'Confirm',
   danger,
   busy,
   error,
@@ -89,10 +119,10 @@ export function ConfirmDialog({
       <ErrorMessage message={error} />
       <div className="actions actions-end">
         <button type="button" className="btn" onClick={onCancel} disabled={busy}>
-          Hủy
+          Cancel
         </button>
         <button type="button" className={danger ? 'btn btn-danger' : 'btn btn-primary'} onClick={onConfirm} disabled={busy}>
-          {busy ? 'Đang xử lý…' : confirmLabel}
+          {busy ? 'Working…' : confirmLabel}
         </button>
       </div>
     </Modal>
@@ -114,27 +144,30 @@ export function Pagination({
   return (
     <div className="pagination">
       <span className="muted">
-        Tổng {total} · Trang {page}/{pages}
+        {total} total · Page {page}/{pages}
       </span>
       <button type="button" className="btn btn-small" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        Trước
+        Previous
       </button>
       <button type="button" className="btn btn-small" disabled={page >= pages} onClick={() => onChange(page + 1)}>
-        Sau
+        Next
       </button>
     </div>
   )
 }
 
 const statusLabels: Record<string, string> = {
-  enabled: 'Đang bật',
-  disabled: 'Đã tắt',
+  enabled: 'Enabled',
+  disabled: 'Disabled',
   online: 'Online',
-  pending: 'Chờ duyệt',
-  active: 'Đang hoạt động',
+  pending: 'Pending',
+  active: 'Active',
   offline: 'Offline',
-  manual: 'Thủ công',
-  auto: 'Tự đăng ký',
+  manual: 'Manual',
+  auto: 'Self-registered',
+  unresponsive: 'Unresponsive',
+  cooldown: 'Cooldown',
+  verification_pending: 'Verification pending',
 }
 
 export function statusLabel(status: string): string {
@@ -149,7 +182,7 @@ export function formatTime(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('vi-VN', { hour12: false })
+  return date.toLocaleString('en-GB', { hour12: false })
 }
 
 export function formatDurationSince(value: string | null | undefined): string {
@@ -162,8 +195,8 @@ export function formatDurationSince(value: string | null | undefined): string {
   const hours = Math.floor((totalMinutes % (60 * 24)) / 60)
   const minutes = totalMinutes % 60
   const parts: string[] = []
-  if (days > 0) parts.push(`${days} ngày`)
-  if (hours > 0 || days > 0) parts.push(`${hours} giờ`)
-  parts.push(`${minutes} phút`)
-  return `đã ${parts.join(' ')}`
+  if (days > 0) parts.push(`${days}d`)
+  if (hours > 0 || days > 0) parts.push(`${hours}h`)
+  parts.push(`${minutes}m`)
+  return parts.join(' ')
 }

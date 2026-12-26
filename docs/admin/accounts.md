@@ -17,6 +17,8 @@ Phiên đăng nhập có thời hạn `ADMIN_SESSION_TTL_MIN` phút, mặc đị
 Người dùng mới đăng ký tại `http://127.0.0.1:8081/register`, hoặc qua liên kết Đăng ký trên trang đăng nhập.
 
 - Tên đăng nhập dài 3–64 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang. Tên đăng nhập không được trùng, không phân biệt chữ hoa và chữ thường.
+- Tên hiển thị (Display name) bắt buộc, dài 1–64 ký tự.
+- Email bắt buộc, đúng định dạng, dài tối đa 254 ký tự và không được trùng, không phân biệt chữ hoa và chữ thường. Hệ thống không gửi thư xác minh email.
 - Mật khẩu dài 8–128 ký tự.
 - Mỗi IP được đăng ký tối đa 10 lần trong một phút.
 
@@ -30,7 +32,7 @@ Tài khoản mới được duyệt có quyền Read.
 |---|---|
 | Root | Read + Write. Là tài khoản duy nhất quản lý tài khoản Admin |
 | Admin · Read + Write | Xem dữ liệu và thay đổi game, Registration Key, máy chủ game |
-| Admin · Read | Xem tổng quan, game, Registration Key, máy chủ game và audit log. Các nút thay đổi dữ liệu bị ẩn |
+| Admin · Read | Xem tổng quan, game, Registration Key, máy chủ game và audit log; được Ping máy chủ (từng máy và Ping All) để xem kết quả, không làm đổi trạng thái máy chủ. Các nút thay đổi dữ liệu khác bị ẩn |
 
 Quyền hiện tại hiển thị dưới tên đăng nhập ở cuối thanh menu.
 
@@ -55,6 +57,14 @@ Chỉ root thấy hai mục này trên menu.
 - Bật lại tài khoản đã disable.
 
 Root không đổi được quyền của chính mình và không disable được tài khoản root.
+
+## Hồ sơ cá nhân
+
+Đường dẫn: `/account/profile`, mục Profile trên menu.
+
+Đổi tên hiển thị và email của chính mình, theo cùng quy tắc như khi đăng ký. Tên đăng nhập không đổi được. Tài khoản tạo trước khi có hai trường này, kể cả root, để trống cho tới khi điền tại đây; trong lúc đó menu hiển thị tên đăng nhập.
+
+Root thấy tên hiển thị và email của từng tài khoản trên trang Accounts và Pending Approvals; tài khoản chưa điền hiện dấu —. Audit log ghi tên hiển thị cũ và mới, chỉ ghi việc email có đổi, không ghi địa chỉ.
 
 ## Đổi mật khẩu
 

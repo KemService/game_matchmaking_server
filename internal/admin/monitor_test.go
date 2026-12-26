@@ -34,7 +34,7 @@ func TestMonitoringReader(t *testing.T) {
 		t.Error("reader denied")
 	}
 	if ok, _ := hasAccess(u, accessWrite); ok {
-		t.Error("reader granted admin ping")
+		t.Error("reader granted write access")
 	}
 	u.CanRead = false
 	if ok, _ := hasAccess(u, accessRead); ok {

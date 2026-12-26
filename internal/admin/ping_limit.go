@@ -21,7 +21,7 @@ func (a *API) limitAdminPing(next http.HandlerFunc) http.HandlerFunc {
 		if wait > 0 {
 			seconds := int((wait + time.Second - 1) / time.Second)
 			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			writeError(w, http.StatusTooManyRequests, "PING_RATE_LIMITED", "Vui lòng chờ trước khi Ping lại", nil)
+			writeError(w, http.StatusTooManyRequests, "PING_RATE_LIMITED", "Please wait before pinging again", nil)
 			return
 		}
 		next(w, r)

@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { AuditLog } from '../api/types'
-import { ErrorMessage, Pagination, formatTime } from '../components/Feedback'
+import { CardList, Details, ExpandableCard } from '../components/ExpandableCard'
+import { ErrorMessage, Modal, Pagination, formatTime } from '../components/Feedback'
 
 const PAGE_SIZE = 20
 
@@ -61,6 +62,7 @@ export function AuditLogs() {
   const [pageSize, setPageSize] = useState(PAGE_SIZE)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [selected, setSelected] = useState<AuditLog | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -113,18 +115,18 @@ export function AuditLogs() {
       </div>
       <form className="filters" onSubmit={apply}>
         <label>
-          Loại tác nhân
+          Actor type
           <select value={filters.actor_type} onChange={(e) => setFilters({ ...filters, actor_type: e.target.value })}>
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             <option value="admin">admin</option>
             <option value="game_server">game_server</option>
             <option value="system">system</option>
           </select>
         </label>
         <label>
-          Hành động
+          Action
           <select value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })}>
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             {actions.map((a) => (
               <option key={a} value={a}>
                 {a}
@@ -133,9 +135,9 @@ export function AuditLogs() {
           </select>
         </label>
         <label>
-          Loại đối tượng
+          Target type
           <select value={filters.target_type} onChange={(e) => setFilters({ ...filters, target_type: e.target.value })}>
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             <option value="admin_user">admin_user</option>
             <option value="game">game</option>
             <option value="registration_key">registration_key</option>
@@ -143,81 +145,68 @@ export function AuditLogs() {
           </select>
         </label>
         <label>
-          ID đối tượng
+          Target ID
           <input value={filters.target_id} onChange={(e) => setFilters({ ...filters, target_id: e.target.value })} />
         </label>
         <label>
-          Từ
+          From
           <input type="datetime-local" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
         </label>
         <label>
-          Đến
+          To
           <input type="datetime-local" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
         </label>
         <button type="submit" className="btn btn-primary">
-          Lọc
+          Filter
         </button>
         <button type="button" className="btn" onClick={reset}>
-          Xóa lọc
+          Clear filters
         </button>
       </form>
 
       <ErrorMessage message={error} />
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Thời gian</th>
-              <th>Tác nhân</th>
-              <th>Hành động</th>
-              <th>Đối tượng</th>
-              <th>IP</th>
-              <th>Thay đổi</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={7} className="empty">
-                  {loading ? 'Đang tải…' : 'Không có bản ghi'}
-                </td>
-              </tr>
-            )}
-            {items.map((log) => {
-              const diff = formatDiff(log.diff)
-              return (
-                <tr key={log.id}>
-                  <td>{log.id}</td>
-                  <td>{formatTime(log.created_at)}</td>
-                  <td>
-                    {log.actor_name || '—'}
-                    <div className="muted small">{log.actor_type}</div>
-                  </td>
-                  <td className="mono">{log.action}</td>
-                  <td>
-                    <span className="muted small">{log.target_type}</span>
-                    <div className="mono">{log.target_id || '—'}</div>
-                  </td>
-                  <td>{log.ip_address || '—'}</td>
-                  <td>
-                    {diff ? (
-                      <details>
-                        <summary>Xem</summary>
-                        <pre className="diff">{diff}</pre>
-                      </details>
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+      <CardList empty={items.length === 0} loading={loading} emptyText="No records">
+        {items.map((log) => (
+          <ExpandableCard
+            key={log.id}
+            name={`record ${log.id}`}
+            title={<span className="mono">{log.action}</span>}
+            facts={[
+              ['Actor', log.actor_name || '—'],
+              ['Target', <span className="mono">{log.target_id || '—'}</span>],
+              ['Time', formatTime(log.created_at)],
+            ]}
+            actions={
+              <button type="button" className="btn btn-small" aria-label={`View record ${log.id}`} onClick={() => setSelected(log)}>
+                View
+              </button>
+            }
+          />
+        ))}
+      </CardList>
       <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+      {selected && <LogDialog log={selected} onClose={() => setSelected(null)} />}
     </div>
+  )
+}
+
+function LogDialog({ log, onClose }: { log: AuditLog; onClose: () => void }) {
+  const diff = formatDiff(log.diff)
+  return (
+    <Modal title={`Audit record · ${log.action}`} onClose={onClose} wide>
+      <Details items={[
+        ['ID', log.id],
+        ['Time', formatTime(log.created_at)],
+        ['Actor', log.actor_name || '—'],
+        ['Actor type', log.actor_type],
+        ['Admin ID', <span className="mono">{log.admin_id ?? '—'}</span>],
+        ['Target type', log.target_type],
+        ['Target ID', <span className="mono">{log.target_id || '—'}</span>],
+        ['IP address', log.ip_address || '—'],
+      ]} />
+      <h3>Changes</h3>
+      {diff ? <pre className="diff" tabIndex={0} aria-label="Changes">{diff}</pre> : <p className="muted">No changes recorded.</p>}
+    </Modal>
   )
 }

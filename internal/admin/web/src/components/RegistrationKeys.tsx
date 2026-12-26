@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { RegistrationKey } from '../api/types'
 import { useCanWrite } from '../auth'
+import { CardList, Details, ExpandableCard } from './ExpandableCard'
 import { ConfirmDialog, ErrorMessage, Modal, SuccessMessage, formatTime } from './Feedback'
 
 function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
@@ -23,24 +24,24 @@ function KeyCreatedDialog({ secret, onClose }: { secret: string; onClose: () => 
       setCopied(true)
     } catch {
       inputRef.current?.select()
-      setCopyError('Không tự sao chép được. Key đã được chọn, hãy nhấn Ctrl+C.')
+      setCopyError('Could not copy automatically. The key is selected; press Ctrl+C.')
     }
   }
 
   return (
-    <Modal title="Registration Key mới" onClose={onClose}>
+    <Modal title="New Registration Key" onClose={onClose}>
       <p className="alert alert-warning">
-        Key chỉ hiển thị một lần này. Hãy sao chép và lưu lại trước khi đóng hộp thoại.
+        This key is shown only once. Copy and store it before closing this dialog.
       </p>
       <input ref={inputRef} className="mono key-value" readOnly value={secret} onFocus={(e) => e.target.select()} />
       <ErrorMessage message={copyError} />
-      {copied && <SuccessMessage message="Đã sao chép key." />}
+      {copied && <SuccessMessage message="Key copied." />}
       <div className="actions actions-end">
         <button type="button" className="btn btn-primary" onClick={copy}>
-          Sao chép
+          Copy
         </button>
         <button type="button" className="btn" onClick={onClose}>
-          Đóng
+          Close
         </button>
       </div>
     </Modal>
@@ -131,94 +132,72 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
               setCreating(true)
             }}
           >
-            + Tạo key
+            + New key
           </button>
         )}
       </div>
       <ErrorMessage message={error} />
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Tên</th>
-              <th>Key</th>
-              <th>Region</th>
-              <th>Tự duyệt</th>
-              <th>Người tạo</th>
-              <th>Ngày tạo</th>
-              <th>Dùng lần cuối</th>
-              <th>Trạng thái</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={9} className="empty">
-                  {loading ? 'Đang tải…' : 'Chưa có Registration Key'}
-                </td>
-              </tr>
-            )}
-            {items.map((key) => (
-              <tr key={key.id} className={key.revoked_at ? 'row-muted' : ''}>
-                <td>{key.name || <span className="muted">—</span>}</td>
-                <td className="mono">
-                  {key.key_prefix}…{key.key_last4}
-                </td>
-                <td>{key.region ?? <span className="muted">Mọi region</span>}</td>
-                <td>{key.auto_approve ? 'Có' : 'Không'}</td>
-                <td>{key.created_by}</td>
-                <td>{formatTime(key.created_at)}</td>
-                <td>{formatTime(key.last_used_at)}</td>
-                <td>
-                  {key.revoked_at ? (
-                    <span className="badge badge-disabled">Đã thu hồi {formatTime(key.revoked_at)}</span>
-                  ) : (
-                    <span className="badge badge-enabled">Đang dùng</span>
-                  )}
-                </td>
-                <td>
-                  {canWrite && !key.revoked_at && (
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-outline"
-                      onClick={() => {
-                        setRevokeError('')
-                        setRevoking(key)
-                      }}
-                    >
-                      Thu hồi
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <CardList empty={items.length === 0} loading={loading} emptyText="No Registration Keys yet">
+        {items.map((key) => {
+          const masked = `${key.key_prefix}…${key.key_last4}`
+          return (
+            <ExpandableCard
+              key={key.id}
+              name={key.name || masked}
+              title={key.name || 'Unnamed'}
+              tone={key.revoked_at ? 'muted' : undefined}
+              badges={key.revoked_at
+                ? <span className="badge badge-disabled">Revoked</span>
+                : <span className="badge badge-enabled">Active</span>}
+              subtitle={<span className="mono">{masked}</span>}
+              facts={[['Region', key.region ?? 'All regions']]}
+              actions={canWrite && !key.revoked_at && (
+                <button
+                  type="button"
+                  className="btn btn-small btn-danger-outline"
+                  onClick={() => {
+                    setRevokeError('')
+                    setRevoking(key)
+                  }}
+                >
+                  Revoke
+                </button>
+              )}
+            >
+              <Details items={[
+                ['Auto-approve', key.auto_approve ? 'Yes' : 'No'],
+                ['Created by', key.created_by],
+                ['Created', formatTime(key.created_at)],
+                ['Last used', formatTime(key.last_used_at)],
+                ['Revoked at', formatTime(key.revoked_at)],
+              ]} />
+            </ExpandableCard>
+          )
+        })}
+      </CardList>
 
       {creating && (
-        <Modal title="Tạo Registration Key" onClose={() => setCreating(false)}>
+        <Modal title="New Registration Key" onClose={() => setCreating(false)}>
           <form className="form" onSubmit={create}>
             <label>
-              Tên
+              Name
               <input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="sg cluster" />
             </label>
             <label>
               Region
-              <input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Để trống = mọi region" />
+              <input value={region} onChange={(e) => setRegion(e.target.value)} placeholder="Empty = all regions" />
             </label>
             <label className="checkbox">
               <input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} />
-              Tự động duyệt máy chủ đăng ký bằng key này
+              Auto-approve servers that register with this key
             </label>
             <ErrorMessage message={createError} />
             <div className="actions actions-end">
               <button type="button" className="btn" onClick={() => setCreating(false)} disabled={createBusy}>
-                Hủy
+                Cancel
               </button>
               <button type="submit" className="btn btn-primary" disabled={createBusy}>
-                {createBusy ? 'Đang tạo…' : 'Tạo'}
+                {createBusy ? 'Creating…' : 'Create'}
               </button>
             </div>
           </form>
@@ -229,14 +208,14 @@ export function RegistrationKeys({ gameId }: { gameId: string }) {
 
       {revoking && (
         <ConfirmDialog
-          title="Thu hồi Registration Key"
+          title="Revoke Registration Key"
           message={
             <>
-              Thu hồi key <strong className="mono">{revoking.key_prefix}…{revoking.key_last4}</strong>? Máy chủ đã đăng ký bằng
-              key này giữ nguyên trạng thái.
+              Revoke key <strong className="mono">{revoking.key_prefix}…{revoking.key_last4}</strong>? Servers already registered with
+              this key keep their state.
             </>
           }
-          confirmLabel="Thu hồi"
+          confirmLabel="Revoke"
           danger
           busy={revokeBusy}
           error={revokeError}

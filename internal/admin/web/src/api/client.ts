@@ -30,7 +30,7 @@ export class ApiError extends Error {
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message
   if (err instanceof Error && err.message) return err.message
-  return 'Đã xảy ra lỗi không xác định'
+  return 'An unknown error occurred'
 }
 
 type Query = Record<string, string | number | undefined | null>
@@ -63,7 +63,7 @@ interface RequestOptions {
 
 async function readError(res: Response): Promise<ApiError> {
   let code = 'HTTP_ERROR'
-  let message = `Yêu cầu thất bại (HTTP ${res.status})`
+  let message = `Request failed (HTTP ${res.status})`
   let details: Record<string, unknown> | undefined
   try {
     const data = (await res.json()) as { error?: { code?: string; message?: string; details?: Record<string, unknown> } }
@@ -73,7 +73,7 @@ async function readError(res: Response): Promise<ApiError> {
       details = data.error.details
     }
   } catch {
-    // Body không phải JSON envelope, giữ thông báo mặc định.
+    // The body is not a JSON envelope; keep the default message.
   }
   const retryAfter = Number(res.headers.get('Retry-After'))
   return new ApiError(res.status, code, message, details, retryAfter > 0 ? retryAfter : undefined)
@@ -96,7 +96,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     })
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err
-    throw new ApiError(0, 'NETWORK_ERROR', 'Không kết nối được tới máy chủ')
+    throw new ApiError(0, 'NETWORK_ERROR', 'Could not connect to the server')
   }
 
   if (!res.ok) {
@@ -122,8 +122,10 @@ const enc = encodeURIComponent
 export const api = {
   login: (username: string, password: string) =>
     request<AdminUser>(LOGIN_PATH, { method: 'POST', body: { username, password } }),
-  register: (username: string, password: string) =>
-    request<AdminUser>(`${base}/auth/register`, { method: 'POST', body: { username, password } }),
+  register: (body: { username: string; password: string; display_name: string; email: string }) =>
+    request<AdminUser>(`${base}/auth/register`, { method: 'POST', body }),
+  updateProfile: (body: { display_name: string; email: string }) =>
+    request<AdminUser>(`${base}/auth/profile`, { method: 'PATCH', body }),
   logout: () => request<void>(`${base}/auth/logout`, { method: 'POST' }),
   me: () => request<AdminUser>(`${base}/auth/me`),
   changePassword: (current_password: string, new_password: string) =>

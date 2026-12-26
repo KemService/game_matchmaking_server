@@ -12,8 +12,8 @@ import { Games } from './pages/Games'
 import { Login } from './pages/Login'
 import { Overview } from './pages/Overview'
 import { PendingApproval } from './pages/PendingApproval'
+import { Profile } from './pages/Profile'
 import { Register } from './pages/Register'
-import { Monitoring } from './pages/Monitoring'
 import { Servers } from './pages/Servers'
 import { navigate, useLocation } from './router'
 import './styles.css'
@@ -26,7 +26,7 @@ function decodeParam(value: string): string {
   }
 }
 
-function routeContent(path: string) {
+function routeContent(path: string, onProfileSaved: () => void) {
   if (path === '/') return <Overview />
   if (path === '/games') return <Games />
   const detail = path.match(/^\/games\/([^/]+)\/?$/)
@@ -34,17 +34,17 @@ function routeContent(path: string) {
     const gameId = decodeParam(detail[1])
     return <GameDetail key={gameId} gameId={gameId} />
   }
-  if (path === '/monitoring') return <Monitoring />
-  if (path === '/servers') return <Servers />
+  if (path === '/servers' || path === '/monitoring') return <Servers />
   if (path === '/audit-logs') return <AuditLogs />
   if (path === '/admin-users') return <AdminUsers pendingOnly={false} />
   if (path === '/admin-users/pending') return <AdminUsers pendingOnly />
+  if (path === '/account/profile') return <Profile onSaved={onProfileSaved} />
   if (path === '/account/password') return <ChangePassword />
   return (
     <div>
-      <h1>Không tìm thấy trang</h1>
+      <h1>Page not found</h1>
       <p>
-        <a href="/">Về trang tổng quan</a>
+        <a href="/">Back to Overview</a>
       </p>
     </div>
   )
@@ -60,6 +60,11 @@ function App() {
   const isPublic = path === '/login' || path === '/register'
 
   const refreshUser = useCallback(() => setCheckKey((k) => k + 1), [])
+
+  // The Monitoring page was merged into Game Servers; keep old bookmarks working.
+  useEffect(() => {
+    if (path === '/monitoring') navigate('/servers', true)
+  }, [path])
 
   useEffect(() => {
     let cancelled = false
@@ -89,10 +94,10 @@ function App() {
     return <Register onRegistered={refreshUser} />
   }
   if (auth.status === 'loading') {
-    return <div className="center-page muted">Đang tải…</div>
+    return <div className="center-page muted">Loading…</div>
   }
   if (auth.status === 'anonymous') {
-    return <div className="center-page muted">Đang chuyển tới trang đăng nhập…</div>
+    return <div className="center-page muted">Redirecting to sign in…</div>
   }
   if (auth.user.status === 'pending') {
     return (
@@ -105,7 +110,7 @@ function App() {
   return (
     <CurrentUserContext.Provider value={auth.user}>
       <Layout user={auth.user} path={path}>
-        {routeContent(path)}
+        {routeContent(path, refreshUser)}
       </Layout>
     </CurrentUserContext.Provider>
   )

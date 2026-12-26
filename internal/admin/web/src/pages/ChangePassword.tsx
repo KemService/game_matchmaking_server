@@ -16,11 +16,11 @@ export function ChangePassword() {
     setSuccess('')
     const length = Array.from(next).length
     if (length < 8 || length > 128) {
-      setError('Mật khẩu mới phải dài từ 8 đến 128 ký tự')
+      setError('New password must be 8 to 128 characters')
       return
     }
     if (next !== confirm) {
-      setError('Xác nhận mật khẩu mới không khớp')
+      setError('New passwords do not match')
       return
     }
     setBusy(true)
@@ -29,7 +29,7 @@ export function ChangePassword() {
       setCurrent('')
       setNext('')
       setConfirm('')
-      setSuccess('Đã đổi mật khẩu. Các phiên đăng nhập khác của tài khoản đã bị đăng xuất.')
+      setSuccess('Password changed. Other sessions of this account have been signed out.')
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -40,27 +40,27 @@ export function ChangePassword() {
   return (
     <div>
       <div className="page-header">
-        <h1>Đổi mật khẩu</h1>
+        <h1>Change password</h1>
       </div>
       <form className="card form form-narrow" onSubmit={submit}>
         <label>
-          Mật khẩu hiện tại
+          Current password
           <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </label>
         <label>
-          Mật khẩu mới
+          New password
           <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
-          <span className="muted small">Từ 8 đến 128 ký tự</span>
+          <span className="muted small">8 to 128 characters</span>
         </label>
         <label>
-          Nhập lại mật khẩu mới
+          Confirm new password
           <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
         </label>
         <ErrorMessage message={error} />
         <SuccessMessage message={success} />
         <div className="actions">
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Đang lưu…' : 'Đổi mật khẩu'}
+            {busy ? 'Saving…' : 'Change password'}
           </button>
         </div>
       </form>

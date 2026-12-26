@@ -33,9 +33,9 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   return (
     <div className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <h1>Đăng nhập quản trị</h1>
+        <h1>Sign in to Matchmaking Admin</h1>
         <label>
-          Tên đăng nhập
+          Username
           <input
             name="username"
             autoComplete="username"
@@ -46,7 +46,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
           />
         </label>
         <label>
-          Mật khẩu
+          Password
           <input
             name="password"
             type="password"
@@ -58,10 +58,10 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
         </label>
         <ErrorMessage message={error} />
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Đang đăng nhập…' : 'Đăng nhập'}
+          {busy ? 'Signing in…' : 'Sign in'}
         </button>
         <p className="auth-switch">
-          Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
+          No account yet? <Link to="/register">Register</Link>
         </p>
       </form>
     </div>

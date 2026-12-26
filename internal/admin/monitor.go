@@ -67,12 +67,13 @@ func (a *API) handleMonitorServers(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	canRecover := false
+	// Readers may ping, but only accounts with write access may change server state.
+	canWrite := false
 	if user := userFrom(ctx); user != nil {
-		canRecover, _ = hasAccess(user, accessWrite)
+		canWrite, _ = hasAccess(user, accessWrite)
 	}
 	for i, result := range results {
-		if (canRecover && result.Health.OK) || result.Health.Unresponsive {
+		if canWrite && (result.Health.OK || result.Health.Unresponsive) {
 			if err := a.setUnresponsive(ctx, rows[i], result.Health.Unresponsive); err != nil {
 				a.internalError(w, r, "save server responsiveness", err)
 				return

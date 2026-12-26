@@ -4,26 +4,62 @@ import { api, ApiError, errorMessage } from '../api/client'
 import type { GameServer, HealthResult } from '../api/types'
 import { useCanWrite } from '../auth'
 import { usePingCooldown } from '../pingCooldown'
-import { capacity } from '../pages/monitoringState'
+import { capacity, initialMonitoringRows, monitoringStats } from './monitoringState'
+import { CardList, Details, ExpandableCard } from './ExpandableCard'
 import { ErrorMessage, Modal, Pagination, StatusBadge, SuccessMessage, formatDurationSince, formatTime } from './Feedback'
+
+function Meter({ label, current, max }: { label: string; current?: number; max?: number }) {
+  const percent = current != null && max ? Math.min(100, (current / max) * 100) : 0
+  const tone = percent >= 90 ? ' meter-full' : percent >= 75 ? ' meter-warn' : ''
+  return (
+    <div className={`meter${tone}`}>
+      <div className="meter-head"><span className="muted">{label}</span><span>{capacity(current, max)}</span></div>
+      <div className="meter-track" aria-hidden="true"><div className="meter-fill" style={{ width: `${percent}%` }} /></div>
+    </div>
+  )
+}
+
+function Meters({ metrics }: { metrics: HealthResult['metrics'] }) {
+  return <>
+    <Meter label="Matches" current={metrics?.active_matches} max={metrics?.max_matches} />
+    <Meter label="Players" current={metrics?.player_count} max={metrics?.max_players} />
+    <Meter label="Bots" current={metrics?.bot_count} max={metrics?.max_bots} />
+  </>
+}
 
 function PingDetails({ health }: { health: HealthResult }) {
   const metrics = health.metrics
   return <>
     <dl className="server-summary">
-      <dt>Kết quả</dt><dd className={health.ok ? 'text-ok' : 'text-error'}>{health.ok ? 'Thành công' : 'Thất bại'}</dd>
-      <dt>Thời điểm kiểm tra</dt><dd>{formatTime(health.checked_at)}</dd>
-      <dt>Độ trễ</dt><dd>{health.ok ? `${health.latency_ms} ms` : '—'}</dd>
-      <dt>Mã HTTP</dt><dd>{health.http_status ?? '—'}</dd>
-      {!health.ok && <><dt>Lỗi</dt><dd>{health.error || 'Không nhận được phản hồi hợp lệ'}</dd></>}
+      <dt>Result</dt><dd className={health.ok ? 'text-ok' : 'text-error'}>{health.ok ? 'Success' : 'Failed'}</dd>
+      <dt>Checked at</dt><dd>{formatTime(health.checked_at)}</dd>
+      <dt>Latency</dt><dd>{health.ok ? `${health.latency_ms} ms` : '—'}</dd>
+      <dt>HTTP status</dt><dd>{health.http_status ?? '—'}</dd>
+      {!health.ok && <><dt>Error</dt><dd>{health.error || 'No valid response received'}</dd></>}
+      <dt>Health status</dt><dd>{metrics?.status ?? '—'}</dd>
     </dl>
-    <dl className="server-summary">
-      <dt>Trạng thái Health</dt><dd>{metrics?.status ?? '—'}</dd>
-      <dt>Trận</dt><dd>{capacity(metrics?.active_matches, metrics?.max_matches)}</dd>
-      <dt>Người chơi</dt><dd>{capacity(metrics?.player_count, metrics?.max_players)}</dd>
-      <dt>Bot</dt><dd>{capacity(metrics?.bot_count, metrics?.max_bots)}</dd>
-    </dl>
+    <div className="ping-result"><Meters metrics={metrics} /></div>
   </>
+}
+
+function BulkResult({ row }: { row: GameServer }) {
+  const health = row.last_health
+  const metrics = health?.ok ? health.metrics : undefined
+  return (
+    <div className="ping-result">
+      <div className="ping-result-head">
+        <div>
+          <strong className="mono">{row.server_id}</strong>
+          <div className="muted small">{row.game_id} · {row.region}</div>
+        </div>
+        <span className={!health ? 'muted' : health.ok ? 'text-ok' : 'text-error'}>
+          {!health ? 'No result' : health.ok ? `${metrics?.status ?? 'OK'} · ${health.latency_ms} ms` : 'Unreachable'}
+        </span>
+      </div>
+      {metrics && <Meters metrics={metrics} />}
+      {health && <div className="muted small">Checked {formatTime(health.checked_at)}{!health.ok && health.error ? ` · ${health.error}` : ''}</div>}
+    </div>
+  )
 }
 
 const PAGE_SIZE = 20
@@ -67,30 +103,33 @@ function ConfigEditor({ id, close }: { id: string; close: () => void }) {
   }
 
   return (
-    <Modal title={`Cấu hình game · ${id}`} onClose={() => { if (!saving) close() }} wide>
-      <p className="muted">Chỉ gửi các khóa cấp cao có thay đổi. Game server quyết định thời điểm áp dụng.</p>
+    <Modal title={`Game config · ${id}`} onClose={() => { if (!saving) close() }} wide>
+      <p className="muted">Only changed top-level keys are sent. The game server decides when to apply them.</p>
       {original ? (
-        <textarea className="mono" aria-label="Cấu hình JSON" rows={16} spellCheck={false}
+        <textarea className="mono config-editor" aria-label="Configuration JSON" wrap="off" spellCheck={false}
           value={text} disabled={saving} onChange={(e) => {
             setText(e.target.value)
             setError('')
             setSaved(false)
           }} />
-      ) : !error && <p>Đang tải cấu hình…</p>}
+      ) : !error && <p>Loading configuration…</p>}
       <ErrorMessage message={error} />
-      {saved && <SuccessMessage message="Game server đã lưu cấu hình." />}
+      {saved && <SuccessMessage message="The game server saved the configuration." />}
       <div className="actions actions-end">
-        <button className="btn" disabled={saving} onClick={close}>Đóng</button>
+        <button className="btn" disabled={saving} onClick={close}>Close</button>
         <button className="btn btn-primary" disabled={!original || saving} onClick={save}>
-          {saving ? 'Đang lưu…' : 'Lưu cấu hình'}
+          {saving ? 'Saving…' : 'Save configuration'}
         </button>
       </div>
     </Modal>
   )
 }
 const statusOptions = ['online', 'offline']
-const labels = { start:'Start', stop:'Stop', reset:'Reset', delete:'Xóa server', approve:'Phê duyệt', revoke:'Thu hồi phê duyệt', drain:'Tạm dừng nhận trận', resume:'Tiếp tục nhận trận' }
+const labels = { start:'Start', stop:'Stop', reset:'Reset', delete:'Delete server', approve:'Approve', revoke:'Revoke approval', drain:'Pause new matches', resume:'Resume new matches' }
 type Action = keyof typeof labels
+type Pending = { server: GameServer; action: Action; warning?: string; counts?: string }
+type SinglePing = { id: string; pending: boolean; health?: HealthResult; error?: string }
+type BulkPing = { page: number; targets: GameServer[]; rows: GameServer[]; pending: boolean; error?: string }
 const cooldown = (s:GameServer) => s.in_cooldown ? formatTime(s.cooldown_until) : '—'
 
 export function ServersPanel({
@@ -117,15 +156,13 @@ export function ServersPanel({
   })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selected, select] = useState<string>()
-  const [ping, setPing] = useState<{ id: string; pending: boolean; health?: HealthResult; error?: string }>()
+  const [ping, setPing] = useState<SinglePing>()
+  const [bulk, setBulk] = useState<BulkPing>()
   const sequence = useRef(0)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
-  const [pending, confirm] = useState<{action:Action; warning?:string; counts?:string}>()
-  const server = data.items.find(s => s.server_id === selected)
+  const [problem, setProblem] = useState<{ id: string; message: string }>()
+  const [pending, confirm] = useState<Pending>()
   const [reloadKey, setReloadKey] = useState(0)
-  const openedDeepLink = useRef(false)
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), [])
 
@@ -157,23 +194,23 @@ export function ServersPanel({
     }
   }, [applied, page, fixedGameID, reloadKey])
 
-  useEffect(() => {
-    if (openedDeepLink.current || !initialServerID || loading) return
-    if (data.items.some((s) => s.server_id === initialServerID)) {
-      select(initialServerID)
-      openedDeepLink.current = true
-    }
-  }, [data.items, initialServerID, loading])
-
   function applyFilters(event: FormEvent) {
     event.preventDefault()
     setPage(1)
     setApplied(filters)
   }
 
+  function resetFilters() {
+    const empty = { game_id: fixedGameID ?? '', region: '', status: '', unresponsive: '' }
+    setFilters(empty)
+    setApplied(empty)
+    setPage(1)
+  }
+
   function closePing() {
     sequence.current++
     setPing(undefined)
+    setBulk(undefined)
   }
 
   async function runPing(id:string) {
@@ -182,9 +219,10 @@ export function ServersPanel({
     setPing(previous => ({ id, pending: true, health: previous?.id === id ? previous.health : undefined }))
     try {
       const {health} = await api.pingServer(id)
+      // The server has already saved the result, even if the dialog was closed meanwhile.
+      reload()
       if (ticket !== sequence.current) return
       setPing({ id, pending: false, health })
-      reload()
     } catch (err) {
       pingCooldown.syncError(err)
       if (ticket === sequence.current) setPing(previous => ({
@@ -193,17 +231,35 @@ export function ServersPanel({
     }
   }
 
+  async function runPingAll(targets: GameServer[], targetPage: number) {
+    if (!targets.length || !pingCooldown.start()) return
+    const ticket = ++sequence.current
+    const empty = initialMonitoringRows(targets)
+    setBulk({ page: targetPage, targets, rows: empty, pending: true })
+    try {
+      const result = await api.monitorServers(targets.map(s => s.server_id))
+      reload()
+      if (ticket !== sequence.current) return
+      const updates = new Map(result.servers.map(s => [s.server_id, s]))
+      setBulk({ page: targetPage, targets, rows: empty.map(row => ({ ...row, ...updates.get(row.server_id) })), pending: false })
+    } catch (err) {
+      pingCooldown.syncError(err)
+      if (ticket === sequence.current) setBulk({
+        page: targetPage, targets, rows: empty, pending: false, error: errorMessage(err),
+      })
+    }
+  }
+
   async function execute() {
-    if (!server || !pending || busy) return
-    const {action, counts} = pending
+    if (!pending || busy) return
+    const {server, action, counts} = pending
     const id = server.server_id
     setBusy(true)
-    setProblem('')
+    setProblem(undefined)
     try {
       switch(action) {
         case 'delete':
           await api.deleteServer(id)
-          select(undefined)
           break
         case 'approve': case 'revoke':
           await api.approveServer(id, action === 'approve')
@@ -220,22 +276,22 @@ export function ServersPanel({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SERVER_BUSY' && err.details) {
         const d = err.details
-        confirm({action, counts:String(d.confirmation), warning:
-          `Còn ${d.active_matches} trận, ${d.player_count} người chơi và ${d.bot_count} bot. Lệnh này có thể làm gián đoạn trận đấu.`})
+        confirm({server, action, counts:String(d.confirmation), warning:
+          `${d.active_matches} matches, ${d.player_count} players and ${d.bot_count} bots are still active. This command may interrupt them.`})
       } else {
         confirm(undefined)
-        setProblem(errorMessage(err))
+        setProblem({ id, message: errorMessage(err) })
         reload()
       }
     } finally { setBusy(false) }
   }
 
-  const offline = server?.is_online === false
-  function closeManager() {
-    if (busy) return
-    if (pending) confirm(undefined)
-    else select(undefined)
+  function ask(server: GameServer, action: Action) {
+    setProblem(undefined)
+    confirm({ server, action })
   }
+
+  const wait = pingCooldown.remaining
 
   return (
     <section>
@@ -251,10 +307,10 @@ export function ServersPanel({
           <input value={filters.region} onChange={(e) => setFilters({ ...filters, region: e.target.value })} />
         </label>
         <label>
-          Trạng thái
+          Status
           <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">Tất cả</option>
-            <option value="verification_pending">Chờ xác thực</option>
+            <option value="">All</option>
+            <option value="verification_pending">Verification pending</option>
             {statusOptions.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -265,93 +321,118 @@ export function ServersPanel({
         <label>
           Unresponsive
           <select value={filters.unresponsive} onChange={(e) => setFilters({ ...filters, unresponsive: e.target.value })}>
-            <option value="">Tất cả</option>
-            <option value="true">Chỉ unresponsive</option>
-            <option value="false">Không unresponsive</option>
+            <option value="">All</option>
+            <option value="true">Only unresponsive</option>
+            <option value="false">Not unresponsive</option>
           </select>
         </label>
-        <button type="submit" className="btn">Lọc</button>
+        <button type="submit" className="btn">Filter</button>
+        <button type="button" className="btn" onClick={resetFilters}>Clear filters</button>
+        <button type="button" className="btn btn-primary" disabled={!data.items.length || loading || wait > 0}
+          onClick={() => runPingAll(data.items, page)}>
+          Ping All ({data.items.length}){wait > 0 ? ` · Wait ${wait}s` : ''}
+        </button>
       </form>
       <ErrorMessage message={error} />
-      <div className="table-wrap">
-        <table>
-          <thead><tr>{['Server_Id','Game','game_id','Region','Trạng thái','Thời lượng unresponsive','Cooldown','Thao tác'].map(h => <th key={h}>{h}</th>)}</tr></thead>
-          <tbody>
-            {!data.items.length && <tr><td colSpan={8} className="empty">{loading ? 'Đang tải…' : 'Không có máy chủ nào'}</td></tr>}
-            {data.items.map(s => <tr key={s.server_id}>
-              <td className="mono">{s.server_id}</td><td>{s.game_name}</td><td>{s.game_id}</td><td>{s.region}</td>
-              <td>{s.verification_pending ? "Chờ xác thực" : <StatusBadge status={s.is_online ? "online" : "offline"} />}</td>
-              <td>{s.unresponsive ? formatDurationSince(s.unresponsive_since) : '—'}</td>
-              <td>{cooldown(s)}</td>
-              <td><div className="actions">
-                {canWrite && <button className="btn btn-small" disabled={pingCooldown.remaining > 0 || (ping?.pending && ping.id === s.server_id)} onClick={()=>runPing(s.server_id)}>
-                  {pingCooldown.remaining > 0 ? `Chờ ${pingCooldown.remaining}s` : 'Ping'}
-                </button>}
-                <button className="btn btn-small btn-primary" onClick={()=>{select(s.server_id); setProblem(''); confirm(undefined)}}>Manager</button>
-              </div></td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>
+      <CardList empty={!data.items.length} loading={loading} emptyText="No game servers">
+        {data.items.map(s => {
+          const offline = s.is_online === false
+          return <ExpandableCard
+            key={s.server_id}
+            name={s.server_id}
+            title={<span className="mono">{s.server_id}</span>}
+            badges={<>
+              <StatusBadge status={s.is_online ? 'online' : 'offline'} />
+              {s.verification_pending && <StatusBadge status="verification_pending" />}
+              {s.in_cooldown && <StatusBadge status="cooldown" />}
+              {s.unresponsive && <StatusBadge status="unresponsive" />}
+            </>}
+            tone={s.unresponsive ? 'danger' : s.in_cooldown ? 'warn' : undefined}
+            defaultOpen={s.server_id === initialServerID}
+            facts={[
+              ['Game', s.game_name],
+              ['Region', s.region],
+              ...(s.unresponsive ? [['Unresponsive for', formatDurationSince(s.unresponsive_since)] as const] : []),
+            ]}
+            actions={<button type="button" className="btn btn-small" aria-label={`Ping ${s.server_id}`}
+              disabled={wait > 0} onClick={() => runPing(s.server_id)}>
+              {wait > 0 ? `Wait ${wait}s` : 'Ping'}
+            </button>}
+          >
+            <Details items={[
+              ['Game ID', <span className="mono">{s.game_id}</span>],
+              ['Cooldown until', cooldown(s)],
+              ['Unresponsive since', s.unresponsive ? formatTime(s.unresponsive_since) : '—'],
+            ]} />
+            <div>
+              {problem?.id === s.server_id && <ErrorMessage message={problem.message} />}
+              {s.verification_pending
+                ? <button type="button" className="btn" disabled={!canWrite || loading} onClick={() => ask(s, 'approve')}>Retry verification</button>
+                : <label className="server-toggle"><span>Server approved</span>
+                  <input type="checkbox" role="switch" checked={s.is_approved} disabled={!canWrite || loading}
+                    onChange={() => ask(s, s.is_approved ? 'revoke' : 'approve')} />
+                </label>}
+              <label className="server-toggle"><span>Accept new matches</span>
+                <input type="checkbox" role="switch" checked={!s.admission_paused} disabled={!canWrite || offline || loading}
+                  onChange={() => ask(s, s.admission_paused ? 'resume' : 'drain')} />
+              </label>
+              {!s.is_approved && <p className="muted">Not approved yet, so no matches are assigned to this server.</p>}
+              {canWrite && <>
+                <div className="server-actions">
+                  <button type="button" className="btn" disabled={offline || loading} onClick={() => setConfigID(s.server_id)}>Game config</button>
+                  {(['start','stop','reset'] as const).map(action =>
+                    <button type="button" key={action} className="btn" disabled={loading || !s[`${action}_url`] || (action==='start' ? !offline : offline)}
+                      onClick={() => ask(s, action)}>{labels[action]}</button>)}
+                </div>
+                <p className="muted small server-note">{offline ? 'The server must be online to edit config, accept matches, Stop or Reset.' : 'Start is only available while offline.'}</p>
+                {(['start','stop','reset'] as const).map(a => !s[`${a}_url`] && <div className="muted small server-note" key={a}>No URL configured for {labels[a]}.</div>)}
+                <div className="server-footer">
+                  <button type="button" className="btn btn-danger" onClick={() => ask(s, 'delete')}>Delete server</button>
+                </div>
+              </>}
+            </div>
+          </ExpandableCard>
+        })}
+      </CardList>
       <Pagination page={page} pageSize={data.page_size} total={data.total} onChange={setPage} />
       {ping && <Modal title={`Ping · ${ping.id}`} onClose={closePing}>
-        {ping.pending && <p role="status">Đang ping…</p>}
+        {ping.pending && <p role="status">Pinging…</p>}
         {ping.error && <ErrorMessage message={ping.error} />}
         {ping.health && <PingDetails health={ping.health} />}
         <div className="actions actions-end">
-          <button className="btn btn-primary" disabled={ping.pending || pingCooldown.remaining > 0} onClick={()=>runPing(ping.id)}>
-            {pingCooldown.remaining > 0 ? `Ping lại · Chờ ${pingCooldown.remaining}s` : 'Ping lại'}
+          <button type="button" className="btn btn-primary" disabled={ping.pending || wait > 0} onClick={() => runPing(ping.id)}>
+            {wait > 0 ? `Ping again · Wait ${wait}s` : 'Ping again'}
           </button>
-          <button className="btn" onClick={closePing}>Đóng</button>
+          <button type="button" className="btn" onClick={closePing}>Close</button>
         </div>
       </Modal>}
-      {configID && <ConfigEditor id={configID} close={()=>setConfigID(null)}/>}
-      {server && !configID && <Modal title={`${pending ? labels[pending.action] : 'Manager'} · ${server.server_id}`} onClose={closeManager}>
-        {pending ? <>
-          {pending.warning && <ErrorMessage message={pending.warning}/>}
-          <p>Xác nhận {labels[pending.action]} cho <strong>{server.server_id}</strong>?</p>
-          <div className="actions actions-end">
-            <button className="btn" disabled={busy} onClick={closeManager}>Hủy</button>
-            <button className="btn btn-primary" disabled={busy} onClick={execute}>{busy ? 'Đang xử lý…' : pending.warning ? 'Vẫn ' + labels[pending.action] : 'Xác nhận'}</button>
-          </div>
-        </> : <>
-          <dl className="server-summary">
-            <dt>Game</dt><dd>{server.game_name}</dd>
-            <dt>Region</dt><dd>{server.region}</dd>
-            <dt>Không phản hồi</dt><dd>{server.unresponsive ? "Có" : "Không"}</dd>
-            <dt>Thời lượng unresponsive</dt><dd>{server.unresponsive ? formatDurationSince(server.unresponsive_since) : '—'}</dd>
-            <dt>Unresponsive từ lúc</dt><dd>{server.unresponsive ? formatTime(server.unresponsive_since) : '—'}</dd>
-            <dt>Trạng thái</dt><dd><StatusBadge status={server.is_online ? "online" : "offline"}/></dd>
-            <dt>Cooldown</dt><dd>{cooldown(server)}</dd>
-          </dl>
-          <ErrorMessage message={problem}/>
-          {server.verification_pending
-            ? <button className="btn" disabled={!canWrite || loading} onClick={()=>confirm({action:'approve'})}>Thử lại xác thực</button>
-            : <label className="server-toggle">Phê duyệt server
-            <input type="checkbox" role="switch" checked={server.is_approved} disabled={!canWrite || loading}
-              onChange={()=>confirm({action:server.is_approved?'revoke':'approve'})}/>
-          </label>}
-
-          <label className="server-toggle">Nhận trận mới
-            <input type="checkbox" role="switch" checked={!server.admission_paused} disabled={!canWrite || offline || loading}
-              onChange={()=>confirm({action:server.admission_paused?'resume':'drain'})}/>
-          </label>
-          {!server.is_approved && <p className="muted">Chưa phê duyệt, máy chủ chưa được phân trận.</p>}
-          {canWrite && <>
-            <div className="server-actions">
-              <button className="btn" disabled={offline || loading} onClick={()=>setConfigID(server.server_id)}>Cấu hình game</button>
-              {(['start','stop','reset'] as const).map(action =>
-                <button key={action} className="btn" disabled={loading || !server[`${action}_url`] || (action==='start' ? !offline : offline)}
-                  onClick={()=>confirm({action})}>{labels[action]}</button>)}
-            </div>
-            <p className="muted small">{offline ? 'Cần Online để chỉnh cấu hình, nhận trận, Stop hoặc Reset.' : 'Chỉ Start được khi Offline.'}</p>
-            {(['start','stop','reset'] as const).map(a=>!server[`${a}_url`] && <div className="muted small" key={a}>Chưa cấu hình URL cho {labels[a]}.</div>)}
-          </>}
-          <div className="server-footer">
-            {canWrite && <button className="btn btn-danger" onClick={()=>confirm({action:'delete'})}>Xóa server</button>}
-            <button className="btn" onClick={closeManager}>Đóng</button>
-          </div>
+      {bulk && <Modal title={`Ping All · page ${bulk.page}`} onClose={closePing} wide>
+        {bulk.pending && <p role="status">Pinging {bulk.targets.length} servers…</p>}
+        {bulk.error && <ErrorMessage message={'No Ping result was received. ' + bulk.error} />}
+        {!bulk.pending && <>
+          <div className="stats">{monitoringStats(bulk.rows).map(([label, value]) => <div className="stat" key={label}>
+            <div className="stat-label">{label}</div><div className="stat-value">{value}</div>
+          </div>)}</div>
+          <p className="muted small">Totals cover reachable servers on this page only.</p>
+          {bulk.rows.map(row => <BulkResult key={row.server_id} row={row} />)}
         </>}
+        <div className="actions actions-end">
+          <button type="button" className="btn btn-primary" disabled={bulk.pending || wait > 0} onClick={() => runPingAll(bulk.targets, bulk.page)}>
+            {wait > 0 ? `Ping again · Wait ${wait}s` : 'Ping again'}
+          </button>
+          <button type="button" className="btn" onClick={closePing}>Close</button>
+        </div>
+      </Modal>}
+      {configID && <ConfigEditor id={configID} close={() => setConfigID(null)} />}
+      {pending && <Modal title={`${labels[pending.action]} · ${pending.server.server_id}`} onClose={() => { if (!busy) confirm(undefined) }}>
+        {pending.warning && <ErrorMessage message={pending.warning} />}
+        <p>Confirm “{labels[pending.action]}” for <strong>{pending.server.server_id}</strong>?</p>
+        <div className="actions actions-end">
+          <button type="button" className="btn" disabled={busy} onClick={() => confirm(undefined)}>Cancel</button>
+          <button type="button" className={pending.action === 'delete' ? 'btn btn-danger' : 'btn btn-primary'} disabled={busy} onClick={execute}>
+            {busy ? 'Working…' : pending.warning ? `${labels[pending.action]} anyway` : 'Confirm'}
+          </button>
+        </div>
       </Modal>}
     </section>
   )

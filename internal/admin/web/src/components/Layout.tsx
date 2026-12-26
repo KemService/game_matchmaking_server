@@ -1,24 +1,29 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errorMessage } from '../api/client'
 import type { AdminUser } from '../api/types'
 import { isRoot } from '../auth'
 import { Link, navigate } from '../router'
 import { ErrorMessage } from './Feedback'
+import { Icon, type IconName } from './Icons'
 
-const menu = [
-  { to: '/', label: 'Tổng quan' },
-  { to: '/games', label: 'Game' },
-  { to: '/servers', label: 'Máy chủ game' },
-  { to: '/monitoring', label: 'Giám sát' },
-  { to: '/audit-logs', label: 'Audit Log' },
+type Item = { to: string; label: string; icon: IconName }
+
+const operations: Item[] = [
+  { to: '/', label: 'Overview', icon: 'overview' },
+  { to: '/games', label: 'Games', icon: 'games' },
+  { to: '/servers', label: 'Game Servers', icon: 'servers' },
+  { to: '/audit-logs', label: 'Audit Log', icon: 'audit' },
 ]
 
-const rootMenu = [
-  { to: '/admin-users', label: 'Danh sách tài khoản' },
-  { to: '/admin-users/pending', label: 'Tài khoản chờ duyệt' },
+const administration: Item[] = [
+  { to: '/admin-users', label: 'Accounts', icon: 'users' },
+  { to: '/admin-users/pending', label: 'Pending Approvals', icon: 'pending' },
 ]
 
-const accountMenu = [{ to: '/account/password', label: 'Đổi mật khẩu' }]
+const account: Item[] = [
+  { to: '/account/profile', label: 'Profile', icon: 'profile' },
+  { to: '/account/password', label: 'Change Password', icon: 'password' },
+]
 
 function isActive(path: string, to: string): boolean {
   if (to === '/') return path === '/'
@@ -35,7 +40,40 @@ function roleLabel(user: AdminUser): string {
 export function Layout({ user, path, children }: { user: AdminUser; path: string; children: ReactNode }) {
   const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState('')
-  const items = [...menu, ...(isRoot(user) ? rootMenu : []), ...accountMenu]
+  const [open, setOpen] = useState(false)
+
+  // The drawer only exists on narrow screens; leaving it open would keep the page inert.
+  useEffect(() => {
+    if (!open) return
+    const wide = window.matchMedia('(min-width: 901px)')
+    const close = () => { if (wide.matches) setOpen(false) }
+    close()
+    wide.addEventListener('change', close)
+    return () => wide.removeEventListener('change', close)
+  }, [open])
+  const sidebar = useRef<HTMLElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const groups = [
+    { title: 'Operations', items: operations },
+    ...(isRoot(user) ? [{ title: 'Administration', items: administration }] : []),
+    { title: 'Account', items: account },
+  ]
+
+  useEffect(() => setOpen(false), [path])
+
+  useEffect(() => {
+    if (!open) return
+    const button = menuButton.current
+    sidebar.current?.querySelector('a')?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      button?.focus()
+    }
+  }, [open])
 
   async function logout() {
     setLoggingOut(true)
@@ -52,27 +90,41 @@ export function Layout({ user, path, children }: { user: AdminUser; path: string
 
   return (
     <div className="app">
-      <aside className="sidebar">
-        <div className="brand">Matchmaking Admin</div>
-        <nav>
-          {items.map((item) => (
-            <Link key={item.to} to={item.to} className={isActive(path, item.to) ? 'nav-link active' : 'nav-link'}>
-              {item.label}
-            </Link>
+      <header className="topbar" inert={open}>
+        <button ref={menuButton} type="button" className="btn btn-link" aria-label="Open menu" aria-expanded={open}
+          onClick={() => setOpen(true)}>
+          <Icon name="menu" size={22} />
+        </button>
+        Matchmaking Admin
+      </header>
+      {open && <button type="button" className="nav-backdrop" aria-label="Close menu" onClick={() => setOpen(false)} />}
+      <aside ref={sidebar} className={open ? 'sidebar open' : 'sidebar'}>
+        <div className="brand"><Icon name="servers" size={20} />Matchmaking Admin</div>
+        <nav onClick={() => setOpen(false)}>
+          {groups.map((group) => (
+            <Fragment key={group.title}>
+              <div className="nav-group">{group.title}</div>
+              {group.items.map((item) => (
+                <Link key={item.to} to={item.to} className={isActive(path, item.to) ? 'nav-link active' : 'nav-link'}>
+                  <Icon name={item.icon} />
+                  {item.label}
+                </Link>
+              ))}
+            </Fragment>
           ))}
         </nav>
         <div className="sidebar-footer">
           <div className="user">
-            <strong>{user.username}</strong>
+            <strong>{user.display_name || user.username}</strong>
             <span className="muted">{roleLabel(user)}</span>
           </div>
           <button type="button" className="btn" onClick={logout} disabled={loggingOut}>
-            {loggingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+            {loggingOut ? 'Signing out…' : 'Sign out'}
           </button>
           <ErrorMessage message={error} />
         </div>
       </aside>
-      <main className="content">{children}</main>
+      <main className="content" inert={open} tabIndex={-1}>{children}</main>
     </div>
   )
 }
