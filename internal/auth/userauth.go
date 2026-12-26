@@ -177,11 +177,11 @@ func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, game
 		return PlayerInfo{}, ErrAuthUnavailable
 	}
 	switch r.Code {
-	case "INVALID_TOKEN":
-		return PlayerInfo{}, rejection(ErrInvalidToken, *r.Message, accessToken, c.secret)
-	case "USER_BANNED":
-		return PlayerInfo{}, rejection(ErrUserBanned, *r.Message, accessToken, c.secret)
-	case "OK":
+	case httpx.CodeInvalidToken:
+		return PlayerInfo{}, rejection(ErrInvalidToken, r.Message, accessToken, c.secret)
+	case httpx.CodeUserBanned:
+		return PlayerInfo{}, rejection(ErrUserBanned, r.Message, accessToken, c.secret)
+	case httpx.CodeOK:
 		var out httpAuthResponse
 		if json.Unmarshal(r.Data, &out) != nil || strings.TrimSpace(out.UserID) == "" || len(out.UserData) == 0 || out.UserData[0] != '{' {
 			return PlayerInfo{}, ErrAuthUnavailable

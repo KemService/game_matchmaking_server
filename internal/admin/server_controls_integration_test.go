@@ -55,7 +55,7 @@ func TestServerControls(t *testing.T) {
 			t.Error("missing auth")
 		}
 		if r.URL.Path == "/health" {
-			if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":"READY"}}`); err != nil {
+			if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":"READY"}}`); err != nil {
 				t.Error(err)
 			}
 			return
@@ -259,7 +259,7 @@ func TestServerControls(t *testing.T) {
 	var response struct {
 		Config map[string]any `json:"config"`
 	}
-	if json.Unmarshal(updated, &response) != nil || response.Config["size"] != float64(3) || response.Config["mode"] != "a" {
+	if decodeData(updated, &response) != nil || response.Config["size"] != float64(3) || response.Config["mode"] != "a" {
 		t.Fatal("expected full current configuration")
 	}
 	call("PATCH", `{"size":5}`, api.handleServerConfig, 502)

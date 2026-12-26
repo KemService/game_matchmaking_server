@@ -22,16 +22,18 @@ Accept: application/json
 Phản hồi thành công HTTP 200
 
 ```json
-{"success":true,"code":"OK","message":"Authenticated","data":{"user_id":"p1","user_data":{"mmr":1500}}}
+{"success":true,"error_code":"","error_message":"","data":{"user_id":"p1","user_data":{"mmr":1500}}}
 ```
 
 `user_id` là chuỗi khác rỗng. `user_data` là object, có thể là `{}`. Nếu thiếu MMR hợp lệ thì dùng 0.
 
-Phản hồi lỗi dùng `success=false`, `data=null` và `message` dạng chuỗi.
+Mọi phản hồi có đủ `success`, `error_code`, `error_message`, `data`. Khi thành công, `error_code` và `error_message` là chuỗi rỗng.
 
-Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `message` cho người chơi trong frame `error` trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
+Phản hồi lỗi dùng `success=false`, `data=null`, `error_code` là mã lỗi và `error_message` dạng chuỗi.
 
-| HTTP và code | Kết quả WebSocket |
+Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `error_message` cho người chơi trong frame `error` trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
+
+| HTTP và `error_code` | Kết quả WebSocket |
 |---|---|
 | 403 `INVALID_TOKEN` | Đóng kết nối với `INVALID_TOKEN` |
 | 403 `USER_BANNED` | Đóng kết nối với `USER_BANNED` |

@@ -28,43 +28,39 @@ type contextKey struct{}
 
 var requestIDKey contextKey
 
-// ErrorDetail là nội dung bên trong envelope lỗi.
-type ErrorDetail struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Details any    `json:"details,omitempty"`
+// Response là envelope dùng chung cho mọi phản hồi HTTP có body.
+// Khi thành công, ErrorCode và ErrorMessage là chuỗi rỗng. Khi lỗi, Data là null.
+type Response struct {
+	Success      bool   `json:"success"`
+	ErrorCode    string `json:"error_code"`
+	ErrorMessage string `json:"error_message"`
+	Data         any    `json:"data"`
+	Details      any    `json:"details,omitempty"`
 }
 
-// ErrorBody là envelope lỗi dùng chung cho mọi HTTP API.
-type ErrorBody struct {
-	Error ErrorDetail `json:"error"`
-}
-
-// WriteJSON ghi v dưới dạng JSON với status đã cho.
+// WriteJSON ghi envelope thành công với v trong trường data.
 // status 204 không có body.
 func WriteJSON(w http.ResponseWriter, status int, v any) error {
+	return writeResponse(w, status, Response{Success: true, Data: v})
+}
+
+func writeResponse(w http.ResponseWriter, status int, body Response) error {
 	if status == http.StatusNoContent {
 		w.WriteHeader(status)
 		return nil
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if err := json.NewEncoder(w).Encode(body); err != nil {
 		return fmt.Errorf("write json response: %w", err)
 	}
 	return nil
 }
 
-// WriteError ghi envelope lỗi {"error":{"code","message","details"}}.
+// WriteError ghi envelope lỗi với success=false và data=null.
 // details bằng nil thì trường details được bỏ qua.
 func WriteError(w http.ResponseWriter, status int, code, message string, details any) error {
-	return WriteJSON(w, status, ErrorBody{
-		Error: ErrorDetail{
-			Code:    code,
-			Message: message,
-			Details: details,
-		},
-	})
+	return writeResponse(w, status, Response{ErrorCode: code, ErrorMessage: message, Details: details})
 }
 
 func newRequestID() (string, error) {

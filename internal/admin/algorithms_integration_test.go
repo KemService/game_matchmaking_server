@@ -4,7 +4,6 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -46,7 +45,7 @@ func TestAlgorithmModesRoundTrip(t *testing.T) {
 	schema := httptest.NewRecorder()
 	api.handleSoloMatchAlgorithms(schema, httptest.NewRequest(http.MethodGet, "/api/admin/solo-match-algorithms", nil))
 	var algorithms []matchmaking.Schema
-	if err := json.Unmarshal(schema.Body.Bytes(), &algorithms); err != nil || len(algorithms) != 2 || algorithms[0].ID != "mmr" || len(algorithms[0].Fields) != 13 || algorithms[1].ID != "fifo" {
+	if err := decodeData(schema.Body.Bytes(), &algorithms); err != nil || len(algorithms) != 2 || algorithms[0].ID != "mmr" || len(algorithms[0].Fields) != 13 || algorithms[1].ID != "fifo" {
 		t.Fatalf("unexpected algorithm schema: %v", err)
 	}
 	body := fmt.Sprintf(`{"game_code":%q,"name":"Mode config test","status":"enabled","custom_match_modes":[{"mode_id":"duel","display_name":"Custom Duel","enabled":true,"ready_check_enabled":true,"algorithm":"each_team_occupied","algorithm_config":{"allow_bots":true}}],"modes":[
@@ -61,7 +60,7 @@ func TestAlgorithmModesRoundTrip(t *testing.T) {
 	var created struct {
 		GameID string `json:"game_id"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil || created.GameID == "" {
+	if err := decodeData(w.Body.Bytes(), &created); err != nil || created.GameID == "" {
 		t.Fatalf("missing game ID: %v", err)
 	}
 	defer func() {

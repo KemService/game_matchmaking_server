@@ -61,17 +61,23 @@ interface RequestOptions {
   signal?: AbortSignal
 }
 
+interface Envelope<T> {
+  success: boolean
+  error_code: string
+  error_message: string
+  data: T
+  details?: Record<string, unknown>
+}
+
 async function readError(res: Response): Promise<ApiError> {
   let code = 'HTTP_ERROR'
   let message = `Request failed (HTTP ${res.status})`
   let details: Record<string, unknown> | undefined
   try {
-    const data = (await res.json()) as { error?: { code?: string; message?: string; details?: Record<string, unknown> } }
-    if (data?.error) {
-      code = data.error.code || code
-      if (data.error.message) message = data.error.message
-      details = data.error.details
-    }
+    const data = (await res.json()) as Partial<Envelope<null>> | null
+    code = data?.error_code || code
+    message = data?.error_message || message
+    details = data?.details
   } catch {
     // The body is not a JSON envelope; keep the default message.
   }
@@ -113,7 +119,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (res.status === 204) return undefined as T
   const text = await res.text()
   if (!text) return undefined as T
-  return JSON.parse(text) as T
+  return (JSON.parse(text) as Envelope<T>).data
 }
 
 const base = '/api/admin'

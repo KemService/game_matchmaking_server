@@ -23,7 +23,7 @@ Mỗi tài khoản dùng chung thời gian chờ 5 giây cho **Ping**, **Ping ag
 
 **Ping** một máy chủ gọi `POST /api/admin/servers/{server_id}/ping`. Lần kiểm tra được lưu và ghi audit `server.ping`. Khi tài khoản có quyền ghi Ping, trạng thái **Unresponsive** được cập nhật, và nếu thành công thì cooldown và bộ đếm lỗi được xóa. Tài khoản chỉ đọc chỉ xem kết quả: cờ **Unresponsive**, cooldown và bộ đếm lỗi giữ nguyên.
 
-`POST /api/admin/servers/monitor` (Ping All) nhận `{"server_ids":["GS-01","GS-02"]}` gồm 1–20 mã khác nhau và trả về `servers` với `server_id` và `last_health` của lần kiểm tra vừa yêu cầu cho từng dòng. Với tài khoản có quyền ghi, lỗi kết nối hoặc timeout bật cờ **Unresponsive** và kiểm tra thành công sẽ xóa cờ. Tài khoản chỉ đọc không bật cũng không tắt cờ. API giữ nguyên giá trị online/offline, cooldown và bộ đếm lỗi. Máy chủ đã xác thực gọi API báo đã bật khi khởi động lại.
+`POST /api/admin/servers/monitor` (Ping All) nhận `{"server_ids":["GS-01","GS-02"]}` gồm 1–20 mã khác nhau và trả về `data.servers` với `server_id` và `last_health` của lần kiểm tra vừa yêu cầu cho từng dòng. Với tài khoản có quyền ghi, lỗi kết nối hoặc timeout bật cờ **Unresponsive** và kiểm tra thành công sẽ xóa cờ. Tài khoản chỉ đọc không bật cũng không tắt cờ. API giữ nguyên giá trị online/offline, cooldown và bộ đếm lỗi. Máy chủ đã xác thực gọi API báo đã bật khi khởi động lại.
 
 ## Audit Log
 

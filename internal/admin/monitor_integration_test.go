@@ -4,7 +4,6 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -113,7 +112,7 @@ func TestManualMonitoring(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":2,"player_count":8,"bot_count":0,"max_bots":0,"status":"READY"}}`); err != nil {
+		if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"active_matches":2,"player_count":8,"bot_count":0,"max_bots":0,"status":"READY"}}`); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -147,7 +146,7 @@ func TestManualMonitoring(t *testing.T) {
 		var res struct {
 			Servers []monitorResult `json:"servers"`
 		}
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Servers) != 1 {
+		if w.Code != 200 || decodeData(w.Body.Bytes(), &res) != nil || len(res.Servers) != 1 {
 			t.Fatalf("monitor response status %d", w.Code)
 		}
 		if strings.Contains(w.Body.String(), "last_success") || w.Header().Get("Cache-Control") != "no-store" {

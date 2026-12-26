@@ -59,9 +59,9 @@ func TestAcceptHTTP(t *testing.T) {
 		body    string
 		outcome acceptOutcome
 	}{
-		{409, `{"success":false,"code":"SERVER_FULL","message":"","data":null}`, acceptSkipped},
-		{409, `{"success":false,"code":"DRAINING","message":"","data":null}`, acceptSkipped},
-		{200, `{"success":true,"code":"OK","message":"","data":{"client_host":"game","client_port":1234,"token_ttl_seconds":60}}`, acceptAccepted},
+		{409, `{"success":false,"error_code":"SERVER_FULL","error_message":"","data":null}`, acceptSkipped},
+		{409, `{"success":false,"error_code":"DRAINING","error_message":"","data":null}`, acceptSkipped},
+		{200, `{"success":true,"error_code":"","error_message":"","data":{"client_host":"game","client_port":1234,"token_ttl_seconds":60}}`, acceptAccepted},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, err := io.ReadAll(r.Body)
@@ -127,13 +127,13 @@ func TestAcceptHTTP(t *testing.T) {
 	}
 }
 func TestAcceptValidation(t *testing.T) {
-	for _, body := range []string{`{"accepted":true,"client_host":"g","client_port":1}`, `{"success":false,"code":"SERVER_FULL","message":"","data":null}`, `{"success":true,"code":"OK","message":"","data":{"client_host":"g","client_port":65536}}`} {
+	for _, body := range []string{`{"accepted":true,"client_host":"g","client_port":1}`, `{"success":false,"error_code":"SERVER_FULL","error_message":"","data":null}`, `{"success":true,"error_code":"","error_message":"","data":{"client_host":"g","client_port":65536}}`} {
 		res := classifyAccept(200, []byte(body))
 		if res.outcome == acceptAccepted || res.outcome == acceptSkipped {
 			t.Fatal("invalid reply accepted")
 		}
 	}
-	res := classifyAccept(200, []byte(`{"success":true,"code":"OK","message":"","data":{"client_host":"g","client_port":1}}`))
+	res := classifyAccept(200, []byte(`{"success":true,"error_code":"","error_message":"","data":{"client_host":"g","client_port":1}}`))
 	if res.outcome != acceptAccepted || res.ttl != nil {
 		t.Fatal("optional TTL")
 	}

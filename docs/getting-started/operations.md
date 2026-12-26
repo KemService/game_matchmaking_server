@@ -28,9 +28,9 @@ Lệnh có `-v` xóa toàn bộ tài khoản admin, game, Registration Key, máy
 
 | Dịch vụ | Endpoint | Kết quả khi bình thường |
 |---|---|---|
-| `frontend` | `GET http://127.0.0.1:8080/healthz` | `200` với `{"status":"ok"}` |
+| `frontend` | `GET http://127.0.0.1:8080/healthz` | `200` với `{"success":true,"error_code":"","error_message":"","data":{"status":"ok"}}` |
 | `frontend` | `GET http://127.0.0.1:8080/readyz` | `200` khi Redis và cấu hình đã sẵn sàng; `503` khi chưa sẵn sàng |
-| `admin` | `GET http://127.0.0.1:8081/healthz` | `200` với `{"status":"ok"}` |
+| `admin` | `GET http://127.0.0.1:8081/healthz` | `200` với `{"success":true,"error_code":"","error_message":"","data":{"status":"ok"}}` |
 | `admin` | `GET http://127.0.0.1:8081/readyz` | Kiểm tra kết nối PostgreSQL và Redis |
 | `mmf` | `GET /healthz`, `GET /readyz` trên cổng nội bộ `9102` | |
 | `director` | `GET /healthz`, `GET /readyz` trên cổng nội bộ `9103` | |

@@ -39,7 +39,7 @@ func TestTwoDirectorsDrain(t *testing.T) {
 	calls := make(chan string, 6)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls <- r.URL.Path
-		if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"client_host":"game","client_port":1234}}`); err != nil {
+		if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"client_host":"game","client_port":1234}}`); err != nil {
 			t.Error(err)
 		}
 	}))

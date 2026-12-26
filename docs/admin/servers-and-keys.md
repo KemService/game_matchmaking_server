@@ -35,7 +35,7 @@ Trang **Game Servers** và tab **Servers** của trang chi tiết game dùng chu
 
 Các đường dẫn dưới đây nối sau `/api/admin/servers/{server_id}`. Cả bốn yêu cầu cần phiên quản trị có quyền ghi. Gửi header `X-Requested-With: XMLHttpRequest` khi thay đổi dữ liệu.
 
-| Phương thức | Đường dẫn | Kết quả HTTP 200 |
+| Phương thức | Đường dẫn | `data` khi HTTP 200 |
 |---|---|---|
 | POST | `/drain` | Thông tin server với `admission_paused=true` |
 | POST | `/resume` | Thông tin server với `admission_paused=false` |

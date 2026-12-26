@@ -63,12 +63,12 @@ func TestAllocateDirectAcceptFailover(t *testing.T) {
 						return
 					}
 					w.WriteHeader(409)
-					if err := json.NewEncoder(w).Encode(map[string]any{"success": false, "code": scenario, "message": "", "data": nil}); err != nil {
+					if err := json.NewEncoder(w).Encode(map[string]any{"success": false, "error_code": scenario, "error_message": "", "data": nil}); err != nil {
 						t.Error(err)
 					}
 					return
 				}
-				if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"client_host":"game","client_port":1234}}`); err != nil {
+				if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"client_host":"game","client_port":1234}}`); err != nil {
 					t.Error(err)
 				}
 			}))

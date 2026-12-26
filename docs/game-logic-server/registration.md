@@ -41,6 +41,12 @@ Content-Type: application/json
 
 Matchmaking trả `201 Created` không có body. Bản ghi chờ duyệt có thể xem trong Admin. URL Health hoặc Accept đã được dùng sẽ trả `409`.
 
+Mọi lỗi từ các API `/api/internal/servers/*` có cùng định dạng. `details` chỉ có khi cần chỉ ra trường sai.
+
+```json
+{"success":false,"error_code":"INVALID_PAYLOAD","error_message":"<message>","data":null,"details":{"field":"health_url"}}
+```
+
 ## API Game Logic Server triển khai
 
 Game Logic Server mở `POST /api/internal/matchmaking/verify` cùng origin HTTPS với `health_url`. Matchmaking gửi yêu cầu này khi Admin duyệt hoặc Registration Key tự duyệt.

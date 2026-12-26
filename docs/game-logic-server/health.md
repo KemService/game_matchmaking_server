@@ -9,7 +9,7 @@
 Không gửi body. Khi Admin bấm Ping hay Ping All, trả HTTP 200 với JSON như sau.
 
 ```json
-{"success":true,"code":"OK","message":"Healthy","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}
+{"success":true,"error_code":"","error_message":"","data":{"active_matches":12,"player_count":48,"bot_count":16,"max_matches":50,"max_players":200,"max_bots":80,"status":"READY"}}
 ```
 
 Phản hồi Health của Game Logic Server không có trường `latency_ms`. Với lần kiểm tra thành công, Matchmaking tự đo độ trễ từ khi bắt đầu gọi HTTP đến khi đọc xong nội dung phản hồi. Admin hiển thị giá trị đo này theo mili giây.

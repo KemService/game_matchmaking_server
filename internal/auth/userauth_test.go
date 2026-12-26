@@ -17,13 +17,15 @@ func TestAuthenticate(t *testing.T) {
 		body   string
 		want   error
 	}{
-		{"valid", 200, `{"success":true,"code":"OK","message":"","data":{"user_id":"p","user_data":{"mmr":42}}}`, nil},
-		{"missing ID", 200, `{"success":true,"code":"OK","message":"","data":{"user_data":{}}}`, ErrAuthUnavailable},
+		{"valid", 200, `{"success":true,"error_code":"","error_message":"","data":{"user_id":"p","user_data":{"mmr":42}}}`, nil},
+		{"missing ID", 200, `{"success":true,"error_code":"","error_message":"","data":{"user_data":{}}}`, ErrAuthUnavailable},
 		{"old", 200, `{"valid":true,"user_id":"p"}`, ErrAuthUnavailable},
-		{"invalid", 403, `{"success":false,"code":"INVALID_TOKEN","message":"","data":null}`, ErrInvalidToken},
-		{"banned", 403, `{"success":false,"code":"USER_BANNED","message":"","data":null}`, ErrUserBanned},
-		{"service", 401, `{"success":false,"code":"UNAUTHORIZED","message":"","data":null}`, ErrAuthUnavailable},
-		{"mismatch", 200, `{"success":false,"code":"INVALID_TOKEN","message":"","data":null}`, ErrAuthUnavailable},
+		{"invalid", 403, `{"success":false,"error_code":"INVALID_TOKEN","error_message":"","data":null}`, ErrInvalidToken},
+		{"banned", 403, `{"success":false,"error_code":"USER_BANNED","error_message":"","data":null}`, ErrUserBanned},
+		{"service", 401, `{"success":false,"error_code":"UNAUTHORIZED","error_message":"","data":null}`, ErrAuthUnavailable},
+		{"mismatch", 200, `{"success":false,"error_code":"INVALID_TOKEN","error_message":"","data":null}`, ErrAuthUnavailable},
+		{"old envelope", 200, `{"success":true,"code":"OK","message":"","data":{"user_id":"p","user_data":{}}}`, ErrAuthUnavailable},
+		{"success with code", 200, `{"success":true,"error_code":"OK","error_message":"","data":{"user_id":"p","user_data":{}}}`, ErrAuthUnavailable},
 		{"bad JSON", 500, `{`, ErrAuthUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -28,7 +28,7 @@ Mỗi thành viên có phiên Game Client dùng `is_bot: false`, `player_id`, `t
 Trả HTTP 200 khi đã nhận trận và lưu thông tin để tra phòng bằng token.
 
 ```json
-{"success":true,"code":"OK","message":"Match accepted","data":{"client_host":"<host>","client_port":7777,"token_ttl_seconds":60}}
+{"success":true,"error_code":"","error_message":"","data":{"client_host":"<host>","client_port":7777,"token_ttl_seconds":60}}
 ```
 
 `client_host` là chuỗi khác rỗng, tối đa 255 ký tự. `client_port` là số nguyên từ 1 đến 65535. `token_ttl_seconds` là số nguyên dương tùy chọn. Nếu bỏ qua, `expires_at` trong `match_found` là null. Nếu cung cấp, Director cộng số giây này vào thời điểm nhận phản hồi.
@@ -42,7 +42,7 @@ Gọi lại với cùng `match_id` phải trả kết quả như lần đầu, g
 Khi đầy hoặc ngừng nhận trận, không tạo phòng hay lưu token. Trả HTTP 409 với `SERVER_FULL` hoặc `DRAINING`. Director thử server tiếp theo và không tính lỗi cho server này.
 
 ```json
-{"success":false,"code":"SERVER_FULL","message":"Server is full","data":null}
+{"success":false,"error_code":"SERVER_FULL","error_message":"Server is full","data":null}
 ```
 
 ## Tra phòng bằng `join_token`

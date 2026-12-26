@@ -85,7 +85,7 @@ func TestAuthErrorToPlayer(t *testing.T) {
 		t.Run(tc.code, func(t *testing.T) {
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tc.status)
-				if err := json.NewEncoder(w).Encode(map[string]any{"code": tc.code, "message": tc.message, "data": nil, "success": false}); err != nil {
+				if err := json.NewEncoder(w).Encode(map[string]any{"error_code": tc.code, "error_message": tc.message, "data": nil, "success": false}); err != nil {
 					t.Error(err)
 				}
 			}))
@@ -119,11 +119,13 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer ws.CloseNow()
-			var msg ErrorMessage
+			// Decode into a map to check the field names game clients rely on.
+			var msg map[string]any
 			if err := wsjson.Read(ctx, ws, &msg); err != nil {
 				t.Fatal(err)
 			}
-			if msg.Type != "error" || msg.Code != tc.wantCode || msg.Message != tc.wantMessage || msg.TicketID != nil {
+			ticketID, hasTicketID := msg["ticket_id"]
+			if len(msg) != 4 || msg["type"] != "error" || msg["code"] != tc.wantCode || msg["message"] != tc.wantMessage || !hasTicketID || ticketID != nil {
 				t.Fatal("wrong auth rejection")
 			}
 			if tc.status == 403 {

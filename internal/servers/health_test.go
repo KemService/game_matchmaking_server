@@ -42,13 +42,13 @@ func TestHealth(t *testing.T) {
 				if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+key {
 					t.Error("incorrect health request")
 				}
-				body := fmt.Sprintf(`{"success":true,"code":"OK","message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":%q}}`, status)
+				body := fmt.Sprintf(`{"success":true,"error_code":"","error_message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":%q}}`, status)
 				if status == "legacy" {
 					body = `{"alive":true}`
 				}
 				if status == "unavailable" {
 					w.WriteHeader(503)
-					body = `{"success":false,"code":"SERVICE_UNAVAILABLE","message":"","data":null}`
+					body = `{"success":false,"error_code":"SERVICE_UNAVAILABLE","error_message":"","data":null}`
 				}
 				if _, err := io.WriteString(w, body); err != nil {
 					t.Error(err)
@@ -76,7 +76,7 @@ func TestHealthLatencyIncludesResponseBody(t *testing.T) {
 			return
 		}
 		time.Sleep(bodyDelay)
-		if _, err := io.WriteString(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":0,"player_count":0,"bot_count":0,"status":"READY"}}`); err != nil {
+		if _, err := io.WriteString(w, `{"success":true,"error_code":"","error_message":"","data":{"active_matches":0,"player_count":0,"bot_count":0,"status":"READY"}}`); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -100,7 +100,7 @@ func TestOptionalCapacity(t *testing.T) {
 		{`,"max_players":-1`, false}, {`,"max_matches":"50"`, false}, {`,"max_bots":1.5`, false},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, err := fmt.Fprintf(w, `{"success":true,"code":"OK","message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":"READY"%s}}`, tc.extra); err != nil {
+			if _, err := fmt.Fprintf(w, `{"success":true,"error_code":"","error_message":"","data":{"active_matches":2,"player_count":3,"bot_count":0,"status":"READY"%s}}`, tc.extra); err != nil {
 				t.Error(err)
 			}
 		}))
