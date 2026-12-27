@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
@@ -19,7 +20,9 @@ import (
 // teamMatch is the connection-local membership. Credentials stay with the
 // frontend that authenticated the member.
 type teamMatch struct {
-	roomID, game, session, user, token string
+	roomID, game, session, user string
+	// token đổi khi client gửi token mới, được goroutine tìm trận đọc.
+	token                              atomic.Pointer[string]
 	data                               json.RawMessage
 	mu                                 sync.Mutex
 	observed                           uint64
@@ -439,7 +442,8 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 	if err != nil {
 		return err
 	}
-	team.token, team.user, team.data = token, info.UserID, info.UserData
+	team.token.Store(&token)
+	team.user, team.data = info.UserID, info.UserData
 	c.accessToken, c.userID = token, info.UserID
 	c.authenticated.Store(true)
 	c.teamMatch.Store(team)

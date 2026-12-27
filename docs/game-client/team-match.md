@@ -8,7 +8,7 @@ Tạo mode Team Match trên Admin và liên kết với một mode Solo Match đ
 
 Lệnh và sự kiện theo [giao thức `mm.v1`](protocol.md). Tên lệnh viết thường dưới đây ứng với lệnh viết hoa trong bảng opcode.
 
-Mọi yêu cầu gửi `game_id`. Khi tạo hoặc tham gia đội, gửi `token` nếu bật xác thực và kết nối chưa xác thực. Khi tắt xác thực, có thể gửi MMR dạng số trong `user_data.mmr`. Máy chủ cấp ID thành viên.
+Mọi yêu cầu gửi `game_id`. Khi tạo hoặc tham gia đội, gửi `token` nếu bật xác thực và kết nối chưa xác thực. Sau đó gửi `token` để [đổi access token](protocol.md#đổi-access-token). Khi tắt xác thực, có thể gửi MMR dạng số trong `user_data.mmr`. Máy chủ cấp ID thành viên.
 
 ```json
 {"request_id":1,"data":{"game_id":"<game_id>","mode":"<team_mode_id>"}}

@@ -375,6 +375,10 @@ func (c *conn) sendAuthError(err error) {
 		return
 	}
 	c.sendError(code, auth.PlayerMessage(err, message))
+	// Kết nối đã xác thực được giữ để client refresh rồi gửi lại token mới.
+	if code == CodeInvalidToken && c.authenticated.Load() {
+		return
+	}
 	if closeErr := c.ws.Close(websocket.StatusPolicyViolation, code); closeErr != nil {
 		c.server.logger.Debug("close after player rejection failed", "code", code)
 	}
@@ -559,6 +563,9 @@ func (c *conn) handlePing(frame []byte) {
 }
 
 func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessage) {
+	if !c.adoptToken(msg) {
+		return
+	}
 	switch msg.Type {
 	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code":
 		c.handleTeamMatch(msg, fields)

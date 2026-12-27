@@ -2,7 +2,7 @@
 
 [← Phát triển Game Client](../game-client.md)
 
-Phòng dùng cùng WebSocket với Solo Match, theo [giao thức `mm.v1`](protocol.md). Tên lệnh viết thường dưới đây ứng với lệnh viết hoa trong bảng opcode. Mỗi yêu cầu phòng gửi `game_id`. Khi `AUTH_MODE=enabled`, gửi `token` nếu kết nối chưa xác thực. Máy chủ xác thực tài khoản theo game khi tạo phòng, tham gia và lấy danh sách. `custom_match_ready` không xác thực lại. Lúc bắt đầu trận, máy chủ xác thực lại mọi người chơi trong phòng; nếu một người không qua (bị ban, access token hết hạn, lỗi User Service) thì mọi người nhận `custom_match_start_failed` và phòng quay về `waiting`. Client dùng các mã thành viên từ sự kiện phòng để chọn mục tiêu thao tác.
+Phòng dùng cùng WebSocket với Solo Match, theo [giao thức `mm.v1`](protocol.md). Tên lệnh viết thường dưới đây ứng với lệnh viết hoa trong bảng opcode. Mỗi yêu cầu phòng gửi `game_id`. Khi `AUTH_MODE=enabled`, gửi `token` nếu kết nối chưa xác thực; sau đó gửi `token` để [đổi access token](protocol.md#đổi-access-token). Máy chủ xác thực tài khoản theo game khi tạo phòng, tham gia và lấy danh sách. `custom_match_ready` chỉ xác thực khi mang token mới. Lúc bắt đầu trận, máy chủ xác thực lại mọi người chơi trong phòng; nếu một người không qua (bị ban, access token hết hạn, lỗi User Service) thì mọi người nhận `custom_match_start_failed` và phòng quay về `waiting`. Client dùng các mã thành viên từ sự kiện phòng để chọn mục tiêu thao tác.
 
 Ví dụ tạo phòng công khai:
 

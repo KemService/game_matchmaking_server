@@ -52,7 +52,20 @@ Payload là JSON UTF-8:
 | `0x5A` | `CUSTOM_MATCH_READY` | `game_id`, `custom_match_id`, `ready_id`, `ready`, `token` |
 | `0x5B` | `CUSTOM_MATCH_RETURN` | `game_id`, `custom_match_id`, `token` |
 
-`token` chỉ cần khi `AUTH_MODE=enabled` và kết nối chưa xác thực.
+`token` bắt buộc khi `AUTH_MODE=enabled` và kết nối chưa xác thực. Trên kết nối đã xác thực, `token` là tùy chọn và dùng để [đổi access token](#đổi-access-token).
+
+## Đổi access token
+
+Sau khi refresh với hệ thống tài khoản, gửi access token mới trong `token` của lệnh bất kỳ ở bảng trên (trừ `CANCEL_SOLO_MATCH`). Server không tự refresh và không nhận refresh token.
+
+- Token mới được xác thực, thay token cũ của kết nối rồi lệnh mới chạy. Bước lấy `user_data` và cấp trận sau đó dùng token mới.
+- Token phải thuộc cùng người chơi. Token của người khác, sai hoặc hết hạn trả `INVALID_TOKEN`; lệnh không chạy, kết nối và token cũ được giữ.
+- Người chơi bị ban nhận `USER_BANNED` và kết nối bị đóng.
+- Mỗi token mới tính vào giới hạn tần suất của người chơi.
+- Trong phòng Custom Match, token dùng lúc cấp trận được lưu khi bạn gửi lệnh phòng làm thay đổi phòng, ví dụ `CUSTOM_MATCH_READY`. Refresh sau khi đã ready thì gửi lại `CUSTOM_MATCH_READY` kèm token mới.
+- Trong Team Match, có thể gửi `TEAM_MATCH_READY` kèm token mới bất cứ lúc nào đội không đang tìm trận.
+
+Refresh và gửi token mới trước khi token cũ hết hạn, ví dụ khi còn dưới 5 phút và trước khi bắt đầu hoặc ready.
 
 ## Response (`0x06`)
 

@@ -50,6 +50,8 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 		if index < 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_UNAVAILABLE")
 		}
+		// Lúc cấp trận dùng token mới nhất thành viên đã gửi.
+		r.Members[index].AccessToken = c.accessToken
 		if err := c.server.finishCustomMatch(ctx, r); err != nil {
 			return customMatchChange{}, err
 		}

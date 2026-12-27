@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,16 +23,27 @@ import (
 type testRoomAuth struct {
 	calls, dataCalls atomic.Int32
 	failData         atomic.Bool
+	// dataTokens giữ access token mới nhất đã dùng để lấy data token, theo user_id.
+	dataTokens sync.Map
 }
 
 func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData bool) (auth.PlayerInfo, error) {
 	a.calls.Add(1)
-	info := auth.PlayerInfo{UserID: token}
+	// Token dạng "<user_id>#<phiên bản>"; "#bad" và "#banned" bị từ chối.
+	userID, version, _ := strings.Cut(token, "#")
+	switch version {
+	case "bad":
+		return auth.PlayerInfo{}, auth.ErrInvalidToken
+	case "banned":
+		return auth.PlayerInfo{}, auth.ErrUserBanned
+	}
+	info := auth.PlayerInfo{UserID: userID}
 	if withData {
 		a.dataCalls.Add(1)
 		if a.failData.Load() {
 			return auth.PlayerInfo{}, auth.ErrUserBanned
 		}
+		a.dataTokens.Store(userID, token)
 		info.DataToken = auth.DataToken{Token: "data-" + token}
 	}
 	return info, nil

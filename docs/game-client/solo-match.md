@@ -49,7 +49,7 @@ Các lần `FIND_SOLO_MATCH` sau trên cùng kết nối không cần gửi lạ
 | `game_id` | string | Có | `game_id` của game đã tạo trên trang Admin. Server tự sinh ID này khi tạo game |
 | `mode` | string | Có | `mode_id` trong cấu hình mode của game |
 | `region` | string | Không | Bỏ trống thì dùng `DEFAULT_REGION`, mặc định `ap-southeast`. Định dạng `^[a-z0-9][a-z0-9-]{0,63}$` |
-| `token` | string | Khi `AUTH_MODE=enabled` và kết nối chưa xác thực | Access token của người chơi. Sau khi kết nối đã xác thực, `token` gửi thêm bị bỏ qua |
+| `token` | string | Khi `AUTH_MODE=enabled` và kết nối chưa xác thực | Access token của người chơi. Sau khi kết nối đã xác thực, gửi `token` để [đổi access token](protocol.md#đổi-access-token) |
 | `user_data` | object | Khi `AUTH_MODE=disabled` | JSON object chứa dữ liệu tìm trận, có thể gồm `mmr`. Khi `AUTH_MODE=enabled`, trường này bị bỏ qua và `user_data` lấy từ `user_service` |
 
 Trường khác trong `data`, ví dụ `user_id` hoặc `mmr`, bị từ chối với `INVALID_REQUEST`.
@@ -165,7 +165,7 @@ Lệnh bị từ chối trả lỗi trong [response](protocol.md#response-0x06).
 | `error_code` | Khi nào xảy ra | Ticket |
 |---|---|---|
 | `INVALID_REQUEST` | JSON sai, thiếu trường bắt buộc, sai kiểu, trường lạ trong `data` hoặc `region` sai định dạng. Khi `AUTH_MODE=enabled`, kết nối chưa xác thực và `FIND_SOLO_MATCH` thiếu `token`. Khi `AUTH_MODE=disabled`, thiếu `user_data` hoặc `user_data` không phải JSON object | Không tạo ticket |
-| `INVALID_TOKEN` | `user_service` báo token không hợp lệ. Server đóng kết nối với close code `1008` | Không tạo ticket |
+| `INVALID_TOKEN` | `user_service` báo token không hợp lệ. Nếu kết nối chưa xác thực, server đóng kết nối với close code `1008`; nếu đã xác thực, kết nối được giữ | Không tạo ticket |
 | `USER_BANNED` | `user_service` báo tài khoản bị ban. Server đóng kết nối với close code `1008` | Không tạo ticket |
 | `ALREADY_IN_QUEUE` | Kết nối đã có ticket, hoặc cùng `game_id` và `user_id` đã có ticket ở kết nối khác | Không tạo ticket mới |
 | `GAME_NOT_FOUND` | `game_id` không tồn tại | Không tạo ticket |
@@ -177,4 +177,4 @@ Lệnh bị từ chối trả lỗi trong [response](protocol.md#response-0x06).
 | `TICKET_NOT_FOUND` | `CANCEL_SOLO_MATCH` khi không có ticket đang chờ hoặc `ticket_id` không khớp | Không thay đổi |
 | `INTERNAL_ERROR` | Lỗi từ `user_service`, `om-core`, Redis hoặc thành phần nội bộ | Nếu ticket đã được tạo thì ticket được dọn |
 
-Khi `FIND_SOLO_MATCH` nhận lỗi, kết nối vẫn mở, trừ `INVALID_TOKEN` và `USER_BANNED`.
+Khi `FIND_SOLO_MATCH` nhận lỗi, kết nối vẫn mở, trừ `USER_BANNED` và `INVALID_TOKEN` khi kết nối chưa xác thực.

@@ -4,7 +4,7 @@
 
 ## Tích hợp `user_service`
 
-`user_service` là hệ thống tài khoản bên ngoài repo này. `frontend` chỉ gọi `user_service` khi `AUTH_MODE=enabled`. `frontend` dùng dịch vụ này để xác thực tài khoản và lấy `user_data`. Client gửi `token` khi kết nối cần xác thực cho game. Với Solo Match, `frontend` gọi User Service cho mỗi yêu cầu tìm trận đi đến bước xác thực và dùng lại access token trên kết nối đã xác thực.
+`user_service` là hệ thống tài khoản bên ngoài repo này. `frontend` chỉ gọi `user_service` khi `AUTH_MODE=enabled`. `frontend` dùng dịch vụ này để xác thực tài khoản và lấy `user_data`. Client gửi `token` khi kết nối cần xác thực cho game. Với Solo Match, `frontend` gọi User Service cho mỗi yêu cầu tìm trận đi đến bước xác thực và dùng lại access token trên kết nối đã xác thực cho đến khi client [gửi token mới](protocol.md#đổi-access-token).
 
 Request gửi `access_token` lấy từ `token` của client và `game_code` của game. `game_code` được cấu hình trên trang Admin cho từng game.
 
@@ -33,11 +33,11 @@ Mọi phản hồi có đủ `success`, `error_code`, `error_message`, `data`. K
 
 Phản hồi lỗi dùng `success=false`, `data=null`, `error_code` là mã lỗi và `error_message` dạng chuỗi.
 
-Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `error_message` cho người chơi trong response lỗi trước khi đóng WebSocket với mã 1008. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
+Với HTTP 403 `INVALID_TOKEN` hoặc `USER_BANNED`, frontend gửi nguyên văn `error_message` cho người chơi trong response lỗi. Sau đó WebSocket đóng với mã 1008, trừ `INVALID_TOKEN` trên kết nối đã xác thực. User Service chỉ được đặt nội dung công khai trong trường này. Nếu chuỗi trống, chỉ có khoảng trắng hoặc chứa token vừa gửi, frontend dùng thông báo mặc định. Lỗi kỹ thuật luôn dùng thông báo chung.
 
 | HTTP và `error_code` | Kết quả WebSocket |
 |---|---|
-| 403 `INVALID_TOKEN` | Đóng kết nối với `INVALID_TOKEN` |
+| 403 `INVALID_TOKEN` | `INVALID_TOKEN`; chỉ đóng kết nối nếu chưa xác thực |
 | 403 `USER_BANNED` | Đóng kết nối với `USER_BANNED` |
 | 401 `UNAUTHORIZED` (token dịch vụ), các lỗi khác, timeout hoặc phản hồi sai cấu trúc | `INTERNAL_ERROR`, giữ kết nối |
 

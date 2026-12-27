@@ -187,7 +187,7 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 		if !ok || game.Status != "enabled" || s.auth == nil {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
-		verified, err := s.auth.VerifyPlayer(ctx, t.token, game.GameCode, true)
+		verified, err := s.auth.VerifyPlayer(ctx, *t.token.Load(), game.GameCode, true)
 		if err != nil || verified.UserID != t.user {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
