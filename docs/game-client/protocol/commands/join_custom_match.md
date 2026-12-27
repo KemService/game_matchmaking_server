@@ -13,7 +13,6 @@ Join a public room by ID, or any room by invite code.
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `custom_match_id` | string | Exactly one of these two | A public room's ID from the list |
 | `invite_code` | string | Exactly one of these two | [Room invite code](../../invite-codes.md), starts with `C` |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token; a new one [refreshes](../../authentication.md#refreshing-the-token) |
 | `user_data` | object | No | Auth disabled only |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
@@ -27,8 +26,7 @@ Frame `0x51 00 00` followed by:
   "request_id": 1,
   "data": {
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
-    "invite_code": "C00AK7M2",
-    "token": "<access_token>"
+    "invite_code": "C00AK7M2"
   }
 }
 ```
@@ -110,4 +108,4 @@ Failure:
 | `ALREADY_WAITING` | Already in a room or queued |
 | `INVALID_REQUEST` | Both or neither of `custom_match_id` and `invite_code`, or a malformed code |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

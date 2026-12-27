@@ -11,7 +11,7 @@
 | Field | Type | Description |
 |---|---|---|
 | `custom_match_id` | string | Room |
-| `reason` | string | `left`, `kicked`, `expired`, `not_returned` or `disconnected` |
+| `reason` | string | `left`, `kicked`, `expired`, `not_returned`, `disconnected`, or `invalid_token`, `user_banned`, `account_archived` when the [status check](../../authentication.md#status-checks) refuses you |
 
 ## Example
 
@@ -28,4 +28,4 @@ Frame `0x72 00 00` followed by:
 
 ## What the client should do
 
-Close the room screen. After `expired` or `not_returned` you may create or join a room again.
+Close the room screen. After `invalid_token`, `user_banned` or `account_archived` the server closes the connection. After `expired` or `not_returned` you may create or join a room again.

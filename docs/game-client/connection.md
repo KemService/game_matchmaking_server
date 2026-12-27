@@ -46,10 +46,10 @@ If `WS_ALLOWED_ORIGINS` is not `*`, browser clients must connect from a listed `
 |---|---|
 | Frame larger than `WS_MAX_MESSAGE_BYTES` (default 4096) | Closed with `1009` |
 | Idle for `WS_IDLE_TIMEOUT_SEC` (default 30) while not queued, in a team, in a room or holding a match | Closed with `1008` |
-| `AUTH_MODE=enabled` and not authenticated within `WS_IDLE_TIMEOUT_SEC` of connecting | Closed with `1008`. `PING` does not extend this |
+| [`authenticate`](protocol/commands/authenticate.md) not completed within `WS_AUTH_TIMEOUT_SEC` (default 10) of connecting | Closed with `1008`. `PING` does not extend this |
 | Server shutting down | Closed with `1001`; queued tickets are cancelled |
 
-A `PING` or any room or team command resets the idle timer once the connection is allowed to stay (authenticated, or auth disabled). Send `PING` every 10 to 15 seconds if your player may sit on a menu.
+A `PING` or any room or team command resets the idle timer once the connection is authenticated. Send `PING` every 10 to 15 seconds if your player may sit on a menu.
 
 ## Disconnecting
 

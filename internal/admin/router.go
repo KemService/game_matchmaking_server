@@ -65,7 +65,7 @@ func New(cfg *config.Config, db *postgres.DB, redis *redisstore.Store, logger *s
 	}
 	var userData auth.UserDataWriter
 	if cfg.AuthMode == "enabled" {
-		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond,
+		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURLs, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond,
 			cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10)
 		if err != nil {
 			return nil, err
@@ -205,6 +205,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/servers/{server_id}/approve", a.requireAccess(accessWrite, a.handleApproveServer))
 	mux.HandleFunc("POST /api/admin/servers/{server_id}/ping", a.requireAccess(accessRead, a.limitAdminPing(a.handlePingServer)))
 	mux.HandleFunc("DELETE /api/admin/servers/{server_id}", a.requireAccess(accessWrite, a.handleDeleteServer))
+
+	mux.HandleFunc("GET /api/admin/user-service", a.requireAccess(accessRead, a.handleUserService))
+	mux.HandleFunc("POST /api/admin/user-service/check", a.requireAccess(accessRead, a.handleUserServiceCheck))
 
 	mux.HandleFunc("GET /api/admin/overview", a.requireAccess(accessRead, a.handleOverview))
 	mux.HandleFunc("GET /api/admin/audit-logs", a.requireAccess(accessRead, a.handleAuditLogs))

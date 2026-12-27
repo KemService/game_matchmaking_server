@@ -20,17 +20,21 @@ const (
 	CodeRateLimited        = "RATE_LIMITED"
 	CodeTicketNotFound     = "TICKET_NOT_FOUND"
 	CodeInternalError      = "INTERNAL_ERROR"
+
+	CodeNotAuthenticated     = "NOT_AUTHENTICATED"
+	CodeAlreadyAuthenticated = "ALREADY_AUTHENTICATED"
+	CodeAccountArchived      = "ACCOUNT_ARCHIVED"
 )
 
 // ClientMessage là lệnh client gửi lên; Type là tên lệnh suy ra từ opcode.
 type ClientMessage struct {
-	Type     string
-	Token    string
-	GameID   string
-	Mode     string
-	Region   string
-	TicketID string
-	UserData json.RawMessage
+	Type        string
+	AccessToken string
+	GameID      string
+	Mode        string
+	Region      string
+	TicketID    string
+	UserData    json.RawMessage
 
 	hasTicketID bool
 	hasUserData bool
@@ -80,7 +84,7 @@ func stringField(fields map[string]json.RawMessage, name string) (string, bool, 
 // newClientMessage đọc các trường chung từ data của một lệnh.
 func newClientMessage(name string, fields map[string]json.RawMessage) ClientMessage {
 	msg := ClientMessage{Type: name}
-	msg.Token, _, _ = stringField(fields, "token")
+	msg.AccessToken, _, _ = stringField(fields, "access_token")
 	msg.GameID, _, _ = stringField(fields, "game_id")
 	msg.Mode, _, _ = stringField(fields, "mode")
 	msg.Region, _, _ = stringField(fields, "region")

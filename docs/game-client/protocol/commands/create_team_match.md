@@ -13,7 +13,6 @@ Create a team and become its leader.
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Team Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token |
 | `user_data` | object | No | Auth disabled only, for example `{"mmr":1200}` |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
@@ -28,8 +27,7 @@ Frame `0x42 00 00` followed by:
   "data": {
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
     "mode": "squad",
-    "region": "ap-southeast",
-    "token": "<access_token>"
+    "region": "ap-southeast"
   }
 }
 ```
@@ -110,6 +108,5 @@ Failure:
 | `ALREADY_WAITING` | Already in a team, a room or a queue |
 | `GAME_DISABLED` | Game unknown or disabled |
 | `INVALID_MODE` | Unknown or disabled Team Match mode, or its Solo Match mode is disabled |
-| `INVALID_TOKEN` | Auth enabled and no token available |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

@@ -13,12 +13,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/config"
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 )
 
 var (
 	ErrUserBanned   = errors.New("auth: user banned")
 	ErrInvalidToken = errors.New("auth: invalid token")
+	// ErrAccountRemoved: người chơi không còn tồn tại hoặc đã yêu cầu xóa tài khoản.
+	ErrAccountRemoved = errors.New("auth: account removed")
+	// ErrGameDisabled: game bị tắt trên user_service.
+	ErrGameDisabled = errors.New("auth: game disabled")
 	// ErrAuthUnavailable tương ứng lỗi hoặc timeout khi gọi user_service.
 	ErrAuthUnavailable = errors.New("auth: user service unavailable")
 )
@@ -51,10 +56,14 @@ func PlayerMessage(err error, fallback string) string {
 // defaultMaxResponseBytes giới hạn body phản hồi của user_service cho mỗi người chơi khi không cấu hình.
 const defaultMaxResponseBytes = 2 << 20
 
-// HTTPAuthPath là đường dẫn HTTP API xác thực trên user_service.
-const HTTPAuthPath = "/internal/users/authenticate"
+// Identity là người chơi đã xác thực. Hai giá trị do user_service trả về khi xác thực
+// và được dùng lại cho mọi lần kiểm tra trạng thái.
+type Identity struct {
+	UserID    string
+	SessionID string
+}
 
-// PlayerInfo là kết quả xác thực người chơi.
+// PlayerInfo là dữ liệu của người chơi trong một game.
 type PlayerInfo struct {
 	UserID string
 	// UserData là JSON object chứa dữ liệu tìm trận, ví dụ {"mmr": 1200}.
@@ -64,24 +73,20 @@ type PlayerInfo struct {
 	DataVersion *int64
 }
 
-// PlayerResult là kết quả của một người chơi khi xác thực nhiều người.
+// PlayerResult là kết quả của một người chơi khi kiểm tra nhiều người.
 type PlayerResult struct {
 	PlayerInfo
 	Err error
 }
 
-// PlayerToken là access token kèm user_id của người chơi được mong đợi.
-type PlayerToken struct {
-	UserID      string
-	AccessToken string
-}
-
-// UserAuthClient xác thực access token của người chơi cho một game.
+// UserAuthClient xác thực và kiểm tra trạng thái người chơi trên user_service.
 type UserAuthClient interface {
-	// VerifyPlayer chỉ trả UserID; withData đọc thêm user_data và version.
-	VerifyPlayer(ctx context.Context, accessToken, gameCode string, withData bool) (PlayerInfo, error)
-	// VerifyPlayers xác thực và đọc user_data của nhiều người, kết quả cùng thứ tự players.
-	VerifyPlayers(ctx context.Context, players []PlayerToken, gameCode string) []PlayerResult
+	// Authenticate đổi access token lấy Identity, không gắn với game nào.
+	Authenticate(ctx context.Context, accessToken string) (Identity, error)
+	// CheckStatus kiểm tra người chơi còn được chơi game và đọc user_data.
+	CheckStatus(ctx context.Context, player Identity, gameCode string) (PlayerInfo, error)
+	// CheckStatuses như CheckStatus cho nhiều người, kết quả cùng thứ tự players.
+	CheckStatuses(ctx context.Context, players []Identity, gameCode string) []PlayerResult
 }
 
 // NormalizeUserData trả về user_data nếu là JSON object; ngược lại trả object rỗng.
@@ -115,26 +120,36 @@ func MMRFromUserData(userData []byte) float64 {
 
 // HTTPUserAuthClient gọi API nội bộ của user_service.
 type HTTPUserAuthClient struct {
-	baseURL  string
+	urls     config.UserServiceURLs
 	client   *http.Client
 	timeout  time.Duration
 	secret   string
 	maxBytes int
 }
 
-// NewHTTPUserAuthClient tạo client HTTP tới USER_SERVICE_URL. timeout áp dụng cho từng request,
-// maxBytes giới hạn body phản hồi tính trên mỗi người chơi.
-func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string, maxBytes int) (*HTTPUserAuthClient, error) {
-	baseURL = strings.TrimSpace(baseURL)
-	if baseURL == "" {
-		return nil, errors.New("USER_SERVICE_URL is required")
+// ValidateServiceURL kiểm tra URL đầy đủ của một API; env là tên biến để báo lỗi.
+func ValidateServiceURL(env, raw string) error {
+	if raw == "" {
+		return errors.New(env + " is required")
 	}
-	u, err := url.Parse(baseURL)
+	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, errors.New("USER_SERVICE_URL must be an http or https URL")
+		return errors.New(env + " must be an http or https URL")
 	}
-	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return nil, errors.New("USER_SERVICE_URL must not contain userinfo, query or fragment")
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
+		return errors.New(env + " must not contain userinfo, query or fragment")
+	}
+	return nil
+}
+
+// NewHTTPUserAuthClient tạo client HTTP tới các URL của user_service. timeout áp dụng cho từng request,
+// maxBytes giới hạn body phản hồi tính trên mỗi người chơi.
+func NewHTTPUserAuthClient(urls config.UserServiceURLs, timeout time.Duration, secret string, maxBytes int) (*HTTPUserAuthClient, error) {
+	for _, e := range urls.Endpoints() {
+		*e.URL = strings.TrimSpace(*e.URL)
+		if err := ValidateServiceURL(e.Env, *e.URL); err != nil {
+			return nil, err
+		}
 	}
 	if timeout <= 0 {
 		timeout = 2 * time.Second
@@ -143,7 +158,7 @@ func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string,
 		maxBytes = defaultMaxResponseBytes
 	}
 	return &HTTPUserAuthClient{
-		baseURL:  strings.TrimRight(u.String(), "/"),
+		urls:     urls,
 		timeout:  timeout,
 		secret:   secret,
 		maxBytes: maxBytes,
@@ -155,11 +170,14 @@ func NewHTTPUserAuthClient(baseURL string, timeout time.Duration, secret string,
 	}, nil
 }
 
-// serviceError giữ error_code của user_service để ghi log; người chơi chỉ nhận lỗi chung.
-type serviceError struct{ code string }
+// serviceError giữ error_code của user_service để ghi log; cause quyết định cách xử lý.
+type serviceError struct {
+	code  string
+	cause error
+}
 
-func (e *serviceError) Error() string { return ErrAuthUnavailable.Error() + ": " + e.code }
-func (e *serviceError) Unwrap() error { return ErrAuthUnavailable }
+func (e *serviceError) Error() string { return e.cause.Error() + ": " + e.code }
+func (e *serviceError) Unwrap() error { return e.cause }
 
 // maxErrorCodeLen chặn error_code lạ làm phình log.
 const maxErrorCodeLen = 64
@@ -168,7 +186,21 @@ func newServiceError(code string) error {
 	if code == "" || len(code) > maxErrorCodeLen {
 		return ErrAuthUnavailable
 	}
-	return &serviceError{code: code}
+	return &serviceError{code: code, cause: ErrAuthUnavailable}
+}
+
+// statusError đổi mã riêng của API kiểm tra trạng thái thành lỗi từ chối người chơi.
+func statusError(err error) error {
+	var e *serviceError
+	if errors.As(err, &e) {
+		switch e.code {
+		case codeAccountArchived, codeNotFound:
+			return &serviceError{code: e.code, cause: ErrAccountRemoved}
+		case codeGameDisabled:
+			return &serviceError{code: e.code, cause: ErrGameDisabled}
+		}
+	}
+	return err
 }
 
 // ErrorCode trả mã lỗi để ghi log.
@@ -199,11 +231,11 @@ func (c *HTTPUserAuthClient) playerError(code, message, token string) error {
 }
 
 // call gửi một request và trả data khi thành công.
-func (c *HTTPUserAuthClient) call(ctx context.Context, method, path string, body []byte, maxBytes int, token string) (json.RawMessage, error) {
+func (c *HTTPUserAuthClient) call(ctx context.Context, method, target string, body []byte, maxBytes int, token string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("%w: build request", ErrAuthUnavailable)
 	}
@@ -244,62 +276,56 @@ func (c *HTTPUserAuthClient) call(ctx context.Context, method, path string, body
 	return nil, ErrAuthUnavailable
 }
 
-// authenticate xác thực một access token và trả user_id.
-func (c *HTTPUserAuthClient) authenticate(ctx context.Context, accessToken, gameCode string) (string, error) {
+// Authenticate gọi user_service không kèm game_code: chỉ kiểm tra token và ban toàn cục.
+func (c *HTTPUserAuthClient) Authenticate(ctx context.Context, accessToken string) (Identity, error) {
 	body, err := json.Marshal(struct {
 		AccessToken string `json:"access_token"`
-		GameCode    string `json:"game_code"`
-	}{accessToken, gameCode})
+	}{accessToken})
 	if err != nil {
-		return "", fmt.Errorf("%w: encode request", ErrAuthUnavailable)
+		return Identity{}, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
 	}
-	data, err := c.call(ctx, http.MethodPost, HTTPAuthPath, body, c.maxBytes, accessToken)
+	data, err := c.call(ctx, http.MethodPost, c.urls.Authenticate, body, c.maxBytes, accessToken)
 	if err != nil {
-		return "", err
+		return Identity{}, err
 	}
-	return decodeUserID(data)
-}
-
-func decodeUserID(data []byte) (string, error) {
 	var out struct {
-		UserID string `json:"user_id"`
+		UserID    string `json:"user_id"`
+		SessionID string `json:"session_id"`
 	}
-	if json.Unmarshal(data, &out) != nil || strings.TrimSpace(out.UserID) == "" {
-		return "", ErrAuthUnavailable
+	if json.Unmarshal(data, &out) != nil || strings.TrimSpace(out.UserID) == "" || strings.TrimSpace(out.SessionID) == "" {
+		return Identity{}, ErrAuthUnavailable
 	}
-	return out.UserID, nil
+	return Identity{UserID: out.UserID, SessionID: out.SessionID}, nil
 }
 
-// VerifyPlayer xác thực người chơi, rồi đọc user_data khi withData.
-func (c *HTTPUserAuthClient) VerifyPlayer(ctx context.Context, accessToken, gameCode string, withData bool) (PlayerInfo, error) {
-	userID, err := c.authenticate(ctx, accessToken, gameCode)
+// CheckStatus kiểm tra phiên, ban và game của người chơi, kèm user_data.
+func (c *HTTPUserAuthClient) CheckStatus(ctx context.Context, player Identity, gameCode string) (PlayerInfo, error) {
+	body, err := json.Marshal(struct {
+		UserID       string `json:"user_id"`
+		SessionID    string `json:"session_id"`
+		GameCode     string `json:"game_code"`
+		ReadUserData bool   `json:"read_user_data"`
+	}{player.UserID, player.SessionID, gameCode, true})
+	if err != nil {
+		return PlayerInfo{}, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
+	}
+	data, err := c.call(ctx, http.MethodPost, c.urls.Status, body, c.maxBytes, "")
+	if err != nil {
+		return PlayerInfo{}, statusError(err)
+	}
+	info, err := decodeStatus(data)
 	if err != nil {
 		return PlayerInfo{}, err
 	}
-	if !withData {
-		return PlayerInfo{UserID: userID}, nil
-	}
-	data, err := c.call(ctx, http.MethodGet, userDataPath(userID, gameCode), nil, c.maxBytes, "")
-	if err != nil {
-		return PlayerInfo{}, err
-	}
-	info, err := decodeSnapshot(data)
-	if err != nil {
-		return PlayerInfo{}, err
-	}
-	info.UserID = userID
+	info.UserID = player.UserID
 	return info, nil
 }
 
-func userDataPath(userID, gameCode string) string {
-	return "/internal/users/" + url.PathEscape(userID) + "/data/" + url.PathEscape(gameCode)
-}
-
-// decodeSnapshot đọc {user_data, version}.
-func decodeSnapshot(data []byte) (PlayerInfo, error) {
+// decodeStatus đọc {user_data, user_data_version} của API kiểm tra trạng thái.
+func decodeStatus(data []byte) (PlayerInfo, error) {
 	var out struct {
 		UserData json.RawMessage `json:"user_data"`
-		Version  *int64          `json:"version"`
+		Version  *int64          `json:"user_data_version"`
 	}
 	if json.Unmarshal(data, &out) != nil || len(out.UserData) == 0 || out.UserData[0] != '{' || out.Version == nil || *out.Version < 0 {
 		return PlayerInfo{}, ErrAuthUnavailable

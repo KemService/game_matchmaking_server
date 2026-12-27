@@ -1,6 +1,7 @@
 package frontend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -86,9 +87,10 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 		if !ok || game.Status != "enabled" || s.auth == nil {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
-		verified, err := s.auth.VerifyPlayer(ctx, *t.token.Load(), game.GameCode, true)
-		if err != nil || verified.UserID != t.user {
-			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
+		verified, err := s.auth.CheckStatus(ctx, c.identity(), cmp.Or(game.GameCode, game.GameID))
+		if err != nil {
+			s.logger.Warn("check Team Match player failed", "user_id", t.user, "error_code", auth.ErrorCode(err))
+			return err
 		}
 		data, dataVersion = verified.UserData, verified.DataVersion
 	}

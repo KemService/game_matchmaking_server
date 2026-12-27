@@ -77,6 +77,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 			t.Log(err)
 		}
 	}()
+	authenticate(t, ctx, ws, "")
 	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}

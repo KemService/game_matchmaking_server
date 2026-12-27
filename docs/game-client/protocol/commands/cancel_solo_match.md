@@ -75,8 +75,8 @@ Failure:
 | `TICKET_NOT_FOUND` | No queued ticket, a different `ticket_id`, or the match was already found |
 | `TEAM_MATCH_BUSY` | You are in a team; use [`cancel_team_match`](cancel_team_match.md) |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
 
 ## Notes
 
-This command takes no `token` and no `game_id`.
+This command takes no `game_id`.

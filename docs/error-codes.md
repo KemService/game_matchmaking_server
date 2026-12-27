@@ -31,7 +31,7 @@ Every error code a Game Client or a Game Logic Server can receive or send. Branc
 | Solo Match and protocol errors | A short English sentence, for example `game not found` |
 | Custom Match | The code in lower case with spaces, for example `custom match full` |
 | Team Match (including `cancel_solo_match` while in a team) | Always `Team Match request rejected` |
-| `INVALID_TOKEN`, `USER_BANNED` | The public message from your User Service when it sends one, otherwise a default |
+| `INVALID_TOKEN`, `USER_BANNED`, `ACCOUNT_ARCHIVED` | The public message from your User Service when it sends one, otherwise a default |
 
 ## WebSocket: general
 
@@ -42,8 +42,11 @@ These can be returned by any command.
 | `INVALID_FRAME` | Text frame, frame shorter than 3 bytes, unknown opcode, `peer_id` not 0, `PING` with a wrong length | Fix the encoder | Stays open |
 | `INVALID_REQUEST` | Bad JSON or envelope, `request_id` missing or 0, `data` missing, unknown or duplicate key, wrong type, value out of range | Fix the request; do not retry unchanged | Stays open |
 | `UNSUPPORTED_VERSION` | Handshake did not offer `mm.v1`. Returned as HTTP 400, not as a frame | Send `Sec-WebSocket-Protocol: mm.v1` | Never opened |
-| `INVALID_TOKEN` | The User Service rejected the access token, the token belongs to another player, or a room command needs a token and none is available | Refresh the token with your account system and send it again | Closed with `1008` if the connection was not yet authenticated and the User Service rejected the token. Otherwise stays open |
+| `NOT_AUTHENTICATED` | A command other than `authenticate` before the connection is authenticated | Send [`authenticate`](game-client/protocol/commands/authenticate.md) first | Stays open |
+| `ALREADY_AUTHENTICATED` | A second `authenticate` | Ignore | Stays open |
+| `INVALID_TOKEN` | The User Service rejected the access token, or the sign-in session has ended | Sign in or refresh with your account system, then reconnect | Closed with `1008` |
 | `USER_BANNED` | The User Service reports a banned account | Show the message; do not reconnect | Closed with `1008` |
+| `ACCOUNT_ARCHIVED` | The account was deleted or is waiting for deletion | Do not reconnect with this account | Closed with `1008` |
 | `RATE_LIMITED` | Too many requests from the IP address (`RATE_LIMIT_IP_PER_MIN`, default 60) or from the player (`RATE_LIMIT_USER_PER_MIN`, default 10) | Back off for a minute | Stays open |
 | `INTERNAL_ERROR` | User Service, Open Match, Redis or another internal failure | Retry with backoff | Stays open |
 
@@ -110,7 +113,7 @@ Sent in `custom_match_start_failed`:
 | Close code | When |
 |---|---|
 | `1001` | The matchmaking server is stopping. Queued tickets are cancelled. Reconnect with backoff |
-| `1008` | Idle timeout, authentication timeout, `USER_BANNED`, or `INVALID_TOKEN` before authentication |
+| `1008` | Idle timeout, authentication timeout, `INVALID_TOKEN`, `USER_BANNED` or `ACCOUNT_ARCHIVED` |
 | `1009` | Frame larger than `WS_MAX_MESSAGE_BYTES` (default 4096) |
 | `1011` | The server could not set up the connection |
 
@@ -161,4 +164,4 @@ For Accept, any failure other than `SERVER_FULL` and `DRAINING` marks your serve
 
 ## User Service responses
 
-See the [User Service contract](user-service.md#errors). Codes outside the common table (for example `NOT_FOUND`, `DATA_CONFLICT`) are logged and shown to players as `INTERNAL_ERROR`.
+See the [User Service contract](user-service.md#errors). Codes without a defined player outcome (for example `DATA_CONFLICT`) are logged and shown to players as `INTERNAL_ERROR`.

@@ -5,16 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
 )
 
 const (
-	batchAuthPath = HTTPAuthPath + "/batch"
-	batchDataPath = "/internal/data/"
-
 	// maxBatch là số người chơi user_service xử lý trong một lô.
 	maxBatch = 20
 	// maxBatchBody là giới hạn body ghi nhiều của user_service.
@@ -22,9 +18,10 @@ const (
 
 	codeBatchLimit = "BATCH_LIMIT_EXCEEDED"
 	// codeNotProcessed đánh dấu người chơi bị bỏ lại vì người khác hoặc lô trước đã lỗi.
-	codeNotProcessed = "NOT_PROCESSED"
-	// codeIdentityMismatch: access token không ra người chơi được mong đợi.
-	codeIdentityMismatch = "IDENTITY_MISMATCH"
+	codeNotProcessed    = "NOT_PROCESSED"
+	codeAccountArchived = "ACCOUNT_ARCHIVED"
+	codeNotFound        = "NOT_FOUND"
+	codeGameDisabled    = "GAME_DISABLED"
 )
 
 // UserDataUpdate là user_data mới của một người chơi. Version là version đã đọc đầu trận.
@@ -43,6 +40,7 @@ type UserDataWriter interface {
 // batchItem là kết quả một phần tử của API nhiều.
 type batchItem struct {
 	UserID       string          `json:"user_id"`
+	SessionID    string          `json:"session_id"`
 	Success      *bool           `json:"success"`
 	ErrorCode    string          `json:"error_code"`
 	ErrorMessage string          `json:"error_message"`
@@ -117,8 +115,8 @@ func (b batchRun) run(n int) {
 }
 
 // batchCall gửi một lô và kiểm tra số kết quả cùng khung của từng phần tử.
-func (c *HTTPUserAuthClient) batchCall(ctx context.Context, method, path string, body []byte, n int) ([]batchItem, error) {
-	data, err := c.call(ctx, method, path, body, c.maxBytes*n, "")
+func (c *HTTPUserAuthClient) batchCall(ctx context.Context, method, target string, body []byte, n int) ([]batchItem, error) {
+	data, err := c.call(ctx, method, target, body, c.maxBytes*n, "")
 	if err != nil {
 		return nil, err
 	}
@@ -134,16 +132,16 @@ func (c *HTTPUserAuthClient) batchCall(ctx context.Context, method, path string,
 	return items, nil
 }
 
-// alignByUserID xếp kết quả đọc/ghi theo thứ tự đã gửi dựa vào user_id,
+// align xếp kết quả theo thứ tự đã gửi dựa vào khóa của từng phần tử,
 // không phụ thuộc thứ tự user_service trả về. Thiếu người nào thì bỏ cả lô.
-func alignByUserID(items []batchItem, userID func(k int) string) ([]batchItem, error) {
-	byID := make(map[string]batchItem, len(items))
+func align(items []batchItem, key func(batchItem) string, want func(k int) string) ([]batchItem, error) {
+	byKey := make(map[string]batchItem, len(items))
 	for _, item := range items {
-		byID[strings.ToLower(item.UserID)] = item
+		byKey[strings.ToLower(key(item))] = item
 	}
 	out := make([]batchItem, len(items))
 	for k := range out {
-		item, ok := byID[strings.ToLower(userID(k))]
+		item, ok := byKey[strings.ToLower(want(k))]
 		if !ok {
 			return nil, ErrAuthUnavailable
 		}
@@ -152,49 +150,9 @@ func alignByUserID(items []batchItem, userID func(k int) string) ([]batchItem, e
 	return out, nil
 }
 
-// alignAuthByUserID xếp kết quả xác thực theo người chơi được mong đợi của từng token.
-// Chỉ phần tử thành công có user_id, phần tử lỗi không cho biết thuộc token nào. Vì vậy mọi
-// token không khớp được nhận chung một lỗi: ưu tiên lỗi từ chối, rồi INTERNAL_ERROR, cuối
-// cùng BATCH_LIMIT_EXCEEDED để chỉ gửi lại khi không token nào bị từ chối.
-func alignAuthByUserID(items []batchItem, userID func(k int) string) ([]batchItem, error) {
-	rank := func(code string) int {
-		switch code {
-		case codeBatchLimit:
-			return 1
-		case httpx.CodeInternalError:
-			return 2
-		default:
-			return 3
-		}
-	}
-	succeeded := make(map[string][]batchItem, len(items))
-	unmatched := batchItem{ErrorCode: codeIdentityMismatch}
-	best := 0
-	for _, item := range items {
-		if item.ErrorCode != "" {
-			if r := rank(item.ErrorCode); r > best {
-				best, unmatched = r, item
-			}
-			continue
-		}
-		id, err := decodeUserID(item.Data)
-		if err != nil {
-			return nil, err
-		}
-		id = strings.ToLower(id)
-		succeeded[id] = append(succeeded[id], item)
-	}
-	out := make([]batchItem, len(items))
-	for k := range out {
-		id := strings.ToLower(userID(k))
-		if found := succeeded[id]; len(found) > 0 {
-			out[k], succeeded[id] = found[0], found[1:]
-			continue
-		}
-		out[k] = unmatched
-	}
-	return out, nil
-}
+func itemUserID(item batchItem) string { return item.UserID }
+
+func statusKey(userID, sessionID string) string { return userID + "/" + sessionID }
 
 // unique gộp các khóa trùng: keys là danh sách không lặp, at[i] là vị trí của in[i] trong keys.
 func unique(in []string) (keys []string, at []int) {
@@ -212,24 +170,23 @@ func unique(in []string) (keys []string, at []int) {
 	return keys, at
 }
 
-// VerifyPlayers xác thực rồi đọc user_data. Một người không xác thực được thì không đọc
-// dữ liệu của ai, người còn lại nhận NOT_PROCESSED.
-func (c *HTTPUserAuthClient) VerifyPlayers(ctx context.Context, players []PlayerToken, gameCode string) []PlayerResult {
-	accessTokens := make([]string, len(players))
+// CheckStatuses kiểm tra nhiều người, một người dùng API đơn, nhiều người dùng API nhiều.
+func (c *HTTPUserAuthClient) CheckStatuses(ctx context.Context, players []Identity, gameCode string) []PlayerResult {
+	keys := make([]string, len(players))
 	for i, p := range players {
-		accessTokens[i] = p.AccessToken
+		keys[i] = statusKey(p.UserID, p.SessionID)
 	}
-	tokens, at := unique(accessTokens)
-	expected := make([]string, len(tokens))
+	uniqueKeys, at := unique(keys)
+	items := make([]Identity, len(uniqueKeys))
 	for i, k := range at {
-		expected[k] = players[i].UserID
+		items[k] = players[i]
 	}
-	results := make([]PlayerResult, len(tokens))
-	if len(tokens) == 1 {
-		results[0].PlayerInfo, results[0].Err = c.VerifyPlayer(ctx, tokens[0], gameCode, true)
-	} else {
-		c.authenticateBatch(ctx, tokens, expected, gameCode, results)
-		c.readBatch(ctx, gameCode, results)
+	results := make([]PlayerResult, len(items))
+	if len(items) == 1 {
+		results[0].PlayerInfo, results[0].Err = c.CheckStatus(ctx, items[0], gameCode)
+		results[0].UserID = items[0].UserID
+	} else if len(items) > 1 {
+		c.statusBatch(ctx, gameCode, items, results)
 	}
 	out := make([]PlayerResult, len(players))
 	for i, k := range at {
@@ -238,87 +195,50 @@ func (c *HTTPUserAuthClient) VerifyPlayers(ctx context.Context, players []Player
 	return out
 }
 
-func (c *HTTPUserAuthClient) authenticateBatch(ctx context.Context, tokens, expected []string, gameCode string, results []PlayerResult) {
+func (c *HTTPUserAuthClient) statusBatch(ctx context.Context, gameCode string, players []Identity, results []PlayerResult) {
+	type statusItem struct {
+		UserID    string `json:"user_id"`
+		SessionID string `json:"session_id"`
+	}
 	batchRun{
 		read: true,
 		send: func(lot []int) ([]batchItem, error) {
-			list := make([]string, len(lot))
+			list := make([]statusItem, len(lot))
 			for k, i := range lot {
-				list[k] = tokens[i]
+				list[k] = statusItem{players[i].UserID, players[i].SessionID}
 			}
 			body, err := json.Marshal(struct {
-				GameCode     string   `json:"game_code"`
-				AccessTokens []string `json:"access_tokens"`
-			}{gameCode, list})
+				GameCode     string       `json:"game_code"`
+				Items        []statusItem `json:"items"`
+				ReadUserData bool         `json:"read_user_data"`
+			}{gameCode, list, true})
 			if err != nil {
 				return nil, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
 			}
-			items, err := c.batchCall(ctx, http.MethodPost, batchAuthPath, body, len(lot))
+			items, err := c.batchCall(ctx, http.MethodPost, c.urls.BatchStatus, body, len(lot))
 			if err != nil {
+				// NOT_FOUND cho cả request là sai game_code, không phải lỗi của người chơi.
+				if ErrorCode(err) == codeGameDisabled {
+					return nil, statusError(err)
+				}
 				return nil, err
 			}
-			return alignAuthByUserID(items, func(k int) string { return expected[lot[k]] })
+			return align(items,
+				func(item batchItem) string { return statusKey(item.UserID, item.SessionID) },
+				func(k int) string { return statusKey(list[k].UserID, list[k].SessionID) })
 		},
 		done: func(i int, item batchItem, err error) {
 			switch {
 			case err != nil:
 				results[i].Err = err
 			case item.ErrorCode != "":
-				results[i].Err = c.playerError(item.ErrorCode, item.ErrorMessage, tokens[i])
+				results[i].Err = statusError(c.playerError(item.ErrorCode, item.ErrorMessage, ""))
 			default:
-				results[i].UserID, results[i].Err = decodeUserID(item.Data)
+				results[i].PlayerInfo, results[i].Err = decodeStatus(item.Data)
 			}
+			results[i].UserID = players[i].UserID
 		},
-	}.run(len(tokens))
-}
-
-func (c *HTTPUserAuthClient) readBatch(ctx context.Context, gameCode string, results []PlayerResult) {
-	failed := false
-	userIDs := make([]string, len(results))
-	for i, r := range results {
-		failed = failed || r.Err != nil
-		userIDs[i] = r.UserID
-	}
-	if failed {
-		for i := range results {
-			if results[i].Err == nil {
-				results[i] = PlayerResult{Err: newServiceError(codeNotProcessed)}
-			}
-		}
-		return
-	}
-	// Hai phiên có thể cùng một người chơi.
-	ids, at := unique(userIDs)
-	read := make([]PlayerResult, len(ids))
-	batchRun{
-		read: true,
-		send: func(lot []int) ([]batchItem, error) {
-			list := make([]string, len(lot))
-			for k, i := range lot {
-				list[k] = ids[i]
-			}
-			path := batchDataPath + url.PathEscape(gameCode) + "?" + url.Values{"user_ids": {strings.Join(list, ",")}}.Encode()
-			items, err := c.batchCall(ctx, http.MethodGet, path, nil, len(lot))
-			if err != nil {
-				return nil, err
-			}
-			return alignByUserID(items, func(k int) string { return list[k] })
-		},
-		done: func(i int, item batchItem, err error) {
-			switch {
-			case err != nil:
-				read[i].Err = err
-			case item.ErrorCode != "":
-				read[i].Err = newServiceError(item.ErrorCode)
-			default:
-				read[i].PlayerInfo, read[i].Err = decodeSnapshot(item.Data)
-			}
-			read[i].UserID = ids[i]
-		},
-	}.run(len(ids))
-	for i, k := range at {
-		results[i] = read[k]
-	}
+	}.run(len(players))
 }
 
 // SaveUserData ghi user_data, một người dùng API đơn, nhiều người dùng API nhiều.
@@ -347,14 +267,16 @@ func (c *HTTPUserAuthClient) SaveUserData(ctx context.Context, gameCode string, 
 
 func (c *HTTPUserAuthClient) saveOne(ctx context.Context, gameCode string, u UserDataUpdate) error {
 	body, err := json.Marshal(struct {
+		UserID   string          `json:"user_id"`
+		GameCode string          `json:"game_code"`
 		UserData json.RawMessage `json:"user_data"`
 		Version  int64           `json:"version"`
-	}{u.UserData, u.Version})
+	}{u.UserID, gameCode, u.UserData, u.Version})
 	if err != nil {
 		return fmt.Errorf("%w: encode request", ErrAuthUnavailable)
 	}
 	// Phản hồi lỗi version kèm bản hiện tại nên cũng cần giới hạn như đọc.
-	_, err = c.call(ctx, http.MethodPut, userDataPath(u.UserID, gameCode), body, c.maxBytes, "")
+	_, err = c.call(ctx, http.MethodPut, c.urls.Data, body, c.maxBytes, "")
 	return err
 }
 
@@ -370,7 +292,7 @@ func (c *HTTPUserAuthClient) saveBatch(ctx context.Context, gameCode string, ite
 		encoded[i] = raw
 		valid = append(valid, i)
 	}
-	// Chừa chỗ cho khung {"items":[...]} và dấu phẩy.
+	// Chừa chỗ cho khung {"game_code":...,"items":[...]} và dấu phẩy.
 	const overhead = 1 << 10
 	batchRun{
 		fits: func(lot []int, next int) bool {
@@ -386,16 +308,17 @@ func (c *HTTPUserAuthClient) saveBatch(ctx context.Context, gameCode string, ite
 				list[k] = encoded[valid[i]]
 			}
 			body, err := json.Marshal(struct {
-				Items []json.RawMessage `json:"items"`
-			}{list})
+				GameCode string            `json:"game_code"`
+				Items    []json.RawMessage `json:"items"`
+			}{gameCode, list})
 			if err != nil {
 				return nil, fmt.Errorf("%w: encode request", ErrAuthUnavailable)
 			}
-			results, err := c.batchCall(ctx, http.MethodPut, batchDataPath+url.PathEscape(gameCode), body, len(lot))
+			results, err := c.batchCall(ctx, http.MethodPut, c.urls.BatchData, body, len(lot))
 			if err != nil {
 				return nil, err
 			}
-			return alignByUserID(results, func(k int) string { return items[valid[lot[k]]].UserID })
+			return align(results, itemUserID, func(k int) string { return items[valid[lot[k]]].UserID })
 		},
 		done: func(i int, item batchItem, err error) {
 			switch {

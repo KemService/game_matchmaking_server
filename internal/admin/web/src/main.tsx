@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  Boxes, Clock, Gamepad2, KeyRound, LayoutDashboard, ScrollText, Server, Settings, UserCog, UserRound, Users,
+  Boxes, Clock, Plug, Gamepad2, KeyRound, LayoutDashboard, ScrollText, Server, Settings, UserCog, UserRound, Users,
 } from 'lucide-react'
 import { api } from './api/client'
 import type { AdminUser } from './api/types'
@@ -19,6 +19,7 @@ import { PendingApproval } from './pages/PendingApproval'
 import { Profile } from './pages/Profile'
 import { Register } from './pages/Register'
 import { Servers } from './pages/Servers'
+import { UserService } from './pages/UserService'
 import { Link, navigate, useLocation } from './router'
 import './styles.css'
 
@@ -40,6 +41,7 @@ function routeContent(path: string, onProfileSaved: () => void) {
   }
   if (path === '/servers' || path === '/monitoring') return <Servers />
   if (path === '/audit-logs') return <AuditLogs />
+  if (path === '/user-service') return <UserService />
   if (path === '/admin-users') return <AdminUsers key="all" pendingOnly={false} />
   if (path === '/admin-users/pending') return <AdminUsers key="pending" pendingOnly />
   if (path === '/account/profile') return <Profile onSaved={onProfileSaved} />
@@ -63,6 +65,7 @@ function navGroups(user: AdminUser): NavGroup[] {
         { to: '/games', label: 'Games', icon: Gamepad2 },
         { to: '/servers', label: 'Game Servers', icon: Server },
         { to: '/audit-logs', label: 'Audit Log', icon: ScrollText },
+        { to: '/user-service', label: 'User Service', icon: Plug },
       ],
     },
     ...(isRoot(user) ? [{

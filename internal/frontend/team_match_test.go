@@ -63,6 +63,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 				t.Log(err)
 			}
 		})
+		authenticate(t, ctx, ws, "")
 		return ws
 	}
 	send := func(ws *websocket.Conn, m map[string]any) {

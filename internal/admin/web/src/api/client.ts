@@ -9,6 +9,8 @@ import type {
   PingResponse,
   RegistrationKey,
   RegistrationKeyCreated,
+  UserServiceConfig,
+  UserServiceHealth,
 } from './types'
 
 export class ApiError extends Error {
@@ -138,6 +140,8 @@ export const api = {
     request<void>(CHANGE_PASSWORD_PATH, { method: 'POST', body: { current_password, new_password } }),
 
   overview: (signal?: AbortSignal) => request<Overview>(`${base}/overview`, { signal }),
+  userService: (signal?: AbortSignal) => request<UserServiceConfig>(`${base}/user-service`, { signal }),
+  checkUserService: () => request<UserServiceHealth>(`${base}/user-service/check`, { method: 'POST' }),
   gameServerAPIAddress: (signal?: AbortSignal) =>
     request<{ base_url: string }>(`${base}/servers/api-address`, { signal }),
 

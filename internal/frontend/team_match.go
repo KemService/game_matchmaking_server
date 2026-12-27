@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
@@ -17,17 +16,14 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// teamMatch is the connection-local membership. Credentials stay with the
-// frontend that authenticated the member.
+// teamMatch is the connection-local membership.
 type teamMatch struct {
 	roomID, game, session, user string
-	// token đổi khi client gửi token mới, được goroutine tìm trận đọc.
-	token                              atomic.Pointer[string]
-	data                               json.RawMessage
-	mu                                 sync.Mutex
-	observed                           uint64
-	active                             *activeTicket
-	started                            bool
+	data                        json.RawMessage
+	mu                          sync.Mutex
+	observed                    uint64
+	active                      *activeTicket
+	started                     bool
 }
 
 type teamMatchMember struct {
@@ -232,7 +228,7 @@ func (c *conn) teamMatchError(err error) {
 }
 
 func (c *conn) handleTeamMatch(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "invite_code", "ready_id", "member_id") || msg.GameID == "" || len(msg.GameID) > 128 {
+	if !fieldsAreStrings(fields, "game_id", "mode", "region", "invite_code", "ready_id", "member_id") || msg.GameID == "" || len(msg.GameID) > 128 {
 		c.teamMatchError(teamMatchFailure(CodeInvalidRequest))
 		return
 	}
@@ -380,29 +376,13 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 	if err != nil {
 		return err
 	}
-	token := c.accessToken
-	if token == "" {
-		token = msg.Token
-	}
-	info := auth.PlayerInfo{UserID: c.userID, UserData: msg.UserData}
-	if c.server.opts.AuthEnabled {
-		if c.server.auth == nil || token == "" {
-			return teamMatchFailure(CodeInvalidToken)
-		}
-		verified, err := c.server.auth.VerifyPlayer(ctx, token, game.GameCode, false)
-		if err != nil {
-			c.sendAuthError(err)
-			return nil
-		}
-		// user_data chỉ được đọc khi bắt đầu tìm trận.
-		info.UserID, info.UserData = verified.UserID, nil
-	} else if msg.hasUserData {
+	info := auth.PlayerInfo{UserID: c.userID}
+	// Khi xác thực, user_data chỉ được đọc từ user_service lúc bắt đầu tìm trận.
+	if !c.server.opts.AuthEnabled && msg.hasUserData {
 		if _, ok := userDataObject(msg.UserData); !ok {
 			return teamMatchFailure(CodeInvalidRequest)
 		}
-	}
-	if info.UserID == "" {
-		return teamMatchFailure(CodeInvalidToken)
+		info.UserData = msg.UserData
 	}
 	_, allowed, err := c.server.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(info.UserID, time.Now().Unix()), c.server.opts.RateLimitUserPerMin)
 	if err != nil {
@@ -449,10 +429,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 	if err != nil {
 		return err
 	}
-	team.token.Store(&token)
 	team.user, team.data = info.UserID, info.UserData
-	c.accessToken, c.userID = token, info.UserID
-	c.authenticated.Store(true)
 	c.teamMatch.Store(team)
 	go team.watch(c)
 	if creating {
@@ -566,8 +543,18 @@ func (t *teamMatch) sync(ctx context.Context, c *conn) error {
 			if err := t.prepare(ctx, c, room, seat); err != nil {
 				code := CodeInternalError
 				var failure teamMatchFailure
-				if errors.As(err, &failure) {
+				rejected, _ := rejectionCode(err)
+				switch {
+				case errors.As(err, &failure):
 					code = string(failure)
+				case rejected == CodeGameDisabled:
+					code = rejected
+				case rejected != "":
+					code = "TEAM_MATCH_CONDITIONS_NOT_MET"
+				}
+				// Báo cho cả đội trước, rồi mới ngắt người bị từ chối.
+				if disconnects(rejected) {
+					defer func() { go c.reject(rejected) }()
 				}
 				reportCtx, cancel := opContext()
 				defer cancel()

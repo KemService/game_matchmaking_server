@@ -11,7 +11,28 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/KemNetServices/game_matchmaking_server/internal/config"
 )
+
+const (
+	authPath        = "/internal/users/authenticate"
+	statusPath      = "/internal/users/status"
+	batchStatusPath = "/internal/users/status/batch"
+	dataPath        = "/internal/users/data"
+	batchDataPath   = "/internal/users/data/batch"
+)
+
+func testURLs(base string) config.UserServiceURLs {
+	return config.UserServiceURLs{
+		Authenticate: base + authPath,
+		Status:       base + statusPath,
+		BatchStatus:  base + batchStatusPath,
+		Data:         base + dataPath,
+		BatchData:    base + batchDataPath,
+		Healthz:      base + "/healthz",
+	}
+}
 
 func ok(data string) string {
 	return `{"success":true,"error_code":"","error_message":"","data":` + data + `}`
@@ -25,7 +46,7 @@ func newTestClient(t *testing.T, limit int, handler http.HandlerFunc) *HTTPUserA
 	t.Helper()
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	c, err := NewHTTPUserAuthClient(srv.URL, 5*time.Second, "key", limit)
+	c, err := NewHTTPUserAuthClient(testURLs(srv.URL), 5*time.Second, "key", limit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,71 +68,85 @@ func TestAuthenticate(t *testing.T) {
 		want   error
 		code   string
 	}{
-		{"valid", 200, ok(`{"user_id":"p"}`), nil, ""},
-		{"missing ID", 200, ok(`{}`), ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
+		{"valid", 200, ok(`{"user_id":"p","session_id":"s"}`), nil, ""},
+		{"missing ID", 200, ok(`{"session_id":"s"}`), ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
+		{"missing session", 200, ok(`{"user_id":"p"}`), ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
 		{"old", 200, `{"valid":true,"user_id":"p"}`, ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
 		{"invalid", 403, failed("INVALID_TOKEN"), ErrInvalidToken, "INVALID_TOKEN"},
 		{"banned", 403, failed("USER_BANNED"), ErrUserBanned, "USER_BANNED"},
 		{"service", 401, failed("UNAUTHORIZED"), ErrAuthUnavailable, "UNAUTHORIZED"},
-		{"disabled game", 403, failed("GAME_DISABLED"), ErrAuthUnavailable, "GAME_DISABLED"},
 		{"mismatch", 200, failed("INVALID_TOKEN"), ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
-		{"success with code", 200, `{"success":true,"error_code":"OK","error_message":"","data":{"user_id":"p"}}`, ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
+		{"success with code", 200, `{"success":true,"error_code":"OK","error_message":"","data":{"user_id":"p","session_id":"s"}}`, ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
 		{"bad JSON", 500, `{`, ErrAuthUnavailable, "SERVICE_UNAVAILABLE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newTestClient(t, 0, func(w http.ResponseWriter, r *http.Request) {
 				var body map[string]any
-				if r.Method != "POST" || r.URL.Path != HTTPAuthPath || r.Header.Get("Authorization") != "Bearer key" ||
-					json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 2 || body["access_token"] != "player" || body["game_code"] != "game" {
+				// Không gửi game_code: chỉ còn access_token.
+				if r.Method != "POST" || r.URL.Path != authPath || r.Header.Get("Authorization") != "Bearer key" ||
+					json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 1 || body["access_token"] != "player" {
 					t.Error("incorrect auth request")
 				}
 				write(t, w, tc.status, tc.body)
 			})
-			info, err := c.VerifyPlayer(t.Context(), "player", "game", false)
+			player, err := c.Authenticate(t.Context(), "player")
 			if !errors.Is(err, tc.want) || (err != nil && ErrorCode(err) != tc.code) {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if err == nil && (info.UserID != "p" || info.UserData != nil || info.DataVersion != nil) {
+			if err == nil && player != (Identity{"p", "s"}) {
 				t.Error("incorrect identity")
 			}
 		})
 	}
 }
 
-func TestVerifyPlayerReadsData(t *testing.T) {
-	var snapshot string
+func TestCheckStatus(t *testing.T) {
+	var status int
+	var body string
 	c := newTestClient(t, 0, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == HTTPAuthPath {
-			write(t, w, 200, ok(`{"user_id":"p"}`))
-			return
+		var req map[string]any
+		if r.Method != "POST" || r.URL.Path != statusPath || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer key" ||
+			json.NewDecoder(r.Body).Decode(&req) != nil || len(req) != 4 || req["user_id"] != "p" || req["session_id"] != "s" ||
+			req["game_code"] != "game" || req["read_user_data"] != true {
+			t.Error("incorrect status request")
 		}
-		if r.Method != "GET" || r.URL.Path != "/internal/users/p/data/game" || r.Header.Get("Authorization") != "Bearer key" {
-			t.Error("incorrect data request")
-		}
-		write(t, w, 200, ok(snapshot))
+		write(t, w, status, body)
 	})
-	snapshot = `{"user_data":{"mmr":42},"version":0}`
-	info, err := c.VerifyPlayer(t.Context(), "player", "game", true)
+	check := func() (PlayerInfo, error) { return c.CheckStatus(t.Context(), Identity{"p", "s"}, "game") }
+
+	status, body = 200, ok(`{"user_id":"p","session_id":"s","user_data":{"mmr":42},"user_data_version":0}`)
+	info, err := check()
 	if err != nil || info.UserID != "p" || MMRFromUserData(info.UserData) != 42 || info.DataVersion == nil || *info.DataVersion != 0 {
 		t.Fatalf("unexpected result: %v", err)
 	}
-	for _, bad := range []string{`{"user_data":{}}`, `{"version":1}`, `{"user_data":[],"version":1}`} {
-		snapshot = bad
-		if _, err := c.VerifyPlayer(t.Context(), "player", "game", true); !errors.Is(err, ErrAuthUnavailable) {
+	for _, bad := range []string{`{"user_data":{}}`, `{"user_data_version":1}`, `{"user_data":[],"user_data_version":1}`} {
+		body = ok(bad)
+		if _, err := check(); !errors.Is(err, ErrAuthUnavailable) {
 			t.Fatalf("%s accepted", bad)
+		}
+	}
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   error
+	}{
+		{403, "INVALID_TOKEN", ErrInvalidToken},
+		{403, "USER_BANNED", ErrUserBanned},
+		{403, "ACCOUNT_ARCHIVED", ErrAccountRemoved},
+		{404, "NOT_FOUND", ErrAccountRemoved},
+		{403, "GAME_DISABLED", ErrGameDisabled},
+		{500, "INTERNAL_ERROR", ErrAuthUnavailable},
+	} {
+		status, body = tc.status, failed(tc.code)
+		if _, err := check(); !errors.Is(err, tc.want) || ErrorCode(err) != tc.code {
+			t.Fatalf("%s: %v", tc.code, err)
 		}
 	}
 }
 
 func TestResponseLimit(t *testing.T) {
-	large := ok(`{"user_data":{"v":"` + strings.Repeat("a", 1<<20) + `"},"version":3}`)
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == HTTPAuthPath {
-			write(t, w, 200, ok(`{"user_id":"p"}`))
-			return
-		}
-		write(t, w, 200, large)
-	}
+	large := ok(`{"user_data":{"v":"` + strings.Repeat("a", 1<<20) + `"},"user_data_version":3}`)
+	handler := func(w http.ResponseWriter, _ *http.Request) { write(t, w, 200, large) }
 	for _, tc := range []struct {
 		name  string
 		limit int
@@ -122,7 +157,7 @@ func TestResponseLimit(t *testing.T) {
 		{"too small", len(large) - 1, ErrAuthUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			info, err := newTestClient(t, tc.limit, handler).VerifyPlayer(t.Context(), "player", "game", true)
+			info, err := newTestClient(t, tc.limit, handler).CheckStatus(t.Context(), Identity{"p", "s"}, "game")
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -133,7 +168,7 @@ func TestResponseLimit(t *testing.T) {
 	}
 }
 
-// fakeAccounts giả lập API nhiều: token "t<id>" là người chơi "<id>".
+// fakeAccounts giả lập API nhiều: người chơi "<id>" có phiên "s<id>".
 type fakeAccounts struct {
 	t     *testing.T
 	limit int
@@ -156,48 +191,43 @@ func (f *fakeAccounts) item(userID, data string) map[string]any {
 
 func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Tokens []string         `json:"access_tokens"`
-		Items  []UserDataUpdate `json:"items"`
+		GameCode string `json:"game_code"`
+		Items    []struct {
+			UserID    string `json:"user_id"`
+			SessionID string `json:"session_id"`
+		} `json:"items"`
+		ReadUserData bool `json:"read_user_data"`
 	}
-	if r.Method != "GET" {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			f.t.Error(err)
-		}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		f.t.Error(err)
 	}
-	var ids []string
 	kind := r.Method
-	switch kind {
-	case "POST":
-		for _, token := range req.Tokens {
-			ids = append(ids, strings.TrimPrefix(token, "t"))
-		}
-	case "GET":
-		ids = strings.Split(r.URL.Query().Get("user_ids"), ",")
-	case "PUT":
-		for _, item := range req.Items {
-			ids = append(ids, item.UserID)
-		}
+	if kind == "POST" && (r.URL.Path != batchStatusPath || req.GameCode != "game" || !req.ReadUserData) {
+		f.t.Error("incorrect batch status request")
 	}
-	f.lots[kind] = append(f.lots[kind], len(ids))
-	items := make([]map[string]any, 0, len(ids))
-	for i, id := range ids {
+	if kind == "PUT" && (r.URL.Path != batchDataPath || req.GameCode != "game") {
+		f.t.Error("incorrect batch save request")
+	}
+	f.lots[kind] = append(f.lots[kind], len(req.Items))
+	items := make([]map[string]any, 0, len(req.Items))
+	for i, sent := range req.Items {
+		id := sent.UserID
+		var item map[string]any
 		switch {
 		case i >= f.limit:
-			items = append(items, map[string]any{"user_id": id, "success": false, "error_code": codeBatchLimit, "error_message": "", "data": nil})
+			item = map[string]any{"user_id": id, "success": false, "error_code": codeBatchLimit, "error_message": "", "data": nil}
 		case kind == "POST":
-			items = append(items, f.item(id, fmt.Sprintf(`{"user_id":%q}`, id)))
+			item = f.item(id, `{"user_data":{"id":"`+id+`"},"user_data_version":2}`)
 		default:
-			item := f.item(id, `{"user_data":{"id":"`+id+`"},"version":2}`)
-			if kind == "PUT" && item["success"] == true {
+			item = f.item(id, `{"user_data":{},"version":2}`)
+			if item["success"] == true {
 				f.saved = append(f.saved, id)
 			}
-			items = append(items, item)
 		}
-	}
-	if kind == "POST" {
-		for _, item := range items {
-			delete(item, "user_id")
+		if kind == "POST" {
+			item["session_id"] = sent.SessionID
 		}
+		items = append(items, item)
 	}
 	if f.reverse {
 		slices.Reverse(items)
@@ -209,12 +239,12 @@ func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	write(f.t, w, 200, ok(string(data)))
 }
 
-func players(n int) (ids []string, tokens []PlayerToken) {
+func players(n int) (ids []string, identities []Identity) {
 	for i := range n {
 		ids = append(ids, fmt.Sprint(i))
-		tokens = append(tokens, PlayerToken{UserID: ids[i], AccessToken: "t" + ids[i]})
+		identities = append(identities, Identity{UserID: ids[i], SessionID: "s" + ids[i]})
 	}
-	return ids, tokens
+	return ids, identities
 }
 
 func newFake(t *testing.T, limit int) (*fakeAccounts, *HTTPUserAuthClient) {
@@ -222,7 +252,7 @@ func newFake(t *testing.T, limit int) (*fakeAccounts, *HTTPUserAuthClient) {
 	return f, newTestClient(t, 0, f.ServeHTTP)
 }
 
-func TestVerifyPlayersBatch(t *testing.T) {
+func TestCheckStatusesBatch(t *testing.T) {
 	for _, tc := range []struct {
 		limit   int
 		reverse bool
@@ -236,48 +266,51 @@ func TestVerifyPlayersBatch(t *testing.T) {
 	} {
 		f, c := newFake(t, tc.limit)
 		f.reverse = tc.reverse
-		ids, tokens := players(21)
-		// Token trùng chỉ gửi một lần.
-		results := c.VerifyPlayers(t.Context(), append(tokens, tokens[0]), "game")
+		ids, identities := players(21)
+		// Người trùng chỉ gửi một lần.
+		results := c.CheckStatuses(t.Context(), append(identities, identities[0]), "game")
 		for i, id := range append(ids, "0") {
 			r := results[i]
 			if r.Err != nil || r.UserID != id || string(r.UserData) != `{"id":"`+id+`"}` || r.DataVersion == nil || *r.DataVersion != 2 {
 				t.Fatalf("player %d: %v", i, r.Err)
 			}
 		}
-		if !slices.Equal(f.lots["POST"], tc.lots) || !slices.Equal(f.lots["GET"], tc.lots) {
+		if !slices.Equal(f.lots["POST"], tc.lots) {
 			t.Fatalf("lots = %v", f.lots)
 		}
 	}
 }
 
-func TestVerifyPlayersErrors(t *testing.T) {
+func TestCheckStatusesErrors(t *testing.T) {
 	f, c := newFake(t, maxBatch)
-	_, tokens := players(3)
+	_, identities := players(4)
 
 	// INTERNAL_ERROR được thử lại một lần.
 	f.errors["1"] = []string{"INTERNAL_ERROR"}
-	for _, r := range c.VerifyPlayers(t.Context(), tokens, "game") {
+	for _, r := range c.CheckStatuses(t.Context(), identities, "game") {
 		if r.Err != nil {
 			t.Fatal(r.Err)
 		}
 	}
-	if !slices.Equal(f.lots["POST"], []int{3, 1}) {
+	if !slices.Equal(f.lots["POST"], []int{4, 1}) {
 		t.Fatalf("lots = %v", f.lots)
 	}
 
-	// Một người không xác thực được thì không đọc dữ liệu của ai.
-	clear(f.lots)
-	f.errors["1"] = []string{"USER_BANNED"}
-	results := c.VerifyPlayers(t.Context(), tokens, "game")
-	if !errors.Is(results[1].Err, ErrUserBanned) || ErrorCode(results[0].Err) != codeNotProcessed || len(f.lots["GET"]) != 0 {
-		t.Fatalf("unexpected results: %v, lots %v", results[1].Err, f.lots)
+	// Lỗi của một người không ảnh hưởng người khác.
+	f.errors["0"] = []string{"USER_BANNED"}
+	f.errors["1"] = []string{"INVALID_TOKEN"}
+	f.errors["2"] = []string{"ACCOUNT_ARCHIVED"}
+	results := c.CheckStatuses(t.Context(), identities, "game")
+	for i, want := range []error{ErrUserBanned, ErrInvalidToken, ErrAccountRemoved, nil} {
+		if !errors.Is(results[i].Err, want) || results[i].UserID != identities[i].UserID {
+			t.Fatalf("player %d: %v", i, results[i].Err)
+		}
 	}
 
 	// Không phần tử nào được xử lý thì dừng.
 	clear(f.lots)
 	f.limit = 0
-	for _, r := range c.VerifyPlayers(t.Context(), tokens, "game") {
+	for _, r := range c.CheckStatuses(t.Context(), identities, "game") {
 		if ErrorCode(r.Err) != codeBatchLimit {
 			t.Fatalf("unexpected error: %v", r.Err)
 		}
@@ -287,15 +320,16 @@ func TestVerifyPlayersErrors(t *testing.T) {
 	}
 }
 
-// Token của người khác không được tính là của người được mong đợi.
-func TestVerifyPlayersIdentityMismatch(t *testing.T) {
-	f, c := newFake(t, maxBatch)
-	f.reverse = true
-	_, tokens := players(3)
-	tokens[1].AccessToken = "t9"
-	results := c.VerifyPlayers(t.Context(), tokens, "game")
-	if ErrorCode(results[1].Err) != codeIdentityMismatch || ErrorCode(results[0].Err) != codeNotProcessed || len(f.lots["GET"]) != 0 {
-		t.Fatalf("unexpected results: %v, lots %v", results[1].Err, f.lots)
+// Sai game_code không được coi là người chơi đã bị xóa.
+func TestCheckStatusesRequestError(t *testing.T) {
+	for code, want := range map[string]error{"NOT_FOUND": ErrAuthUnavailable, "GAME_DISABLED": ErrGameDisabled} {
+		c := newTestClient(t, 0, func(w http.ResponseWriter, _ *http.Request) { write(t, w, 404, failed(code)) })
+		_, identities := players(2)
+		for _, r := range c.CheckStatuses(t.Context(), identities, "game") {
+			if !errors.Is(r.Err, want) || errors.Is(r.Err, ErrAccountRemoved) {
+				t.Fatalf("%s: %v", code, r.Err)
+			}
+		}
 	}
 }
 
@@ -341,7 +375,9 @@ func TestSaveUserDataSplitsBySize(t *testing.T) {
 
 func TestSaveOneUser(t *testing.T) {
 	c := newTestClient(t, 0, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "PUT" || r.URL.Path != "/internal/users/p/data/game" {
+		var req map[string]any
+		if r.Method != "PUT" || r.URL.Path != dataPath || json.NewDecoder(r.Body).Decode(&req) != nil ||
+			req["user_id"] != "p" || req["game_code"] != "game" || req["version"] != float64(0) {
 			t.Error("incorrect save request")
 		}
 		write(t, w, 409, `{"success":false,"error_code":"DATA_CONFLICT","error_message":"","data":{"user_data":{},"version":4}}`)
@@ -349,5 +385,15 @@ func TestSaveOneUser(t *testing.T) {
 	errs := c.SaveUserData(t.Context(), "game", []UserDataUpdate{{UserID: "p", UserData: json.RawMessage(`{}`)}})
 	if len(errs) != 1 || ErrorCode(errs[0]) != "DATA_CONFLICT" {
 		t.Fatalf("errors = %v", errs)
+	}
+}
+
+func TestInvalidServiceURL(t *testing.T) {
+	for _, bad := range []string{"", "host/path", "ftp://host", "http://user@host", "http://host?a=1", "http://host#x"} {
+		urls := testURLs("http://host")
+		urls.Data = bad
+		if _, err := NewHTTPUserAuthClient(urls, 0, "key", 0); err == nil || !strings.HasPrefix(err.Error(), "USER_SERVICE_DATA_URL ") {
+			t.Fatalf("%q: %v", bad, err)
+		}
 	}
 }

@@ -11,7 +11,6 @@ Replace the invite code; the old one stops working at once.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
-| `token` | string | No | A new access token, to [refresh](../../authentication.md#refreshing-the-token) |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -75,4 +74,4 @@ Failure:
 | `TEAM_MATCH_LEADER_REQUIRED` | You are not the leader |
 | `TEAM_MATCH_UNAVAILABLE` | You are not in a team of this game |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

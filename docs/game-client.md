@@ -9,20 +9,21 @@ A Game Client talks to Matchmaking over a WebSocket ([`mm.v1`](game-client/proto
 With `AUTH_MODE=disabled` and a `duel` mode, run two clients:
 
 1. Connect to `ws://127.0.0.1:8080/ws/matchmaking` with subprotocol `mm.v1`.
-2. Send [`find_solo_match`](game-client/protocol/commands/find_solo_match.md) (opcode `0x40`):
+2. Send [`authenticate`](game-client/protocol/commands/authenticate.md) (opcode `0x32`) with `{"request_id":1,"data":{}}`.
+3. Send [`find_solo_match`](game-client/protocol/commands/find_solo_match.md) (opcode `0x40`):
 
    ```json
-   {"request_id":1,"data":{"game_id":"<game_id>","mode":"duel","user_data":{"mmr":1200}}}
+   {"request_id":2,"data":{"game_id":"<game_id>","mode":"duel","user_data":{"mmr":1200}}}
    ```
 
-3. Receive [`queued`](game-client/protocol/events/queued.md) and the Response:
+4. Receive [`queued`](game-client/protocol/events/queued.md) and the Response:
 
    ```json
    {"data":{"ticket_id":"tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW","game_id":"<game_id>","mode":"duel","region":"ap-southeast","max_wait_sec":60,"queued_at":1797825600}}
    ```
 
-4. When both clients are queued, receive [`match_found`](game-client/protocol/events/match_found.md).
-5. [Join the game](game-client/joining-a-game.md) with `server_host`, `server_port` and `join_token`.
+5. When both clients are queued, receive [`match_found`](game-client/protocol/events/match_found.md).
+6. [Join the game](game-client/joining-a-game.md) with `server_host`, `server_port` and `join_token`.
 
 A code sample for building frames is in the [protocol page](game-client/protocol/README.md#frame). A registered Game Logic Server is required, otherwise the search ends with `NO_SERVER_AVAILABLE`.
 
@@ -39,7 +40,7 @@ A connection is in at most one of these at a time, and a player has at most one 
 ## Guides
 
 - [Connection](game-client/connection.md): URL, limits, disconnects, reconnecting
-- [Authentication](game-client/authentication.md): access tokens and refresh
+- [Authentication](game-client/authentication.md): `authenticate` and status checks
 - [Invite codes](game-client/invite-codes.md)
 - [Joining a game](game-client/joining-a-game.md)
 
@@ -54,5 +55,5 @@ A connection is in at most one of these at a time, and a player has at most one 
 - [ ] Replace team and room views with each full update; do not patch.
 - [ ] Handle `match_failed`, `canceled` and every `*_left` event.
 - [ ] Reconnect with backoff after close code `1001`; queue or room membership is not restored.
-- [ ] Refresh the access token before it expires.
+- [ ] Send `authenticate` first, and reconnect with a fresh access token after `1008`.
 - [ ] Never log access tokens or `join_token`.

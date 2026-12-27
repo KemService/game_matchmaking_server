@@ -57,7 +57,7 @@ Events: [`custom_match_updated`](protocol/events/custom_match_updated.md), [`cus
 
 `start_custom_match` always opens a ready check. All humans, host included, must accept. Expiry, a decline or a lost member returns the room to `waiting`.
 
-In `starting`, the server re-verifies every human and reads their data (with authentication enabled). If anyone fails (banned, expired token, User Service error), everyone gets `custom_match_start_failed`. `match_found` for a room carries `custom_match_id` instead of `ticket_id`.
+In `starting`, the server checks every human's status and reads their data (with authentication enabled). If anyone fails (banned, signed out, User Service error), the others get `custom_match_start_failed`. A refused player is removed from the room and [disconnected](authentication.md#status-checks). `match_found` for a room carries `custom_match_id` instead of `ticket_id`.
 
 ## After the match
 

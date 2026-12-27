@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
@@ -51,8 +52,6 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 		if index < 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_UNAVAILABLE")
 		}
-		// Lúc cấp trận dùng token mới nhất thành viên đã gửi.
-		r.Members[index].AccessToken = c.accessToken
 		if err := c.server.finishCustomMatch(ctx, r); err != nil {
 			return customMatchChange{}, err
 		}
@@ -226,34 +225,35 @@ func (c *conn) disconnectCustomMatch() {
 
 const customMatchStartFailedMessage = "custom match could not be started"
 
-// loadPlayerData xác thực lại mọi người chơi thật và gắn user_data; players cùng thứ tự với members.
-func (s *Server) loadPlayerData(ctx context.Context, gameCode string, members []customMatchMember, players []director.AllocatePlayer) error {
+// loadPlayerData kiểm tra trạng thái mọi người chơi thật và gắn user_data; players cùng
+// thứ tự với members. rejected là mã lỗi của những người phải bị ngắt kết nối.
+func (s *Server) loadPlayerData(ctx context.Context, gameCode string, members []customMatchMember, players []director.AllocatePlayer) (rejected map[string]string, err error) {
 	if s.auth == nil {
-		return errors.New("player verification is not available")
+		return nil, errors.New("player verification is not available")
 	}
-	var tokens []auth.PlayerToken
+	var identities []auth.Identity
 	var humans []int
 	for i, member := range members {
 		if !member.Bot {
-			tokens = append(tokens, auth.PlayerToken{UserID: member.ID, AccessToken: member.AccessToken})
+			identities = append(identities, auth.Identity{UserID: member.ID, SessionID: member.AuthSession})
 			humans = append(humans, i)
 		}
 	}
+	rejected = map[string]string{}
 	var errs []error
-	for k, result := range s.auth.VerifyPlayers(ctx, tokens, gameCode) {
+	for k, result := range s.auth.CheckStatuses(ctx, identities, gameCode) {
 		member := members[humans[k]]
-		err := result.Err
-		if err == nil && result.UserID != member.ID {
-			err = errors.New("verified identity does not match room member")
-		}
-		if err != nil {
-			s.logger.Warn("verify custom match player failed", "user_id", member.ID, "error_code", auth.ErrorCode(err))
-			errs = append(errs, err)
+		if result.Err != nil {
+			s.logger.Warn("check custom match player failed", "user_id", member.ID, "error_code", auth.ErrorCode(result.Err))
+			if code, _ := rejectionCode(result.Err); disconnects(code) {
+				rejected[member.ID] = code
+			}
+			errs = append(errs, result.Err)
 			continue
 		}
 		players[humans[k]].UserData, players[humans[k]].DataVersion = result.UserData, result.DataVersion
 	}
-	return errors.Join(errs...)
+	return rejected, errors.Join(errs...)
 }
 
 func (s *Server) allocateCustomMatch(game string, room customMatch) {
@@ -285,16 +285,17 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 		allocationErr = errors.New("custom match roster has no human host")
 	}
 	var gameCode string
+	var rejected map[string]string
 	if allocationErr == nil && s.opts.AuthEnabled {
 		if current, ok := s.cache.Game(game); ok {
 			// Game không khai game_code thì dùng game_id, giống lúc xác thực.
 			gameCode = cmp.Or(current.GameCode, current.GameID)
-			allocationErr = s.loadPlayerData(ctx, gameCode, room.Members, players)
+			rejected, allocationErr = s.loadPlayerData(ctx, gameCode, room.Members, players)
 		} else {
 			allocationErr = errors.New("game is not available")
 		}
 		if allocationErr != nil {
-			s.logger.Warn("verify custom match players failed", "custom_match_id", room.ID, "error", allocationErr.Error())
+			s.logger.Warn("check custom match players failed", "custom_match_id", room.ID, "error", allocationErr.Error())
 		}
 	}
 	if allocationErr == nil {
@@ -318,6 +319,13 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 				change.release = current.Members
 			} else {
 				current.resetReady()
+				for i := len(current.Members) - 1; i >= 0; i-- {
+					if code := rejected[current.Members[i].ID]; code != "" {
+						removed := current.remove(i, strings.ToLower(code))
+						change.events = append(change.events, removed.events...)
+						change.release = append(change.release, removed.release...)
+					}
+				}
 			}
 			for _, m := range current.Members {
 				if !m.Bot {

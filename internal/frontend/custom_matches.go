@@ -28,8 +28,9 @@ type customMatchMember struct {
 	Ready   bool   `json:"ready"`
 	// Away là người chưa quay lại phòng sau trận.
 	Away bool `json:"away"`
-	// AccessToken dùng để đọc user_data lúc cấp trận; không gửi cho client, không ghi log.
-	AccessToken string `json:"access_token,omitempty"`
+	// AuthSession là session_id của user_service, dùng kiểm tra trạng thái lúc cấp trận;
+	// không gửi cho client.
+	AuthSession string `json:"auth_session,omitempty"`
 	// UserData do người chơi gửi khi không xác thực; chỉ đi vào Accept.
 	UserData json.RawMessage `json:"user_data,omitempty"`
 }
@@ -150,7 +151,7 @@ func (s *Server) changeCustomMatch(ctx context.Context, game, claimUser string, 
 				members := slices.Clone(room.Members)
 				for i := range members {
 					members[i].Session = ""
-					members[i].AccessToken = ""
+					members[i].AuthSession = ""
 					members[i].UserData = nil
 				}
 				event := map[string]any{"type": "custom_match_updated", "game_id": game, "custom_match_id": room.ID,
@@ -388,8 +389,9 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 					return
 				}
 				var event struct {
-					Type string `json:"type"`
-					Code string `json:"error_code"`
+					Type   string `json:"type"`
+					Code   string `json:"error_code"`
+					Reason string `json:"reason"`
 				}
 				if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
 					c.server.logger.Warn("invalid room event")
@@ -403,6 +405,13 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 					c.cancel()
 					return
 				}
+				// Người bị từ chối lúc cấp trận bị ngắt tại instance đang giữ kết nối.
+				if event.Type == "custom_match_left" {
+					if code := strings.ToUpper(event.Reason); disconnects(code) {
+						c.reject(code)
+						return
+					}
+				}
 			}
 		}
 	}()
@@ -410,7 +419,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 }
 
 func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "custom_match_id", "invite_code", "member_id", "ready_id") ||
+	if !fieldsAreStrings(fields, "game_id", "mode", "region", "custom_match_id", "invite_code", "member_id", "ready_id") ||
 		strings.TrimSpace(msg.GameID) == "" || len(msg.GameID) > 128 {
 		c.customMatchFailure(customMatchError("INVALID_REQUEST"))
 		return
@@ -443,29 +452,6 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 		}
 	}
 	user := c.userID
-	// custom_match_ready và custom_match_return dùng danh tính đã xác thực của kết nối.
-	if s.opts.AuthEnabled && msg.Type != "custom_match_ready" && msg.Type != "custom_match_return" {
-		token := c.accessToken
-		if token == "" {
-			token = msg.Token
-		}
-		if token == "" || s.auth == nil {
-			c.customMatchFailure(customMatchError("INVALID_TOKEN"))
-			return
-		}
-		info, err := s.auth.VerifyPlayer(ctx, token, game.GameCode, false)
-		if err != nil {
-			c.sendAuthError(err)
-			return
-		}
-		if info.UserID == "" {
-			c.customMatchFailure(errors.New("missing verified room identity"))
-			return
-		}
-		user = info.UserID
-		c.accessToken, c.userID = token, user
-		c.authenticated.Store(true)
-	}
 	_, allowed, err = s.redis.RateLimit(ctx, redisstore.KeyRateLimitWSUser(user, time.Now().Unix()), s.opts.RateLimitUserPerMin)
 	if err != nil {
 		c.customMatchFailure(err)
@@ -652,7 +638,7 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		if team == 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_FULL")
 		}
-		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession, AccessToken: c.accessToken, UserData: userData}
+		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession, AuthSession: c.sessionID, UserData: userData}
 		r.Members = append(r.Members, member)
 		joinedID = r.ID
 		change := customMatchChange{room: r, claim: &member}

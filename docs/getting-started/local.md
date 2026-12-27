@@ -28,7 +28,7 @@
    - `POSTGRES_PASSWORD`
    - `REDIS_PASSWORD`
    - `ADMIN_INIT_PASSWORD`, at least 8 characters
-   - With auth, `USER_SERVICE_URL` and `USER_SERVICE_SECRET` for your User Service.
+   - With auth, the `USER_SERVICE_*_URL` variables and `USER_SERVICE_SECRET` for your User Service (see the [contract](../user-service.md#configuration)).
 
    Never commit `.env`.
 

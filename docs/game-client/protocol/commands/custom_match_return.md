@@ -12,7 +12,6 @@ Tell the server you are back on the room screen after a match.
 |---|---|---|---|
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `custom_match_id` | string | Yes | ID of the room you are in |
-| `token` | string | No | A new access token, to refresh |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -103,7 +102,7 @@ Failure:
 | `CUSTOM_MATCH_UNAVAILABLE` | You are not in that room |
 | `CUSTOM_MATCH_BUSY` | The server is being allocated |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
 
 ## Notes
 

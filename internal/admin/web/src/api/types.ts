@@ -185,3 +185,20 @@ export interface AlgorithmSchema {
   name: string
   fields: AlgorithmField[]
 }
+
+export type UserServiceConfig = {
+  auth_enabled: boolean
+  secret_configured: boolean
+  timeout_ms: number
+  max_response_kb: number
+  endpoints: { name: string; env: string; method: string; url: string }[]
+}
+
+export type UserServiceHealth = {
+  healthy: boolean
+  status_code: number
+  error_code: string
+  error: string
+  latency_ms: number
+  checked_at: string
+}

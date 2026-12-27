@@ -13,7 +13,6 @@ Remove a bot from the room.
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `custom_match_id` | string | Yes | ID of the room you are in |
 | `member_id` | string | Yes | A bot's `member_id` |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token; a new one [refreshes](../../authentication.md#refreshing-the-token) |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -101,4 +100,4 @@ Failure:
 | `CUSTOM_MATCH_BUSY` | Ready check or allocation in progress, or a concurrent change |
 | `CUSTOM_MATCH_IN_PROGRESS` | The room is `in_match` |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

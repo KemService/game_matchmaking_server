@@ -32,7 +32,7 @@ type Config struct {
 	FrontendHTTPAddr           string
 	AuthMode                   string
 	UserServiceSecret          string
-	UserServiceURL             string
+	UserServiceURLs            UserServiceURLs
 	UserServiceTimeoutMS       int
 	UserServiceMaxResponseKB   int
 	RateLimitIPPerMin          int
@@ -40,6 +40,7 @@ type Config struct {
 	TicketStateTTLSec          int
 	WSMaxMessageBytes          int64
 	WSIdleTimeoutSec           int
+	WSAuthTimeoutSec           int
 	CustomMatchStartTimeoutSec int
 	TeamMatchSearchTimeoutSec  int
 	MatchReturnTimeoutSec      int
@@ -191,7 +192,9 @@ func (l *loader) common() {
 		l.fail("AUTH_MODE must be enabled or disabled")
 	}
 	c.UserServiceSecret = l.secret("USER_SERVICE_SECRET")
-	c.UserServiceURL = l.str("USER_SERVICE_URL", "")
+	for _, e := range c.UserServiceURLs.Endpoints() {
+		*e.URL = l.str(e.Env, "")
+	}
 	c.UserServiceTimeoutMS = l.positiveInt("USER_SERVICE_TIMEOUT_MS", 2000)
 	c.UserServiceMaxResponseKB = l.positiveInt("USER_SERVICE_MAX_RESPONSE_KB", 2048)
 	c.RateLimitIPPerMin = l.nonNegativeInt("RATE_LIMIT_IP_PER_MIN", 60)
@@ -199,6 +202,7 @@ func (l *loader) common() {
 	c.TicketStateTTLSec = l.positiveInt("TICKET_STATE_TTL_SEC", 900)
 	c.WSMaxMessageBytes = l.int64Val("WS_MAX_MESSAGE_BYTES", 4096)
 	c.WSIdleTimeoutSec = l.positiveInt("WS_IDLE_TIMEOUT_SEC", 30)
+	c.WSAuthTimeoutSec = l.positiveInt("WS_AUTH_TIMEOUT_SEC", 10)
 	c.WSAllowedOrigins = l.str("WS_ALLOWED_ORIGINS", "*")
 	c.CustomMatchStartTimeoutSec = l.nonNegativeInt("CUSTOM_MATCH_START_TIMEOUT_SEC", 600)
 	c.TeamMatchSearchTimeoutSec = l.nonNegativeInt("TEAM_MATCH_SEARCH_TIMEOUT_SEC", 600)
@@ -254,6 +258,12 @@ func (l *loader) requireRedis() {
 	}
 }
 
+func (l *loader) requireUserServiceURLs() {
+	for _, e := range l.cfg.UserServiceURLs.Endpoints() {
+		l.required(e.Env, *e.URL)
+	}
+}
+
 func (l *loader) requireDatabase() {
 	l.required("DATABASE_URL", l.cfg.DatabaseURL)
 }
@@ -279,7 +289,7 @@ func LoadFrontend() (*Config, error) {
 	l.requireDatabase()
 	if l.cfg.AuthMode == "enabled" {
 		l.required("USER_SERVICE_SECRET", l.cfg.UserServiceSecret)
-		l.required("USER_SERVICE_URL", l.cfg.UserServiceURL)
+		l.requireUserServiceURLs()
 	}
 	return l.result()
 }
@@ -291,6 +301,10 @@ func LoadAdminAPI() (*Config, error) {
 	l.requireRedis()
 	l.requireDatabase()
 	l.required("ADMIN_INIT_PASSWORD", l.cfg.AdminInitPassword)
+	if l.cfg.AuthMode == "enabled" {
+		l.required("USER_SERVICE_SECRET", l.cfg.UserServiceSecret)
+		l.requireUserServiceURLs()
+	}
 	if raw := l.str("ADMIN_API_ADVERTISED_URL", ""); raw != "" {
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||

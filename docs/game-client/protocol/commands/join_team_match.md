@@ -12,7 +12,6 @@ Join a team with its invite code.
 |---|---|---|---|
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `invite_code` | string | Yes | [Team invite code](../../invite-codes.md), starts with `T`; case-insensitive |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token |
 | `user_data` | object | No | Auth disabled only |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
@@ -26,8 +25,7 @@ Frame `0x43 00 00` followed by:
   "request_id": 1,
   "data": {
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
-    "invite_code": "T003Q9XB",
-    "token": "<access_token>"
+    "invite_code": "T003Q9XB"
   }
 }
 ```
@@ -108,4 +106,4 @@ Failure:
 | `GAME_DISABLED` | Game unknown or disabled |
 | `INVALID_MODE` | The team's mode is no longer available |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

@@ -64,14 +64,20 @@ The defaults below are those of `.env.example` and `docker-compose.yml`.
 | `FRONTEND_PORT` | `8080` | `frontend` port published on the host |
 | `AUTH_MODE` | `disabled` | `enabled`: verify players with the [User Service](../user-service.md). `disabled`: no verification, `user_data` comes from the Game Client |
 | `USER_SERVICE_SECRET` | empty | Bearer token for the User Service, required with auth; set on frontend and admin |
-| `USER_SERVICE_URL` | empty | HTTP or HTTPS base URL of the User Service (no API path), required with auth; set on frontend and admin |
+| `USER_SERVICE_AUTHENTICATE_URL` | empty | Full URL to authenticate a player (`POST`), required with auth; set on frontend and admin |
+| `USER_SERVICE_STATUS_URL` | empty | Full URL to check one player (`POST`), required with auth; set on frontend and admin |
+| `USER_SERVICE_BATCH_STATUS_URL` | empty | Full URL to check several players (`POST`), required with auth; set on frontend and admin |
+| `USER_SERVICE_DATA_URL` | empty | Full URL to save one player's data (`PUT`), required with auth; set on frontend and admin |
+| `USER_SERVICE_BATCH_DATA_URL` | empty | Full URL to save several players' data (`PUT`), required with auth; set on frontend and admin |
+| `USER_SERVICE_HEALTHZ_URL` | empty | Full URL to health check (`GET`), required with auth; set on frontend and admin |
 | `USER_SERVICE_TIMEOUT_MS` | `2000` | Timeout per User Service request |
 | `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Largest User Service response per player, `user_data` included. Batch calls multiply by the number of players |
 | `RATE_LIMIT_IP_PER_MIN` | `60` | Matchmaking requests per minute per IP (`find_solo_match`, team and room commands) |
-| `RATE_LIMIT_USER_PER_MIN` | `10` | Matchmaking requests per minute per `user_id` (searches, room commands, team create and join, token refresh) |
+| `RATE_LIMIT_USER_PER_MIN` | `10` | Matchmaking requests per minute per `user_id` (searches, room commands, team create and join) |
 | `TICKET_STATE_TTL_SEC` | `900` | Lifetime of each internal ticket in Redis and Open Match, in seconds. The frontend replaces the internal ticket while the connection is still searching |
 | `WS_MAX_MESSAGE_BYTES` | `4096` | Largest WebSocket frame |
-| `WS_IDLE_TIMEOUT_SEC` | `30` | Idle timeout of a WebSocket that is not queued, in a team or room, or holding a match; also the time allowed to authenticate |
+| `WS_IDLE_TIMEOUT_SEC` | `30` | Idle timeout of an authenticated WebSocket that is not queued, in a team or room, or holding a match |
+| `WS_AUTH_TIMEOUT_SEC` | `10` | Time allowed after connecting to complete `authenticate` |
 | `WS_ALLOWED_ORIGINS` | `*` | Comma-separated allowed origins, or `*` |
 | `CUSTOM_MATCH_START_TIMEOUT_SEC` | `600` | A room that has not started a match within this time is disbanded. `0` means no limit |
 | `TEAM_MATCH_SEARCH_TIMEOUT_SEC` | `600` | A team that has not searched within this time is disbanded. `0` means no limit |
@@ -120,6 +126,6 @@ The first root account is created only when no Admin account exists. Changing `A
 - `OM_CACHE_TICKET_TTL_MS` must be at least `TICKET_STATE_TTL_SEC * 1000`. `frontend` sets each ticket's expiry on `om-core` to now plus `TICKET_STATE_TTL_SEC`; `om-core` rejects expiry beyond `OM_CACHE_TICKET_TTL_MS`.
 - Mode configuration needs `algorithm` and `algorithm_config`. Prepare new mode configuration before switching versions; old modes are not queued.
 - `REDIS_DB` must be `0`.
-- With `AUTH_MODE=enabled`, set `USER_SERVICE_URL` and `USER_SERVICE_SECRET`. See the [User Service contract](../user-service.md).
+- With `AUTH_MODE=enabled`, set the six `USER_SERVICE_*_URL` variables and `USER_SERVICE_SECRET`. See the [User Service contract](../user-service.md).
 - `ADMIN_INIT_PASSWORD` must have at least 8 characters.
 - In `.env.example`, the comments for `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above. With an empty value, Docker Compose would keep a same-line comment as part of the value.

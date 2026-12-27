@@ -11,7 +11,6 @@ Open a ready check; the team searches once everyone is ready.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
-| `token` | string | No | A new access token, to [refresh](../../authentication.md#refreshing-the-token) |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -104,4 +103,4 @@ Failure:
 | `INVALID_MODE` | Mode no longer available |
 | `TEAM_MATCH_UNAVAILABLE` | You are not in a team of this game |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

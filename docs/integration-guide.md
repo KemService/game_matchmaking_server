@@ -110,7 +110,7 @@ Never log any of them, and use TLS (`wss://`, `https://`) in production.
 | | `AUTH_MODE=enabled` | `AUTH_MODE=disabled` |
 |---|---|---|
 | Player identity | From the User Service | Generated per connection |
-| Client sends | `token` | `user_data` |
+| Client sends | `access_token`, once, in `authenticate` | An empty `authenticate`, then `user_data` |
 | `user_data` in Accept | Read from the User Service | Sent by the client, **unverified** |
 | Saved at match end | Yes | No |
 

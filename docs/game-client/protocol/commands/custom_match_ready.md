@@ -14,7 +14,6 @@ Answer the ready check.
 | `custom_match_id` | string | Yes | ID of the room you are in |
 | `ready_id` | string | Yes | From `custom_match_updated` |
 | `ready` | boolean | Yes | `true` to accept, `false` to decline |
-| `token` | string | No | A new access token, to refresh |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -146,7 +145,7 @@ Failure:
 | `CUSTOM_MATCH_DISABLED` | Game disabled or no Custom Match mode |
 | `CUSTOM_MATCH_UNAVAILABLE` | You are not in that room |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
 
 ## Notes
 

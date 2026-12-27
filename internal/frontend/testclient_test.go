@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"testing"
 
 	"github.com/coder/websocket"
 )
@@ -95,11 +96,15 @@ func readTestRaw(ctx context.Context, ws *websocket.Conn) ([]byte, error) {
 			case response.Data == nil:
 				continue
 			default:
-				if response.Action != "LIST_CUSTOM_MATCHES" {
+				out = response.Data
+				switch response.Action {
+				case "AUTHENTICATE":
+					out["type"] = "authenticated"
+				case "LIST_CUSTOM_MATCHES":
+					out["type"] = "custom_match_list"
+				default:
 					return nil, fmt.Errorf("unexpected response data for %s", strings.ToLower(response.Action))
 				}
-				out = response.Data
-				out["type"] = "custom_match_list"
 			}
 		default:
 			var event struct {
@@ -128,4 +133,25 @@ func readTestMessage(ctx context.Context, ws *websocket.Conn, v any) error {
 		return err
 	}
 	return json.Unmarshal(raw, v)
+}
+
+// authenticate xác thực kết nối và trả user_id; token rỗng là mode không xác thực.
+func authenticate(t *testing.T, ctx context.Context, ws *websocket.Conn, token string) string {
+	t.Helper()
+	body := map[string]any{"type": "authenticate"}
+	if token != "" {
+		body["access_token"] = token
+	}
+	if err := writeTestCommand(ctx, ws, body); err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Type   string `json:"type"`
+		UserID string `json:"user_id"`
+		Code   string `json:"code"`
+	}
+	if err := readTestMessage(ctx, ws, &response); err != nil || response.Type != "authenticated" || response.UserID == "" {
+		t.Fatalf("authenticate: %+v, %v", response, err)
+	}
+	return response.UserID
 }

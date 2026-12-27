@@ -14,8 +14,9 @@
 ## How a conversation works
 
 1. Open the WebSocket with the subprotocol `mm.v1`. See [connection](../connection.md).
-2. Send a **command**. Each command gets exactly one **Response**, matched by `request_id`.
-3. The server pushes **events** at any time. Events carry no `request_id`.
+2. Send [`authenticate`](commands/authenticate.md) and wait for its Response. See [authentication](../authentication.md).
+3. Send a **command**. Each command gets exactly one **Response**, matched by `request_id`.
+4. The server pushes **events** at any time. Events carry no `request_id`.
 
 A Response only says whether the command was accepted. The results arrive as events, and an event caused by a command can arrive **before or after** its Response. Do not rely on the order.
 
@@ -66,7 +67,10 @@ ws.onmessage = ({ data }) => {
   }
 };
 
-ws.onopen = () => send(0x40, { game_id: "<game_id>", mode: "duel", user_data: { mmr: 1200 } });
+// With authentication enabled: send(0x32, { access_token: "<access_token>" })
+ws.onopen = () => send(0x32, {});
+// After the response to authenticate succeeds:
+// send(0x40, { game_id: "<game_id>", mode: "duel", user_data: { mmr: 1200 } });
 ```
 
 ## Commands
@@ -84,6 +88,12 @@ Rules, all enforced with `INVALID_REQUEST`:
 - Unknown keys outside `data` are ignored. Unknown keys inside `data` are rejected. Duplicate `request_id` or `data` keys are rejected.
 - JSON nested deeper than 16 levels is rejected.
 - A frame may not exceed `WS_MAX_MESSAGE_BYTES` (default 4096), or the connection closes with `1009`.
+
+### Authentication
+
+| Opcode | Command | Purpose |
+|---|---|---|
+| `0x32` | [`authenticate`](commands/authenticate.md) | Required first, once |
 
 ### Solo Match
 
@@ -143,7 +153,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 | `success` | boolean | Whether the command was accepted |
 | `error_code` | string or null | [Error code](../../error-codes.md) on failure |
 | `error_message` | string or null | Human-readable text on failure |
-| `data` | object or null | Only [`list_custom_matches`](commands/list_custom_matches.md) returns data |
+| `data` | object or null | Only [`authenticate`](commands/authenticate.md) and [`list_custom_matches`](commands/list_custom_matches.md) return data |
 
 A protocol error:
 

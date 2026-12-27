@@ -42,7 +42,7 @@ func newAuthClient(cfg *config.Config) (auth.UserAuthClient, error) {
 	if cfg.AuthMode != "enabled" {
 		return nil, nil
 	}
-	return auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond, cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10)
+	return auth.NewHTTPUserAuthClient(cfg.UserServiceURLs, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond, cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10)
 }
 
 func run() error {
@@ -117,6 +117,7 @@ func run() error {
 		TicketStateTTL:       ticketTTL,
 		WSMaxMessageBytes:    cfg.WSMaxMessageBytes,
 		WSIdleTimeout:        time.Duration(cfg.WSIdleTimeoutSec) * time.Second,
+		WSAuthTimeout:        time.Duration(cfg.WSAuthTimeoutSec) * time.Second,
 		WSAllowedOrigins:     cfg.WSAllowedOrigins,
 		TrustProxyHeaders:    cfg.TrustProxyHeaders,
 		PingInterval:         15 * time.Second,

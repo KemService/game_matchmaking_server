@@ -13,14 +13,13 @@ Put the player in the matchmaking queue.
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Solo Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` (`ap-southeast`). Format `^[a-z0-9][a-z0-9-]{0,63}$` |
-| `token` | string | First request when auth is enabled | Access token. Later requests reuse the connection's token |
 | `user_data` | object | When auth is disabled | Matchmaking data, for example `{"mmr":1200}`. Ignored when auth is enabled |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
 ## Request
 
-With `AUTH_MODE=disabled`, send `"user_data": {"mmr": 1200}` instead of `token`.
+With `AUTH_MODE=disabled`, add `"user_data": {"mmr": 1200}`.
 
 Frame `0x40 00 00` followed by:
 
@@ -30,8 +29,7 @@ Frame `0x40 00 00` followed by:
   "data": {
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
     "mode": "duel",
-    "region": "ap-southeast",
-    "token": "<access_token>"
+    "region": "ap-southeast"
   }
 }
 ```
@@ -94,6 +92,6 @@ Failure:
 | `GAME_DISABLED` | The game is disabled |
 | `INVALID_MODE` | Unknown or disabled mode |
 | `TEAM_MATCH_BUSY` | You are in a team |
-| `INVALID_REQUEST` | Missing `game_id` or `mode`, bad `region`, missing `token` (auth enabled, first request) or `user_data` (auth disabled) |
+| `INVALID_REQUEST` | Missing `game_id` or `mode`, bad `region`, or missing `user_data` (auth disabled) |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

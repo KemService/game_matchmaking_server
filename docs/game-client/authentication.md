@@ -2,46 +2,42 @@
 
 [← Game Client guide](../game-client.md)
 
+Every connection starts by sending [`authenticate`](protocol/commands/authenticate.md) (opcode `0x32`), **once**. No other command is accepted before it succeeds. A connection that has not authenticated within `WS_AUTH_TIMEOUT_SEC` (default 10) is closed with `1008`; `PING` does not extend this.
+
 ## Without authentication (`AUTH_MODE=disabled`)
 
-No token is needed. The server assigns an anonymous `user_id` per connection. `find_solo_match` requires `user_data`; team and room commands accept it optionally. This data is not verified.
+Send `authenticate` with empty `data`. The server accepts immediately and assigns an anonymous `user_id` per connection.
+
+```json
+{"request_id":1,"data":{}}
+```
+
+`find_solo_match` requires `user_data`; team and room commands accept it optionally. This data is not verified.
 
 ## With authentication (`AUTH_MODE=enabled`)
 
-Get an access token from your account system, then send it in the `token` field of your first command:
+Get an access token from your account system, then send it:
 
 ```json
-{"request_id":1,"data":{"game_id":"<game_id>","mode":"duel","token":"<access_token>"}}
+{"request_id":1,"data":{"access_token":"<access_token>"}}
 ```
 
-The connection is now authenticated as that player; later commands may omit `token`. `user_data` sent by the client is ignored.
+The token is used for this one check and is not stored. No other command takes a token, and there is nothing to refresh: the connection stays authenticated while your sign-in session is valid. `user_data` sent by the client is ignored.
 
-The first command must be one that can authenticate:
+## Status checks
 
-| Command | Without a token on an unauthenticated connection |
+The server asks the account system whether you may still play, and reads your data for the game, when:
+
+- you send `find_solo_match`;
+- a Team Match search starts, for every member;
+- a Custom Match starts, for every player.
+
+Creating, joining and leaving teams or rooms does not check.
+
+| Result | What happens to the player concerned |
 |---|---|
-| `find_solo_match` | `INVALID_REQUEST` |
-| `create_team_match`, `join_team_match` | `INVALID_TOKEN` |
-| `list_custom_matches`, `create_custom_match`, `join_custom_match` | `INVALID_TOKEN` |
+| Signed out or session expired (`INVALID_TOKEN`), banned (`USER_BANNED`), account deleted (`ACCOUNT_ARCHIVED`) | Disconnected with `1008`. Sign in again and reconnect |
+| The game is switched off (`GAME_DISABLED`) | The search or start fails; the connection stays open |
+| The account system cannot be reached | `INTERNAL_ERROR` or a failed start; the connection stays open |
 
-If the User Service rejects the token on an unauthenticated connection, you get `INVALID_TOKEN` or `USER_BANNED` and the connection closes with `1008`.
-
-## Refreshing the token
-
-Refresh with your account system, then put the new access token in `token` of any command except `cancel_solo_match`. The server never refreshes tokens and never accepts refresh tokens.
-
-```json
-{"request_id":9,"data":{"game_id":"<game_id>","custom_match_id":"<id>","ready_id":"<ready_id>","ready":true,"token":"<new_access_token>"}}
-```
-
-- The new token is verified and replaces the old one before the command runs.
-- It must belong to the same player. Otherwise, or if it is invalid or expired, you get `INVALID_TOKEN`; the command does not run and the connection keeps the old token.
-- A banned player gets `USER_BANNED` and is disconnected.
-- Each new token counts against the per-player rate limit.
-
-The server uses the latest token when it reads player data for a match, so refresh **before** the token can expire during a ready check or search, for example when less than 5 minutes remain and before starting or accepting.
-
-| You are in | How to deliver a new token |
-|---|---|
-| A Custom Match room | With any room command that changes the room, such as `custom_match_ready`. If you refresh after accepting, send `custom_match_ready` again with the new token |
-| A team | With `team_match_ready`; outside a ready check, with `team_match_return` while the team is not searching |
+In a Custom Match, a refused player receives `custom_match_left` with `reason` `invalid_token`, `user_banned` or `account_archived` before the connection closes. The others receive `custom_match_start_failed`. In a team, the others receive the failure and the refused player leaves the team.

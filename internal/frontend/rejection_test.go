@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
+	"github.com/KemNetServices/game_matchmaking_server/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestFindSoloMatchRejection(t *testing.T) {
-	server := NewServer(nil, nil, nil, nil, nil, Options{AuthEnabled: true}, nil)
+	server := NewServer(nil, nil, nil, nil, nil, Options{}, nil)
 	srv := httptest.NewServer(http.HandlerFunc(server.handleWS))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -24,7 +25,8 @@ func TestFindSoloMatchRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_id":"g","mode":2}`, `{"type":"find_solo_match","game_id":"g","mode":"m","token":" "}`} {
+	authenticate(t, ctx, ws, "")
+	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_id":"g","mode":2}`, `{"type":"find_solo_match","game_id":"g","mode":"m"}`} {
 		if err := writeTestCommand(ctx, ws, []byte(req)); err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +91,9 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				}
 			}))
 			defer api.Close()
-			client, err := auth.NewHTTPUserAuthClient(api.URL, time.Second, t.Name(), 0)
+			client, err := auth.NewHTTPUserAuthClient(config.UserServiceURLs{
+				Authenticate: api.URL, Status: api.URL, BatchStatus: api.URL, Data: api.URL, BatchData: api.URL, Healthz: api.URL,
+			}, time.Second, t.Name(), 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,7 +107,7 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 				defer cancel()
 				c := conn{ws: ws, ctx: ctx, cancel: cancel, server: NewServer(nil, nil, nil, nil, client, Options{}, nil)}
-				_, err = client.VerifyPlayer(ctx, "player-credential", "game", true)
+				_, err = client.Authenticate(ctx, "player-credential")
 				if err == nil {
 					t.Error("expected rejection")
 					return

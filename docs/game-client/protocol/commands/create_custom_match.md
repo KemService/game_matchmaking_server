@@ -14,7 +14,6 @@ Create a room and become its host.
 | `mode` | string | Yes | `mode_id` of an enabled Custom Match mode |
 | `public` | boolean | No | Default `false`. Public rooms appear in [`list_custom_matches`](list_custom_matches.md) |
 | `region` | string | No | Default `DEFAULT_REGION` |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token; a new one [refreshes](../../authentication.md#refreshing-the-token) |
 | `user_data` | object | No | Auth disabled only. Passed to your Game Logic Server, never to other players |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
@@ -30,8 +29,7 @@ Frame `0x50 00 00` followed by:
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
     "mode": "duel",
     "public": true,
-    "region": "ap-southeast",
-    "token": "<access_token>"
+    "region": "ap-southeast"
   }
 }
 ```
@@ -115,6 +113,5 @@ Failure:
 | `INVALID_MODE` | Unknown or disabled mode |
 | `ALREADY_WAITING` | Already in a room or queued |
 | `TEAM_MATCH_BUSY` | You are in a team |
-| `INVALID_TOKEN` | Auth enabled and no token available |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

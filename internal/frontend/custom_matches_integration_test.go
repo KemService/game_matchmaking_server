@@ -19,41 +19,49 @@ import (
 	"github.com/coder/websocket"
 )
 
-// testRoomAuth coi token là user_id.
+// testRoomAuth coi access token là user_id; "#bad" và "#banned" bị từ chối khi xác thực.
 type testRoomAuth struct {
-	calls, dataCalls atomic.Int32
-	failData         atomic.Bool
-	// dataReads giữ access token mới nhất đã dùng để đọc user_data, theo user_id.
-	dataReads sync.Map
+	authCalls, statusCalls atomic.Int32
+	failStatus             atomic.Bool
+	// refuse giữ lỗi trả cho API trạng thái, theo user_id.
+	refuse sync.Map
+	// checked giữ session_id đã dùng để kiểm tra trạng thái, theo user_id.
+	checked sync.Map
 }
 
-func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData bool) (auth.PlayerInfo, error) {
-	a.calls.Add(1)
-	// Token dạng "<user_id>#<phiên bản>"; "#bad" và "#banned" bị từ chối.
-	userID, version, _ := strings.Cut(token, "#")
-	switch version {
+func testSession(userID string) string { return "session-" + userID }
+
+func (a *testRoomAuth) Authenticate(_ context.Context, token string) (auth.Identity, error) {
+	a.authCalls.Add(1)
+	userID, flag, _ := strings.Cut(token, "#")
+	switch flag {
 	case "bad":
-		return auth.PlayerInfo{}, auth.ErrInvalidToken
+		return auth.Identity{}, auth.ErrInvalidToken
 	case "banned":
-		return auth.PlayerInfo{}, auth.ErrUserBanned
+		return auth.Identity{}, auth.ErrUserBanned
+	case "down":
+		return auth.Identity{}, auth.ErrAuthUnavailable
 	}
-	info := auth.PlayerInfo{UserID: userID}
-	if withData {
-		a.dataCalls.Add(1)
-		if a.failData.Load() {
-			return auth.PlayerInfo{}, auth.ErrUserBanned
-		}
-		a.dataReads.Store(userID, token)
-		version := int64(7)
-		info.UserData, info.DataVersion = json.RawMessage(`{"name":"`+userID+`"}`), &version
-	}
-	return info, nil
+	return auth.Identity{UserID: userID, SessionID: testSession(userID)}, nil
 }
 
-func (a *testRoomAuth) VerifyPlayers(ctx context.Context, players []auth.PlayerToken, gameCode string) []auth.PlayerResult {
+func (a *testRoomAuth) CheckStatus(_ context.Context, player auth.Identity, _ string) (auth.PlayerInfo, error) {
+	a.statusCalls.Add(1)
+	if a.failStatus.Load() {
+		return auth.PlayerInfo{}, auth.ErrAuthUnavailable
+	}
+	if err, ok := a.refuse.Load(player.UserID); ok {
+		return auth.PlayerInfo{}, err.(error)
+	}
+	a.checked.Store(player.UserID, player.SessionID)
+	version := int64(7)
+	return auth.PlayerInfo{UserID: player.UserID, UserData: json.RawMessage(`{"name":"` + player.UserID + `"}`), DataVersion: &version}, nil
+}
+
+func (a *testRoomAuth) CheckStatuses(ctx context.Context, players []auth.Identity, gameCode string) []auth.PlayerResult {
 	out := make([]auth.PlayerResult, len(players))
 	for i, player := range players {
-		out[i].PlayerInfo, out[i].Err = a.VerifyPlayer(ctx, player.AccessToken, gameCode, true)
+		out[i].PlayerInfo, out[i].Err = a.CheckStatus(ctx, player, gameCode)
 	}
 	return out
 }
@@ -112,13 +120,11 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 		return ws
 	}
 	host, guest := connect(), connect()
+	authenticate(t, ctx, host, "host")
+	authenticate(t, ctx, guest, "guest")
 	send := func(ws *websocket.Conn, body map[string]any) {
 		t.Helper()
 		body["game_id"] = "game"
-		body["token"] = "guest"
-		if ws == host {
-			body["token"] = "host"
-		}
 		if err := writeTestCommand(ctx, ws, body); err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +141,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 			}
 			if members, ok := body["members"].([]any); ok {
 				for _, member := range members {
-					for _, field := range []string{"access_token", "user_data"} {
+					for _, field := range []string{"auth_session", "session", "user_data"} {
 						if _, leaked := member.(map[string]any)[field]; leaked {
 							t.Fatalf("%s sent to client", field)
 						}
@@ -167,13 +173,12 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if ready["state"] != customMatchReady {
 		t.Fatalf("state: %v", ready["state"])
 	}
-	calls := verifier.calls.Load()
 	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": false})
 	if got := receive(host, "custom_match_updated")["state"]; got != customMatchWaiting {
 		t.Fatalf("state after decline: %v", got)
 	}
-	if verifier.calls.Load() != calls || verifier.dataCalls.Load() != 0 {
-		t.Fatal("ready must not verify, and room commands must not read user data")
+	if verifier.authCalls.Load() != 2 || verifier.statusCalls.Load() != 0 {
+		t.Fatal("room commands must not call the account service")
 	}
 
 	send(host, map[string]any{"type": "kick_custom_match_member", "custom_match_id": room, "member_id": guestID})
@@ -213,7 +218,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if got := receive(guest, "custom_match_updated")["host_id"]; got != guestID {
 		t.Fatalf("transferred host: got %v, want %v", got, guestID)
 	}
-	verifier.failData.Store(true)
+	verifier.failStatus.Store(true)
 	send(guest, map[string]any{"type": "start_custom_match", "custom_match_id": room})
 	ready = receive(guest, "custom_match_updated")
 	send(guest, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
@@ -223,7 +228,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	if len(allocator.requests) != 0 {
 		t.Fatal("allocated with an unverified player")
 	}
-	verifier.failData.Store(false)
+	verifier.failStatus.Store(false)
 	send(guest, map[string]any{"type": "start_custom_match", "custom_match_id": room})
 	for ready = receive(guest, "custom_match_updated"); ready["state"] != customMatchReady; {
 		ready = receive(guest, "custom_match_updated")

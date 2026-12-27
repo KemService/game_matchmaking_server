@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, errorMessage } from '../api/client'
+import { CopyURL } from './CopyURL'
 import { ErrorMessage } from './Feedback'
 import { Notice } from './ui'
 
@@ -10,47 +11,6 @@ const endpoints = [
   ['match-end', 'Report match end'],
   ['deregister', 'Deregister server'],
 ] as const
-
-function EndpointURL({ path, label, base }: { path: string; label: string; base: string }) {
-  const [feedback, setFeedback] = useState('')
-  const inputRef = useRef<HTMLInputElement>(null)
-  const url = `${base}/api/internal/servers/${path}`
-  const inputId = `game-server-api-${path}`
-
-  async function copy() {
-    const input = inputRef.current
-    if (!input) return
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(url)
-      } else {
-        input.focus()
-        input.select()
-        if (!document.execCommand('copy')) throw new Error('copy failed')
-      }
-      setFeedback('Copied.')
-    } catch {
-      input.focus()
-      input.select()
-      setFeedback('URL selected. Copy it manually.')
-    }
-  }
-
-  return (
-    <div className="api-url-field">
-      <label htmlFor={inputId}>{label} · POST</label>
-      <div className="api-url-controls">
-        <input className="mono" readOnly value={url} ref={inputRef}
-          onFocus={(event) => event.currentTarget.select()} id={inputId} />
-        <button type="button" className="button" aria-label={`Copy ${label} URL`}
-          onClick={copy}>
-          Copy
-        </button>
-      </div>
-      <span role="status">{feedback}</span>
-    </div>
-  )
-}
 
 export function GameServerAPIURLs() {
   const [configuredBase, setConfiguredBase] = useState<string>()
@@ -85,7 +45,7 @@ export function GameServerAPIURLs() {
             </Notice>
           )}
           {endpoints.map(([path, label]) => (
-            <EndpointURL key={path} path={path} label={label} base={base} />
+            <CopyURL key={path} name={label} label={`${label} · POST`} url={`${base}/api/internal/servers/${path}`} />
           ))}
         </>
       )}

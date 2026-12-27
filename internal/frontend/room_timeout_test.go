@@ -75,6 +75,7 @@ func (h *roomHarness) dial() *websocket.Conn {
 			h.t.Log(err)
 		}
 	})
+	authenticate(h.t, h.ctx, ws, "")
 	return ws
 }
 

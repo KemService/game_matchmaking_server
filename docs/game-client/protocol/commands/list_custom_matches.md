@@ -13,7 +13,6 @@ List public rooms that are waiting for players.
 | `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
 | `page` | integer | No | From 1, default 1, at most 1000000 |
 | `page_size` | integer | No | From 1 to 100, default 20 |
-| `token` | string | When auth is enabled and the connection is not authenticated | Access token; a new one [refreshes](../../authentication.md#refreshing-the-token) |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 
@@ -27,8 +26,7 @@ Frame `0x52 00 00` followed by:
   "data": {
     "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
     "page": 1,
-    "page_size": 20,
-    "token": "<access_token>"
+    "page_size": 20
   }
 }
 ```
@@ -87,7 +85,7 @@ None.
 | `GAME_NOT_FOUND` | Unknown `game_id` |
 | `TEAM_MATCH_BUSY` | You are in a team |
 
-`INVALID_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR` and token errors are described in [general errors](../../../error-codes.md#websocket-general).
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
 
 ## Notes
 

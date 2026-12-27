@@ -1,6 +1,7 @@
 package frontend
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -61,9 +62,11 @@ type Options struct {
 	TicketStateTTL       time.Duration
 	WSMaxMessageBytes    int64
 	WSIdleTimeout        time.Duration
-	WSAllowedOrigins     string
-	TrustProxyHeaders    bool
-	PingInterval         time.Duration
+	// WSAuthTimeout là thời gian cho phép để gửi authenticate sau khi kết nối.
+	WSAuthTimeout     time.Duration
+	WSAllowedOrigins  string
+	TrustProxyHeaders bool
+	PingInterval      time.Duration
 
 	// Giới hạn giữ phòng; 0 là không giới hạn.
 	CustomMatchStartTimeout time.Duration
@@ -105,6 +108,9 @@ func NewServer(rdb *redisstore.Store, ticketStore *tickets.Store, cache *configc
 	}
 	if opts.WSIdleTimeout <= 0 {
 		opts.WSIdleTimeout = 30 * time.Second
+	}
+	if opts.WSAuthTimeout <= 0 {
+		opts.WSAuthTimeout = 10 * time.Second
 	}
 	return &Server{
 		redis:   rdb,
@@ -271,17 +277,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		ctx:    ctx,
 		cancel: cancel,
 	}
-	c.lastActivity.Store(time.Now().UnixNano())
-	if !s.opts.AuthEnabled {
-		userID, err := ids.NewAnonymousUserID()
-		if err != nil {
-			s.logger.Error("generate anonymous user id failed", "error", err.Error())
-			_ = ws.Close(websocket.StatusInternalError, "internal server error")
-			cancel()
-			return
-		}
-		c.userID = userID
-	}
 	if !s.register(c) {
 		_ = ws.Close(websocket.StatusGoingAway, "server stopping")
 		cancel()
@@ -289,6 +284,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.unregister(c)
 	defer cancel()
+
+	authDeadline := time.AfterFunc(s.opts.WSAuthTimeout, func() {
+		if !c.authenticated.Load() {
+			c.reject("authentication timeout")
+		}
+	})
+	defer authDeadline.Stop()
 
 	go c.pingLoop()
 	go c.idleLoop()
@@ -339,11 +341,11 @@ type conn struct {
 	mu     sync.Mutex
 	ticket *activeTicket
 
-	// authenticated, accessToken và userID chỉ được đọc/ghi trong readLoop,
-	// riêng authenticated còn được idleLoop đọc qua atomicBool.
+	// userID và sessionID được ghi một lần trong readLoop trước khi authenticated
+	// bật, sau đó không đổi.
 	authenticated atomicBool
-	accessToken   string
 	userID        string
+	sessionID     string
 	// command chỉ được đọc/ghi trong readLoop.
 	command *command
 
@@ -351,41 +353,13 @@ type conn struct {
 	closing      atomicBool
 }
 
-// requiresAuth cho biết kết nối còn phải xác thực.
-func (c *conn) requiresAuth() bool {
-	return c.server.opts.AuthEnabled && !c.authenticated.Load()
+// identity là người chơi của kết nối đã xác thực.
+func (c *conn) identity() auth.Identity {
+	return auth.Identity{UserID: c.userID, SessionID: c.sessionID}
 }
 
-// touchActivity đặt lại idle timeout, trừ khi kết nối chưa được xác thực.
-func (c *conn) touchActivity() {
-	if c.requiresAuth() {
-		return
-	}
-	c.lastActivity.Store(time.Now().UnixNano())
-}
-
-func (c *conn) sendAuthError(err error) {
-	var code, message string
-	switch {
-	case errors.Is(err, auth.ErrInvalidToken):
-		code, message = CodeInvalidToken, "invalid access token"
-	case errors.Is(err, auth.ErrUserBanned):
-		code, message = CodeUserBanned, "user is banned"
-	default:
-		c.server.logger.Warn("verify player failed", "error", err.Error())
-		c.sendError(CodeInternalError, "internal server error")
-		return
-	}
-	c.sendError(code, auth.PlayerMessage(err, message))
-	// Kết nối đã xác thực được giữ để client refresh rồi gửi lại token mới.
-	if code == CodeInvalidToken && c.authenticated.Load() {
-		return
-	}
-	if closeErr := c.ws.Close(websocket.StatusPolicyViolation, code); closeErr != nil {
-		c.server.logger.Debug("close after player rejection failed", "code", code)
-	}
-	c.cancel()
-}
+// touchActivity đặt lại idle timeout.
+func (c *conn) touchActivity() { c.lastActivity.Store(time.Now().UnixNano()) }
 
 type atomicTime struct {
 	mu sync.Mutex
@@ -501,7 +475,7 @@ func (c *conn) idleLoop() {
 		case <-c.ctx.Done():
 			return
 		case <-ticker.C:
-			if c.matchDelivered.Load() || c.teamMatch.Load() != nil || c.hasQueuedTicket() || c.inCustomMatch.Load() {
+			if !c.authenticated.Load() || c.matchDelivered.Load() || c.teamMatch.Load() != nil || c.hasQueuedTicket() || c.inCustomMatch.Load() {
 				continue
 			}
 			idle := time.Since(time.Unix(0, c.lastActivity.Load()))
@@ -565,7 +539,12 @@ func (c *conn) handlePing(frame []byte) {
 }
 
 func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !c.adoptToken(msg) {
+	if msg.Type == "authenticate" {
+		c.handleAuthenticate(msg, fields)
+		return
+	}
+	if !c.authenticated.Load() {
+		c.sendError(CodeNotAuthenticated, "authenticate first")
 		return
 	}
 	switch msg.Type {
@@ -599,8 +578,8 @@ func opContext() (context.Context, context.CancelFunc) {
 
 func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
-	if !fieldsAreStrings(fields, "token", "game_id", "mode", "region") {
-		c.sendError(CodeInvalidRequest, "token, game_id, mode and region must be strings")
+	if !fieldsAreStrings(fields, "game_id", "mode", "region") {
+		c.sendError(CodeInvalidRequest, "game_id, mode and region must be strings")
 		return
 	}
 	if strings.TrimSpace(msg.GameID) == "" || strings.TrimSpace(msg.Mode) == "" {
@@ -610,19 +589,8 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	s := c.server
 	authEnabled := s.opts.AuthEnabled
 
-	token := ""
 	var clientUserData json.RawMessage
-	if authEnabled {
-		if c.authenticated.Load() {
-			token = c.accessToken
-		} else {
-			if strings.TrimSpace(msg.Token) == "" {
-				c.sendError(CodeInvalidRequest, "find_solo_match requires token until the connection is authenticated")
-				return
-			}
-			token = msg.Token
-		}
-	} else {
+	if !authEnabled {
 		if !msg.hasUserData {
 			c.sendError(CodeInvalidRequest, "find_solo_match requires user_data")
 			return
@@ -686,7 +654,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		return
 	}
 
-	// 5. Xác thực và lấy user_data.
+	// 5. Kiểm tra trạng thái người chơi và lấy user_data.
 	info := auth.PlayerInfo{UserID: c.userID, UserData: clientUserData}
 	if authEnabled {
 		if s.auth == nil {
@@ -694,25 +662,13 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 			c.sendError(CodeInternalError, "internal server error")
 			return
 		}
-		gameCode := game.GameCode
-		if gameCode == "" {
-			gameCode = game.GameID
-		}
-		info, err = s.auth.VerifyPlayer(ctx, token, gameCode, true)
+		info, err = s.auth.CheckStatus(ctx, c.identity(), cmp.Or(game.GameCode, game.GameID))
 		if err != nil {
 			c.sendAuthError(err)
 			return
 		}
-		if info.UserID == "" {
-			s.logger.Warn("user_service returned empty user_id", "game_id", msg.GameID)
-			c.sendError(CodeInternalError, "internal server error")
-			return
-		}
+		info.UserID = c.userID
 		info.UserData = auth.NormalizeUserData(info.UserData)
-		c.accessToken = token
-		c.userID = info.UserID
-		c.authenticated.Store(true)
-		c.lastActivity.Store(time.Now().UnixNano())
 	}
 	algorithm, ok := registry.Lookup(mode.Algorithm)
 	matcher, configErr := mode.Matcher()
