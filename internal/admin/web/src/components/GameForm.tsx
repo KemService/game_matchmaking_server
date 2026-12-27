@@ -164,7 +164,7 @@ export function GameForm({
   const [soloMatchModes, setSoloMatchModes] = useState<ModeDraft[]>(initial.modes.map(toDraft))
   const [customMatchModes, setCustomMatchModes] = useState<ModeDraft[]>((initial.custom_match_modes ?? []).map(toDraft))
   const [teamMatchModes, setTeamMatchModes] = useState<ModeDraft[]>((initial.team_match_modes ?? []).map((mode) => ({
-    ...toDraft({ ...mode, ready_check_enabled: false, ready_check_timeout_sec: 30 }),
+    ...toDraft({ ...mode, ready_check_enabled: false, ready_check_timeout_sec: mode.ready_check_timeout_sec ?? 30 }),
     solo_mode_id: mode.solo_mode_id,
   })))
   const [teamMatchSchemas, setTeamMatchSchemas] = useState<AlgorithmSchema[]>([])
@@ -249,7 +249,7 @@ export function GameForm({
 
   function addMode() {
     const next = defaultMode()
-    if (editingCustomMatches) next.ready_check_timeout_sec = 30
+    if (editingCustomMatches || editingTeamMatches) next.ready_check_timeout_sec = 30
     if (editingTeamMatches) next.algorithm = teamMatchSchemas[0]?.id ?? ''
     next.mode_id = ''
     next.display_name = ''
@@ -274,7 +274,7 @@ export function GameForm({
     errors.push(...checked.errors, ...checkedCustomMatches.errors)
     const checkedTeamMatches = validateModes(teamMatchModes, teamMatchSchemas, 'team_match_modes')
     errors.push(...checkedTeamMatches.errors)
-    const teamModes = checkedTeamMatches.modes.map(({ ready_check_enabled: _ready, ready_check_timeout_sec: _timeout, ...mode }, index) => {
+    const teamModes = checkedTeamMatches.modes.map(({ ready_check_enabled: _ready, ...mode }, index) => {
       const linked = teamMatchModes[index]?.solo_mode_id ?? ''
       if (!checked.modes.some((solo) => solo.mode_id === linked)) errors.push(`team_match_modes[${index}].solo_mode_id: Team Match requires a linked Solo Match mode.`)
       return { ...mode, solo_mode_id: linked }
@@ -367,7 +367,7 @@ export function GameForm({
                 <input type="checkbox" checked={mode.enabled} onChange={(e) => updateMode(index, { enabled: e.target.checked })} />
                 Enable mode
               </label>
-              {!editingTeamMatches && <label className="checkbox">
+              {!editingTeamMatches && !editingCustomMatches && <label className="checkbox">
                 <input
                   type="checkbox"
                   checked={mode.ready_check_enabled}
@@ -376,11 +376,11 @@ export function GameForm({
                 Ready check
               </label>}
             </div>
-            {!editingTeamMatches && <label>
+            <label>
               Ready check timeout (seconds)
               <input type="number" min={5} max={60} value={mode.ready_check_timeout_sec}
                 onChange={(event) => updateMode(index, { ready_check_timeout_sec: event.target.value })} />
-            </label>}
+            </label>
             {editingTeamMatches && <label>
               Solo Match mode
               <select value={teamMatchModes[index].solo_mode_id ?? ''} onChange={(event) => updateMode(index, { solo_mode_id: event.target.value })}>

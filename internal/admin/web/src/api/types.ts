@@ -22,7 +22,7 @@ export interface Mode {
   ready_check_timeout_sec: number
 }
 
-export type TeamMatchMode = Omit<Mode, "ready_check_enabled" | "ready_check_timeout_sec"> & { solo_mode_id: string }
+export type TeamMatchMode = Omit<Mode, "ready_check_enabled"> & { solo_mode_id: string }
 
 export type GameStatus = 'enabled' | 'disabled'
 

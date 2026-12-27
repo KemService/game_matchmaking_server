@@ -183,7 +183,7 @@ function ModeList({ modes }: { modes?: (Pick<Mode, 'mode_id' | 'display_name' | 
         <li key={mode.mode_id}>
           {mode.display_name} <span className="muted small">
             {mode.mode_id} · {mode.algorithm} · {mode.enabled ? 'enabled' : 'disabled'}
-            {mode.ready_check_enabled ? ` · ready check ${mode.ready_check_timeout_sec}s` : ''}
+            {mode.ready_check_enabled !== false && mode.ready_check_timeout_sec ? ` · ready check ${mode.ready_check_timeout_sec}s` : ''}
           </span>
         </li>
       ))}

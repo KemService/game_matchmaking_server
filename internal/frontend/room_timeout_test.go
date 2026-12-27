@@ -148,7 +148,16 @@ func TestCustomMatchStaysForNextMatch(t *testing.T) {
 	code := h.until(host, "custom_match_invite", nil)["invite_code"]
 	h.send(guest, map[string]any{"type": "join_custom_match", "invite_code": code})
 	h.until(host, "custom_match_updated", members(2))
+	// readyUp trả lời ready check mà start_custom_match vừa mở.
+	readyUp := func(players ...*websocket.Conn) {
+		t.Helper()
+		id := h.until(host, "custom_match_updated", inState("ready"))["ready_id"]
+		for _, ws := range players {
+			h.send(ws, map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": id, "ready": true})
+		}
+	}
 	h.send(host, map[string]any{"type": "start_custom_match", "custom_match_id": room})
+	readyUp(host, guest)
 	match := h.until(host, "match_found", nil)["match_id"].(string)
 	h.until(guest, "match_found", nil)
 
@@ -180,6 +189,7 @@ func TestCustomMatchStaysForNextMatch(t *testing.T) {
 	h.send(host, map[string]any{"type": "add_custom_match_bot", "custom_match_id": room})
 	h.until(host, "custom_match_updated", members(2))
 	h.send(host, start)
+	readyUp(host)
 	h.until(host, "match_found", nil)
 }
 
@@ -214,16 +224,16 @@ func TestTeamMatchStaysForNextMatch(t *testing.T) {
 	if err := team.update(h.ctx, h.server, func(room *teamMatchRoom) (bool, error) {
 		room.MatchID = "match"
 		for i := range room.Members {
-			room.Members[i].Ready = false
+			room.Members[i].Away = true
 		}
 		return true, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Trưởng đội quay về sớm và chờ.
-	h.send(host, map[string]any{"type": "team_match_ready"})
+	h.send(host, map[string]any{"type": "team_match_return"})
 	h.until(host, "team_match_updated", func(m map[string]any) bool {
-		return m["in_match"] == true && m["members"].([]any)[0].(map[string]any)["ready"] == true
+		return m["in_match"] == true && m["members"].([]any)[0].(map[string]any)["away"] == false
 	})
 	h.rejected(host, map[string]any{"type": "find_team_match"}, "TEAM_MATCH_IN_PROGRESS")
 	h.rejected(late, map[string]any{"type": "join_team_match", "invite_code": code}, "TEAM_MATCH_IN_PROGRESS")

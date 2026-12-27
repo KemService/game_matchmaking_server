@@ -567,7 +567,7 @@ func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessag
 		return
 	}
 	switch msg.Type {
-	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code":
+	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code", "team_match_return", "kick_team_match_member":
 		c.handleTeamMatch(msg, fields)
 	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready", "custom_match_return":
 		if c.teamMatch.Load() != nil {

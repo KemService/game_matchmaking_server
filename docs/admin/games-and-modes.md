@@ -34,7 +34,7 @@ Mở một game từ danh sách để vào `/games/<game_id>`. Trang có ba tab:
 
 ### Cấu hình mode
 
-Mỗi mode có `mode_id`, `display_name`, `enabled`, `ready_check_enabled` và `ready_check_timeout_sec` (5–60 giây). Ready Check hiện chỉ được lưu. Chọn `algorithm` để Admin hiển thị các thông số trong `algorithm_config`. Admin mặc định dùng `mmr` cho mode mới. Chọn `fifo` để ghép theo thứ tự vào hàng.
+Mỗi mode Solo Match có `mode_id`, `display_name`, `enabled`, `ready_check_enabled` và `ready_check_timeout_sec` (5–60 giây). Ready check của Solo Match hiện chỉ được lưu. Chọn `algorithm` để Admin hiển thị các thông số trong `algorithm_config`. Admin mặc định dùng `mmr` cho mode mới. Chọn `fifo` để ghép theo thứ tự vào hàng.
 
 | Trường MMR | Ý nghĩa |
 |---|---|
@@ -87,13 +87,13 @@ Thay đổi game, mode và máy chủ được áp dụng khi các dịch vụ n
 
 Khi tạo hoặc chỉnh sửa game, thêm mode trong tab **Solo Match** hoặc **Custom Match**. Để tắt một loại ghép trận, để trống danh sách mode tương ứng. Admin API lưu các danh sách này trong `modes` và `custom_match_modes`.
 
-Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/custom-match-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. `ready_check_enabled` bật lượt xác nhận cho người chơi thật và `ready_check_timeout_sec` mặc định 30 giây cho mode phòng.
+Mode phòng chọn thuật toán trong danh sách từ `GET /api/admin/custom-match-algorithms`. Thuật toán `each_team_occupied` dùng `team_count`, `players_per_team` và `allow_bots`. Mỗi đội phải có ít nhất một thành viên trước khi bắt đầu. Bot được tính vào đội hình. Mode phòng luôn có ready check cho người chơi thật; `ready_check_timeout_sec` từ 5 đến 60 giây, mặc định 30. `ready_check_enabled` trong cấu hình cũ bị bỏ qua.
 
 Để thêm thuật toán phòng, khai báo mã, schema tham số và hàm kiểm tra đội hình trong registry tại `internal/games/room_rules.go`, sau đó build và triển khai máy chủ. Frontend dùng mã bí mật riêng của Game Logic Server khi cấp máy chủ trận. Dùng cấu hình danh sách CIDR và thời hạn accept tương ứng với Director.
 
 ## Team Match
 
-Trong tab **Team Match** của game, thêm mode, chọn một mode Solo Match đang bật và chọn thuật toán `team_mmr`. Mode Solo Match cung cấp hàng đợi và kích thước mỗi đội. Admin API trả schema thuật toán tại `GET /api/admin/team-match-algorithms` và lưu các mode trong `team_match_modes`.
+Trong tab **Team Match** của game, thêm mode, chọn một mode Solo Match đang bật và chọn thuật toán `team_mmr`. Mode Solo Match cung cấp hàng đợi và kích thước mỗi đội. Đội luôn ready trước khi tìm trận; `ready_check_timeout_sec` từ 5 đến 60 giây, mặc định 30. Admin API trả schema thuật toán tại `GET /api/admin/team-match-algorithms` và lưu các mode trong `team_match_modes`.
 
 - `min_members` là số thành viên đang kết nối tối thiểu. Số thành viên tối đa bằng sức chứa một đội trong mode liên kết.
 - `initial_mmr_range`, `expand_step`, `expand_interval_sec` và `max_mmr_range` điều khiển cách nới khoảng MMR. Thuật toán dùng MMR trung bình của nhóm đã lập sẵn để so với các mục khác trong hàng đợi.

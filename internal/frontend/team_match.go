@@ -33,7 +33,10 @@ type teamMatch struct {
 type teamMatchMember struct {
 	Session string
 	User    string
-	Ready   bool
+	// Ready là đã đồng ý trong lượt ready đang mở.
+	Ready bool
+	// Away là chưa quay lại đội sau trận.
+	Away bool
 }
 
 type teamMatchSeat struct {
@@ -64,8 +67,15 @@ type teamMatchRoom struct {
 	// ExpiresAt là hạn tìm trận, ReturnBy là hạn quay lại đội (unix ms, 0 là không giới hạn).
 	ExpiresAt int64
 	ReturnBy  int64
-	// Remaining là thời hạn còn lại (ms) trong lúc đang tìm trận.
+	// Remaining là thời hạn còn lại (ms) trong lúc ready hoặc tìm trận.
 	Remaining int64
+	// Attempt là ready_id của lượt ready đang mở, Deadline là hạn trả lời (unix ms).
+	Attempt  string
+	Deadline int64
+	// StartError là lý do lượt tìm gần nhất không bắt đầu được.
+	StartError string
+	// Kicked giữ session bị đưa ra khỏi đội để kết nối đó được báo.
+	Kicked map[string]bool
 }
 
 const teamMatchPollInterval = 100 * time.Millisecond
@@ -106,7 +116,7 @@ func (r *teamMatchRoom) refreshDeadlines(searchTimeout time.Duration) {
 		// Đã vào trận: lần mở lại sau sẽ tính thời hạn mới.
 		r.ExpiresAt, r.ReturnBy, r.Remaining = 0, 0, 0
 		return
-	case r.Search != nil:
+	case r.Search != nil || r.Attempt != "":
 		if r.ExpiresAt > 0 {
 			r.Remaining = max(r.ExpiresAt-time.Now().UnixMilli(), 1)
 		}
@@ -117,7 +127,7 @@ func (r *teamMatchRoom) refreshDeadlines(searchTimeout time.Duration) {
 	case r.ExpiresAt == 0:
 		r.ExpiresAt = deadlineAfter(searchTimeout)
 	}
-	if !slices.ContainsFunc(r.Members, func(m teamMatchMember) bool { return !m.Ready }) {
+	if !r.anyoneAway() {
 		r.ReturnBy = 0
 	}
 }
@@ -125,11 +135,11 @@ func (r *teamMatchRoom) refreshDeadlines(searchTimeout time.Duration) {
 // expiry trả về lý do thành viên index phải rời đội, hoặc rỗng.
 func (r *teamMatchRoom) expiry(index int, now int64) string {
 	switch {
-	case r.Search != nil || r.MatchID != "":
+	case r.Search != nil || r.Attempt != "" || r.MatchID != "":
 		return ""
 	case passed(r.ExpiresAt, now):
 		return "expired"
-	case passed(r.ReturnBy, now) && !r.Members[index].Ready:
+	case passed(r.ReturnBy, now) && r.Members[index].Away:
 		return "not_returned"
 	}
 	return ""
@@ -222,7 +232,7 @@ func (c *conn) teamMatchError(err error) {
 }
 
 func (c *conn) handleTeamMatch(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "invite_code") || msg.GameID == "" || len(msg.GameID) > 128 {
+	if !fieldsAreStrings(fields, "game_id", "token", "mode", "region", "invite_code", "ready_id", "member_id") || msg.GameID == "" || len(msg.GameID) > 128 {
 		c.teamMatchError(teamMatchFailure(CodeInvalidRequest))
 		return
 	}
@@ -253,23 +263,20 @@ func (c *conn) handleTeamMatch(msg ClientMessage, fields map[string]json.RawMess
 		case "leave_team_match":
 			actionErr = team.leave(c, true)
 		case "team_match_ready":
-			if actionErr = team.finishMatch(ctx, s); actionErr != nil {
+			accepted, err := customMatchBool(fields, "ready", false)
+			attempt, _, _ := stringField(fields, "ready_id")
+			if err != nil || len(fields["ready"]) == 0 {
+				actionErr = teamMatchFailure(CodeInvalidRequest)
 				break
 			}
-			actionErr = team.update(ctx, s, func(room *teamMatchRoom) (bool, error) {
-				i := room.index(team.session)
-				if i < 0 {
-					return false, teamMatchFailure("TEAM_MATCH_UNAVAILABLE")
-				}
-				if room.Search != nil {
-					return false, teamMatchFailure("TEAM_MATCH_BUSY")
-				}
-				// Cũng nhận trong lúc trận còn diễn ra: người quay về sớm được ghi nhận.
-				room.Members[i].Ready = true
-				return true, nil
-			})
+			actionErr = team.confirmReady(ctx, s, attempt, accepted)
+		case "team_match_return":
+			actionErr = team.returnToTeam(ctx, s)
+		case "kick_team_match_member":
+			target, _, _ := stringField(fields, "member_id")
+			actionErr = team.kick(ctx, s, target)
 		case "find_team_match":
-			actionErr = team.enqueue(ctx, c)
+			actionErr = team.startReady(ctx, s)
 		case "cancel_team_match":
 			actionErr = team.cancel(ctx, s)
 		case "rotate_team_match_code":
@@ -419,7 +426,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 		} else if len(current.Members) == 0 || team.inviteCode(current) != invite {
 			return false, teamMatchFailure("TEAM_MATCH_UNAVAILABLE")
 		}
-		if current.Search != nil {
+		if current.Search != nil || current.Attempt != "" {
 			return false, teamMatchFailure("TEAM_MATCH_BUSY")
 		}
 		if current.MatchID != "" {
@@ -436,7 +443,7 @@ func (c *conn) enterTeamMatch(ctx context.Context, msg ClientMessage, fields map
 				return false, teamMatchFailure("TEAM_MATCH_ALREADY_JOINED")
 			}
 		}
-		current.Members = append(current.Members, teamMatchMember{Session: session, User: info.UserID, Ready: true})
+		current.Members = append(current.Members, teamMatchMember{Session: session, User: info.UserID})
 		return true, nil
 	})
 	if err != nil {
@@ -541,8 +548,15 @@ func (t *teamMatch) sync(ctx context.Context, c *conn) error {
 	}
 	i := room.index(t.session)
 	if i < 0 {
-		c.teamMatch.CompareAndSwap(t, nil)
+		if c.teamMatch.CompareAndSwap(t, nil) && room.Kicked[t.session] {
+			c.matchDelivered.Store(false)
+			c.touchActivity()
+			return c.writeJSON(map[string]any{"type": "team_match_left", "reason": "kicked"})
+		}
 		return nil
+	}
+	if room.Attempt != "" && passed(room.Deadline, time.Now().UnixMilli()) {
+		return t.expireReady(ctx, c.server, room.Attempt)
 	}
 	if reason := room.expiry(i, time.Now().UnixMilli()); reason != "" {
 		return t.expire(ctx, c, reason)
@@ -568,12 +582,16 @@ func (t *teamMatch) sync(ctx context.Context, c *conn) error {
 		}
 	}
 	if t.observed != room.Revision {
-		members := make([]map[string]bool, len(room.Members))
+		members := make([]map[string]any, len(room.Members))
 		for j, member := range room.Members {
-			members[j] = map[string]bool{"ready": member.Ready}
+			members[j] = map[string]any{"member_id": member.User, "ready": member.Ready, "away": member.Away}
 		}
 		state := map[string]any{"type": "team_match_updated", "game_id": t.game, "mode": room.Mode, "region": room.Region, "members": members, "you_index": i, "leader_index": 0, "searching": search != nil,
-			"in_match": room.MatchID != "", "expires_at": room.ExpiresAt, "return_by": room.ReturnBy}
+			"in_match": room.MatchID != "", "expires_at": room.ExpiresAt, "return_by": room.ReturnBy,
+			"state": room.state(), "ready_id": room.Attempt, "ready_deadline": room.Deadline}
+		if room.StartError != "" {
+			state["start_error"] = room.StartError
+		}
 		if i == 0 {
 			state["invite_code"] = t.inviteCode(room)
 		}
@@ -636,6 +654,7 @@ func (t *teamMatch) removeMember(ctx context.Context, s *Server) (string, error)
 			return false, nil
 		}
 		room.Members = slices.Delete(room.Members, index, index+1)
+		room.resetReady()
 		return true, nil
 	})
 	return entry, err

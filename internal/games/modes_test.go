@@ -42,3 +42,15 @@ func TestParseModesAlgorithmConfig(t *testing.T) {
 		t.Fatal("legacy format accepted")
 	}
 }
+
+func TestRoomModesAlwaysUseReadyCheck(t *testing.T) {
+	for _, stored := range []string{``, `"ready_check_enabled":false,`} {
+		modes, err := ParseCustomMatchModes([]byte(`[{"mode_id":"duel","display_name":"Duel","enabled":true,` + stored + `"algorithm":"each_team_occupied","algorithm_config":{"players_per_team":2}}]`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !modes[0].ReadyCheckEnabled || modes[0].ReadyCheckTimeoutSec != 30 {
+			t.Fatalf("room mode: %+v", modes[0])
+		}
+	}
+}

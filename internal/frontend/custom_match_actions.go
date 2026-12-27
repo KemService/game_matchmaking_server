@@ -134,14 +134,9 @@ func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields 
 				}
 				r.pauseExpiry()
 				r.Attempt = generated
-				if r.Mode.ReadyCheckEnabled {
-					r.State = customMatchReady
-					r.Deadline = time.Now().Add(time.Duration(r.Mode.ReadyCheckTimeoutSec) * time.Second).UnixMilli()
-					readyDeadline, readyAttempt = r.Deadline, r.Attempt
-				} else {
-					r.State, r.Deadline = customMatchStarting, time.Now().Add(time.Minute).UnixMilli()
-					allocate = r
-				}
+				r.State = customMatchReady
+				r.Deadline = time.Now().Add(time.Duration(r.Mode.ReadyCheckTimeoutSec) * time.Second).UnixMilli()
+				readyDeadline, readyAttempt = r.Deadline, r.Attempt
 			}
 		case "custom_match_return":
 			r.Members[index].Away = false

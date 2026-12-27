@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
 	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
 )
 
@@ -17,104 +14,6 @@ func (a *activeTicket) tagTeam(args map[string]string) {
 	if a.teamEntry != "" {
 		args["team_entry"], args["team_mode"], args["team_size"] = a.teamEntry, a.teamMode, strconv.Itoa(a.teamSize)
 	}
-}
-
-func (t *teamMatch) enqueue(ctx context.Context, leader *conn) error {
-	s := leader.server
-	if err := t.finishMatch(ctx, s); err != nil {
-		return err
-	}
-	game, ok := s.cache.Game(t.game)
-	if !ok || game.Status != "enabled" || len(game.Modes) == 0 {
-		return teamMatchFailure(CodeGameDisabled)
-	}
-	modes, err := games.ParseTeamMatchModes(game.TeamMatchModes, game.Modes)
-	if err != nil {
-		return err
-	}
-	room, err := readTeamMatch(ctx, s.redis.Client(), teamMatchKey(t.game, t.roomID))
-	if err != nil {
-		return err
-	}
-	if room.index(t.session) != 0 {
-		return teamMatchFailure("TEAM_MATCH_LEADER_REQUIRED")
-	}
-	var mode games.TeamMatchMode
-	for _, candidate := range modes {
-		if candidate.ModeID == room.Mode && candidate.Enabled {
-			mode = candidate
-			break
-		}
-	}
-	solo, ok := game.FindMode(mode.SoloModeID)
-	if !ok || !solo.Enabled {
-		return teamMatchFailure(CodeInvalidMode)
-	}
-	shape, err := solo.TeamMatchShape()
-	if err != nil {
-		return err
-	}
-	config, err := teammatch.Parse(mode.AlgorithmConfig, shape.PlayersPerTeam)
-	if err != nil {
-		return err
-	}
-	entry, err := ids.NewTicketID()
-	if err != nil {
-		return err
-	}
-	sequence, err := s.redis.NextQueueSequence(ctx, t.game, solo.ModeID, room.Region)
-	if err != nil {
-		return err
-	}
-	err = t.update(ctx, s, func(current *teamMatchRoom) (bool, error) {
-		if current.index(t.session) != 0 {
-			return false, teamMatchFailure("TEAM_MATCH_LEADER_REQUIRED")
-		}
-		if current.Search != nil {
-			return false, teamMatchFailure("TEAM_MATCH_BUSY")
-		}
-		if current.MatchID != "" {
-			return false, teamMatchFailure("TEAM_MATCH_IN_PROGRESS")
-		}
-		if passed(current.ExpiresAt, time.Now().UnixMilli()) {
-			return false, teamMatchFailure("TEAM_MATCH_UNAVAILABLE")
-		}
-		if len(current.Members) < config.MinMembers || len(current.Members) > shape.PlayersPerTeam {
-			return false, teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
-		}
-		seats := make(map[string]teamMatchSeat, len(current.Members))
-		for _, member := range current.Members {
-			if !member.Ready {
-				return false, teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
-			}
-			id, err := ids.NewTicketID()
-			if err != nil {
-				return false, err
-			}
-			seats[member.Session] = teamMatchSeat{TicketID: id}
-		}
-		current.Search = &teamMatchSearch{ID: entry, Mode: solo.ModeID, Sequence: sequence, QueuedAt: time.Now().Unix(), MaxWaitSec: shape.MaxWaitSec, Seats: seats}
-		return true, nil
-	})
-	if err != nil {
-		return err
-	}
-	err = t.activate(ctx, s, entry)
-	if err == nil {
-		return nil
-	}
-	rollback, cancel := opContext()
-	defer cancel()
-	if closeErr := t.closeSearch(rollback, s, entry); closeErr != nil {
-		var failure teamMatchFailure
-		if errors.As(closeErr, &failure) && failure == "TEAM_MATCH_BUSY" {
-			// Activation can succeed even if the response is lost. The Director
-			// already reserved the complete roster, so release result delivery.
-			return t.markStarted(rollback, s, entry)
-		}
-		s.logger.Warn("rollback Team Match search failed")
-	}
-	return err
 }
 
 func (t *teamMatch) activate(ctx context.Context, s *Server, entry string) error {
@@ -291,7 +190,19 @@ func (t *teamMatch) stopLocal(c *conn, cancelled bool) {
 	}
 }
 
+// cancel hủy lượt ready đang mở, không thì hủy lượt tìm.
 func (t *teamMatch) cancel(ctx context.Context, s *Server) error {
+	declined := false
+	err := t.update(ctx, s, func(room *teamMatchRoom) (bool, error) {
+		declined = room.Attempt != ""
+		if declined {
+			room.resetReady()
+		}
+		return declined, nil
+	})
+	if err != nil || declined {
+		return err
+	}
 	return t.closeSearch(ctx, s, "")
 }
 
@@ -371,7 +282,7 @@ func (t *teamMatch) result(c *conn, a *activeTicket, matched bool, matchID strin
 			room.MatchID = matchID
 		}
 		if i := room.index(t.session); matched && i >= 0 {
-			room.Members[i].Ready = false
+			room.Members[i].Away = true
 		}
 		for _, member := range search.Seats {
 			if !member.Done {

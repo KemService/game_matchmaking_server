@@ -162,10 +162,14 @@ func TestTeamMatchSearchUsesRefreshedToken(t *testing.T) {
 	invite := host.receive("team_match_invite")["invite_code"]
 	guest.send(map[string]any{"type": "join_team_match", "invite_code": invite, "token": "guest#1"})
 	guest.receive("team_match_updated")
-	// Thành viên không phải chủ đội đổi token bằng team_match_ready.
-	guest.send(map[string]any{"type": "team_match_ready", "token": "guest#2"})
-	host.send(map[string]any{"type": "team_match_ready", "token": "host#2"})
 	host.send(map[string]any{"type": "find_team_match"})
+	var id any
+	for id == nil || id == "" {
+		id = guest.receive("team_match_updated")["ready_id"]
+	}
+	// Token mới đi kèm ready, kể cả ở lượt tìm đầu tiên.
+	guest.send(map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true, "token": "guest#2"})
+	host.send(map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true, "token": "host#2"})
 	host.receive("queued")
 	guest.receive("queued")
 	for user, want := range map[string]string{"host": "host#2", "guest": "guest#2"} {

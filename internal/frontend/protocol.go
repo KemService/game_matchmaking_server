@@ -42,6 +42,8 @@ var commandOpcodes = map[byte]string{
 	0x46: "cancel_team_match",
 	0x47: "team_match_ready",
 	0x48: "rotate_team_match_code",
+	0x49: "team_match_return",
+	0x4A: "kick_team_match_member",
 
 	0x50: "create_custom_match",
 	0x51: "join_custom_match",
@@ -67,8 +69,10 @@ var commandFields = map[string][]string{
 	"leave_team_match":       {"token", "game_id"},
 	"find_team_match":        {"token", "game_id"},
 	"cancel_team_match":      {"token", "game_id"},
-	"team_match_ready":       {"token", "game_id"},
+	"team_match_ready":       {"token", "game_id", "ready_id", "ready"},
 	"rotate_team_match_code": {"token", "game_id"},
+	"team_match_return":      {"token", "game_id"},
+	"kick_team_match_member": {"token", "game_id", "member_id"},
 
 	"create_custom_match":      {"token", "game_id", "mode", "region", "public"},
 	"join_custom_match":        {"token", "game_id", "custom_match_id", "invite_code"},

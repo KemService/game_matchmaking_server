@@ -17,6 +17,8 @@ type TeamMatchMode struct {
 	SoloModeID      string          `json:"solo_mode_id"`
 	Algorithm       string          `json:"algorithm"`
 	AlgorithmConfig json.RawMessage `json:"algorithm_config"`
+	// ReadyCheckTimeoutSec là hạn ready check, mặc định 30 giây.
+	ReadyCheckTimeoutSec int `json:"ready_check_timeout_sec"`
 }
 
 func (m Mode) TeamMatchShape() (lobby.Config, error) {
@@ -44,6 +46,11 @@ func ParseTeamMatchModes(raw json.RawMessage, linked []Mode) ([]TeamMatchMode, e
 			return nil, fmt.Errorf("invalid Team Match mode at index %d", i)
 		}
 		seen[m.ModeID] = true
+		if m.ReadyCheckTimeoutSec == 0 {
+			modes[i].ReadyCheckTimeoutSec = 30
+		} else if m.ReadyCheckTimeoutSec < 5 || m.ReadyCheckTimeoutSec > 60 {
+			return nil, fmt.Errorf("Team Match mode %s: ready_check_timeout_sec must be between 5 and 60", m.ModeID)
+		}
 		found := false
 		for _, solo := range linked {
 			if solo.ModeID != m.SoloModeID {

@@ -147,7 +147,8 @@ func parseMode(i int, item json.RawMessage, room bool) (Mode, error) {
 	}
 	for _, name := range requiredModeFields {
 		value, ok := fields[name]
-		if room && !ok && name == "ready_check_timeout_sec" {
+		// Mode phòng luôn hỏi ready: cả hai trường ready check đều không bắt buộc.
+		if room && !ok && (name == "ready_check_timeout_sec" || name == "ready_check_enabled") {
 			continue
 		}
 		if !ok || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
@@ -195,7 +196,10 @@ func parseMode(i int, item json.RawMessage, room bool) (Mode, error) {
 		}
 		return mode, invalid(modeField(i, field), "%s", err)
 	}
-	if mode.ReadyCheckEnabled, err = readBool(fields["ready_check_enabled"], modeField(i, "ready_check_enabled")); err != nil {
+	if room {
+		// Cấu hình cũ có thể còn ready_check_enabled=false; giá trị đó bị bỏ qua.
+		mode.ReadyCheckEnabled = true
+	} else if mode.ReadyCheckEnabled, err = readBool(fields["ready_check_enabled"], modeField(i, "ready_check_enabled")); err != nil {
 		return mode, err
 	}
 	if raw := fields["ready_check_timeout_sec"]; room && len(raw) == 0 {

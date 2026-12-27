@@ -37,8 +37,10 @@ Payload là JSON UTF-8:
 | `0x44` | `LEAVE_TEAM_MATCH` | `game_id`, `token` |
 | `0x45` | `FIND_TEAM_MATCH` | `game_id`, `token` |
 | `0x46` | `CANCEL_TEAM_MATCH` | `game_id`, `token` |
-| `0x47` | `TEAM_MATCH_READY` | `game_id`, `token` |
+| `0x47` | `TEAM_MATCH_READY` | `game_id`, `ready_id`, `ready`, `token` |
 | `0x48` | `ROTATE_TEAM_MATCH_CODE` | `game_id`, `token` |
+| `0x49` | `TEAM_MATCH_RETURN` | `game_id`, `token` |
+| `0x4A` | `KICK_TEAM_MATCH_MEMBER` | `game_id`, `member_id`, `token` |
 | `0x50` | `CREATE_CUSTOM_MATCH` | `game_id`, `mode`, `public`, `region`, `token` |
 | `0x51` | `JOIN_CUSTOM_MATCH` | `game_id`, `custom_match_id` hoặc `invite_code`, `token` |
 | `0x52` | `LIST_CUSTOM_MATCHES` | `game_id`, `page`, `page_size`, `token` |
@@ -63,7 +65,7 @@ Sau khi refresh với hệ thống tài khoản, gửi access token mới trong 
 - Người chơi bị ban nhận `USER_BANNED` và kết nối bị đóng.
 - Mỗi token mới tính vào giới hạn tần suất của người chơi.
 - Trong phòng Custom Match, token dùng lúc cấp trận được lưu khi bạn gửi lệnh phòng làm thay đổi phòng, ví dụ `CUSTOM_MATCH_READY`. Refresh sau khi đã ready thì gửi lại `CUSTOM_MATCH_READY` kèm token mới.
-- Trong Team Match, có thể gửi `TEAM_MATCH_READY` kèm token mới bất cứ lúc nào đội không đang tìm trận.
+- Trong Team Match, token mới đi kèm `TEAM_MATCH_READY`; ngoài lượt ready, dùng `TEAM_MATCH_RETURN` kèm token khi đội không đang tìm trận.
 
 Refresh và gửi token mới trước khi token cũ hết hạn, ví dụ khi còn dưới 5 phút và trước khi bắt đầu hoặc ready.
 

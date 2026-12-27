@@ -87,6 +87,27 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 			}
 		}
 	}
+	// readyUp: trưởng đội bắt đầu, thành viên ready trước, trưởng đội ready sau cùng.
+	used := map[any]bool{}
+	readyUp := func(leader, member *websocket.Conn) {
+		t.Helper()
+		send(leader, map[string]any{"type": "find_team_match"})
+		var id any
+		for id == nil {
+			if update := receive(member, "team_match_updated"); update["state"] == "ready" && !used[update["ready_id"]] {
+				id = update["ready_id"]
+			}
+		}
+		used[id] = true
+		send(member, map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true})
+		for {
+			update := receive(leader, "team_match_updated")
+			if update["ready_id"] == id && update["members"].([]any)[1].(map[string]any)["ready"] == true {
+				break
+			}
+		}
+		send(leader, map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true})
+	}
 	host, guest := dial(server), dial(guestServer)
 	send(host, map[string]any{"type": "create_team_match", "mode": "party", "user_data": map[string]any{"mmr": 1200}})
 	invite := receive(host, "team_match_invite")
@@ -136,7 +157,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	}
 	send(guest, map[string]any{"type": "join_team_match", "invite_code": strings.ToLower(latest), "user_data": map[string]any{"mmr": 1600}})
 	receive(guest, "team_match_updated")
-	send(host, map[string]any{"type": "find_team_match"})
+	readyUp(host, guest)
 	a, b := receive(host, "queued"), receive(guest, "queued")
 	send(host, map[string]any{"type": "rotate_team_match_code"})
 	queuedInvite := receive(host, "team_match_invite")["invite_code"]
@@ -201,23 +222,22 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	if e := receive(host, "error")["code"]; e != "TEAM_MATCH_CONDITIONS_NOT_MET" {
 		t.Fatal(e)
 	}
-	send(host, map[string]any{"type": "team_match_ready"})
+	send(host, map[string]any{"type": "team_match_return"})
 	receive(host, "team_match_updated")
-	send(guest, map[string]any{"type": "team_match_ready"})
+	send(guest, map[string]any{"type": "team_match_return"})
 	for {
-		update := receive(guest, "team_match_updated")
-		members := update["members"].([]any)
-		if members[0].(map[string]any)["ready"] == true && members[1].(map[string]any)["ready"] == true {
+		members := receive(host, "team_match_updated")["members"].([]any)
+		if members[0].(map[string]any)["away"] == false && members[1].(map[string]any)["away"] == false {
 			break
 		}
 	}
 	guestOM.failCreate.Store(true)
-	send(host, map[string]any{"type": "find_team_match"})
+	readyUp(host, guest)
 	if e := receive(host, "error")["code"]; e != CodeInternalError {
 		t.Fatal(e)
 	}
 	// The same roster can retry after a remote frontend fails to prepare.
-	send(host, map[string]any{"type": "find_team_match"})
+	readyUp(host, guest)
 	receive(host, "queued")
 	receive(guest, "queued")
 	send(host, map[string]any{"type": "find_team_match"})
@@ -228,7 +248,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	receive(host, "canceled")
 	receive(guest, "canceled")
 
-	send(host, map[string]any{"type": "find_team_match"})
+	readyUp(host, guest)
 	hostTicket := receive(host, "queued")["ticket_id"].(string)
 	guestTicket := receive(guest, "queued")["ticket_id"].(string)
 	if err := host.CloseNow(); err != nil {
