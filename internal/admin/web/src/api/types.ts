@@ -165,14 +165,6 @@ export interface Page<T> {
   total: number
 }
 
-export interface ErrorEnvelope {
-  error: {
-    code: string
-    message: string
-    details?: Record<string, unknown>
-  }
-}
-
 export type AlgorithmValue = string | number | boolean
 
 export interface AlgorithmField {

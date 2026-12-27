@@ -745,45 +745,6 @@ func (r *Repo) GetGameServer(ctx context.Context, serverID string) (*GameServer,
 		`SELECT `+gameServerColumns+` FROM game_servers WHERE server_id = $1`, serverID))
 }
 
-// UpdateGameServer cập nhật thông tin và trạng thái của máy chủ.
-// game_id và source không thay đổi.
-func (r *Repo) UpdateGameServer(ctx context.Context, s GameServer) (*GameServer, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	metadata := s.Metadata
-	if len(metadata) == 0 {
-		metadata = json.RawMessage(`{}`)
-	}
-	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
-UPDATE game_servers
-SET region = $2, health_url = $3, accept_url = $4,
-    is_online = $5, config_url = $9, drain_url = $10, resume_url = $11, start_url = $12, stop_url = $13, reset_url = $14,
-    metadata_json = $6::jsonb, registration_key_id = $7::uuid,
-    last_registered_at = $8, updated_at = now()
-WHERE server_id = $1
-RETURNING `+gameServerColumns,
-		s.ServerID, s.Region, s.HealthURL, s.AcceptURL,
-		s.IsOnline, []byte(metadata), s.RegistrationKeyID, s.LastRegisteredAt, s.ConfigURL, s.DrainURL, s.ResumeURL, s.StartURL, s.StopURL, s.ResetURL))
-	if err != nil {
-		return nil, fmt.Errorf("update game server: %w", err)
-	}
-	return updated, nil
-}
-
-// UpdateGameServerStatus đổi trạng thái máy chủ.
-func (r *Repo) UpdateGameServerStatus(ctx context.Context, serverID string, online bool) (*GameServer, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	updated, err := scanGameServer(r.db.Pool.QueryRow(ctx, `
-UPDATE game_servers SET is_online = $2, updated_at = now()
-WHERE server_id = $1
-RETURNING `+gameServerColumns, serverID, online))
-	if err != nil {
-		return nil, fmt.Errorf("update game server status: %w", err)
-	}
-	return updated, nil
-}
-
 // DeleteGameServer xóa máy chủ.
 func (r *Repo) DeleteGameServer(ctx context.Context, serverID string) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)

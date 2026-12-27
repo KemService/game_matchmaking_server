@@ -96,8 +96,6 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--s
 .list li { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .list li:last-child { border-bottom: 0; }
 .row { display: flex; gap: 8px; align-items: center; }
-.between { justify-content: space-between; }
-.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .muted { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 .notice { display: flex; gap: 8px; align-items: center; margin: 8px 0; padding: 8px 12px; border-radius: 8px; }
 .notice.ok { background: #e5f5ea; color: var(--ok); }

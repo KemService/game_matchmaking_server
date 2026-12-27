@@ -30,7 +30,6 @@ type Config struct {
 	MMFAddr    string
 
 	FrontendHTTPAddr           string
-	FrontendPort               int
 	AuthMode                   string
 	UserServiceSecret          string
 	UserServiceURL             string
@@ -135,14 +134,6 @@ func (l *loader) nonNegativeInt(name string, def int) int {
 	return n
 }
 
-func (l *loader) port(name string, def int) int {
-	n := l.intVal(name, def)
-	if n < 1 || n > 65535 {
-		l.fail("%s must be between 1 and 65535", name)
-	}
-	return n
-}
-
 func (l *loader) int64Val(name string, def int64) int64 {
 	v, ok := lookup(name)
 	if !ok || strings.TrimSpace(v) == "" {
@@ -155,19 +146,6 @@ func (l *loader) int64Val(name string, def int64) int64 {
 	}
 	if n <= 0 {
 		l.fail("%s must be greater than 0", name)
-	}
-	return n
-}
-
-func (l *loader) floatVal(name string, def float64) float64 {
-	v, ok := lookup(name)
-	if !ok || strings.TrimSpace(v) == "" {
-		return def
-	}
-	n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil {
-		l.fail("%s must be a number", name)
-		return def
 	}
 	return n
 }
@@ -208,7 +186,6 @@ func (l *loader) common() {
 	c.MMFAddr = l.str("MMF_ADDR", "mmf:50502")
 
 	c.FrontendHTTPAddr = l.str("FRONTEND_HTTP_ADDR", ":8080")
-	c.FrontendPort = l.port("FRONTEND_PORT", 8080)
 	c.AuthMode = strings.ToLower(l.str("AUTH_MODE", "disabled"))
 	if c.AuthMode != "enabled" && c.AuthMode != "disabled" {
 		l.fail("AUTH_MODE must be enabled or disabled")
@@ -247,19 +224,6 @@ func (l *loader) common() {
 	c.AcceptTimeoutMS = l.positiveInt("ACCEPT_TIMEOUT_MS", 3000)
 	c.ServerCooldownSec = l.nonNegativeInt("SERVER_COOLDOWN_SEC", 20)
 	c.NoServerRequeueGraceSec = l.nonNegativeInt("NO_SERVER_REQUEUE_GRACE_SEC", 15)
-}
-
-// httpURL đọc URL http hoặc https không bắt buộc.
-func (l *loader) httpURL(name string) string {
-	raw := l.str(name, "")
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		l.fail("%s must be an http or https URL without userinfo", name)
-	}
-	return raw
 }
 
 func (l *loader) cidrs(name string) []string {

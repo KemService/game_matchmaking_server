@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -182,27 +181,4 @@ func (a *API) handleRegister(w http.ResponseWriter, r *http.Request) {
 			}
 		}()
 	}
-}
-
-func sameEndpoints(s *postgres.GameServer, f serverFields) bool {
-	for _, pair := range [][2]string{{s.HealthURL, f.HealthURL}, {s.AcceptURL, f.AcceptURL}, {s.ConfigURL, f.ConfigURL}, {s.StartURL, f.StartURL}, {s.StopURL, f.StopURL}, {s.ResetURL, f.ResetURL}, {s.DrainURL, f.DrainURL}, {s.ResumeURL, f.ResumeURL}} {
-		if pair[0] == pair[1] {
-			continue
-		}
-		a, e := url.Parse(pair[0])
-		b, err := url.Parse(pair[1])
-		if e != nil || err != nil || a.Hostname() == "" || !strings.EqualFold(a.Hostname(), b.Hostname()) || endpointPort(a) != endpointPort(b) {
-			return false
-		}
-	}
-	return true
-}
-func endpointPort(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	if u.Scheme == "https" {
-		return "443"
-	}
-	return "80"
 }

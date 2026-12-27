@@ -3,7 +3,6 @@ package admin
 import (
 	"encoding/json"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,9 +57,6 @@ func TestRequiredServerURLs(t *testing.T) {
 			}
 		}
 		fields[name] = value
-	}
-	if sameEndpoints(&postgres.GameServer{HealthURL: "https://host/a"}, serverFields{HealthURL: "https://host:8443/a"}) {
-		t.Fatal("changed port accepted")
 	}
 }
 

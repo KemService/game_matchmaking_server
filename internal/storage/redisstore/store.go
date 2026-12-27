@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -64,11 +63,6 @@ func New(opts Options) *Store {
 		Password: opts.Password,
 		DB:       opts.DB,
 	})
-	return &Store{client: client}
-}
-
-// NewWithClient dùng client có sẵn, chủ yếu cho test.
-func NewWithClient(client *redis.Client) *Store {
 	return &Store{client: client}
 }
 
@@ -180,21 +174,6 @@ func (s *Store) DeleteGameConfig(ctx context.Context, gameID string) (int64, err
 	return version.Val(), nil
 }
 
-// GetGameConfig đọc mm:cfg:game:{game_id}.
-func (s *Store) GetGameConfig(ctx context.Context, gameID string) (*GameConfig, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	data, err := s.client.Get(ctx, KeyGameConfig(gameID)).Bytes()
-	if err != nil {
-		return nil, redisErr("get game config", err)
-	}
-	var g GameConfig
-	if err := json.Unmarshal(data, &g); err != nil {
-		return nil, fmt.Errorf("decode game config: %w", err)
-	}
-	return &g, nil
-}
-
 // ListGameConfigs đọc mọi key mm:cfg:game:*. Trả về danh sách và cho biết có key nào hay không.
 func (s *Store) ListGameConfigs(ctx context.Context) ([]GameConfig, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
@@ -227,17 +206,6 @@ func (s *Store) ListGameConfigs(ctx context.Context) ([]GameConfig, error) {
 		out = append(out, g)
 	}
 	return out, nil
-}
-
-// EnabledGames trả về các game_id trong mm:cfg:games:enabled.
-func (s *Store) EnabledGames(ctx context.Context) ([]string, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	ids, err := s.client.SMembers(ctx, KeyEnabledGames).Result()
-	if err != nil {
-		return nil, redisErr("get enabled games", err)
-	}
-	return ids, nil
 }
 
 // RestoreGameConfig ghi lại cấu hình game từ PostgreSQL khi Redis thiếu key.
@@ -349,17 +317,6 @@ func (s *Store) ConfigVersion(ctx context.Context) (int64, error) {
 	return v, nil
 }
 
-// IncrConfigVersion tăng mm:cfg:version.
-func (s *Store) IncrConfigVersion(ctx context.Context) (int64, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	v, err := s.client.Incr(ctx, KeyConfigVersion).Result()
-	if err != nil {
-		return 0, redisErr("increment config version", err)
-	}
-	return v, nil
-}
-
 // PublishConfigChanged publish sự kiện lên mm:events:config.changed.
 func (s *Store) PublishConfigChanged(ctx context.Context, event ConfigChangedEvent) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
@@ -430,17 +387,6 @@ func (s *Store) AcquireUserTicket(ctx context.Context, gameID, userID, ticketID 
 		return false, redisErr("acquire user ticket", err)
 	}
 	return ok, nil
-}
-
-// GetUserTicket đọc public ticket_id đang giữ khóa của user.
-func (s *Store) GetUserTicket(ctx context.Context, gameID, userID string) (string, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	v, err := s.client.Get(ctx, KeyUserTicket(gameID, userID)).Result()
-	if err != nil {
-		return "", redisErr("get user ticket", err)
-	}
-	return v, nil
 }
 
 // ReleaseUserTicket xóa khóa user chỉ khi giá trị vẫn là ticketID.
@@ -862,17 +808,6 @@ func (s *Store) ListWaitingTickets(ctx context.Context) ([]WaitingTicket, error)
 	return out, nil
 }
 
-// CountWaitingTickets đếm ticket trong mm:tickets:waiting.
-func (s *Store) CountWaitingTickets(ctx context.Context) (int64, error) {
-	ctx, cancel := withTimeout(ctx, defaultTimeout)
-	defer cancel()
-	n, err := s.client.ZCard(ctx, KeyWaitingTickets).Result()
-	if err != nil {
-		return 0, redisErr("count waiting tickets", err)
-	}
-	return n, nil
-}
-
 // AddActiveQueue thêm "{game_id}|{mode}|{region}" vào mm:queues:active.
 func (s *Store) AddActiveQueue(ctx context.Context, gameID, mode, region string) error {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)
@@ -956,9 +891,4 @@ func (s *Store) AcquireLock(ctx context.Context, key, owner string, ttl time.Dur
 // ReleaseLock nhả khóa chỉ khi giá trị vẫn là owner.
 func (s *Store) ReleaseLock(ctx context.Context, key, owner string) (bool, error) {
 	return s.compareDelete(ctx, key, owner)
-}
-
-// FormatInt chuyển số sang chuỗi để lưu trong hash.
-func FormatInt(n int64) string {
-	return strconv.FormatInt(n, 10)
 }

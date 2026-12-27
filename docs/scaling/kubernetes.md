@@ -17,7 +17,7 @@ done
 
 ## Lưu ý bắt buộc
 
-Đặt `enableServiceLinks: false` trên mọi Pod của ứng dụng. Mặc định Kubernetes tạo biến môi trường từ tên Service; Service tên `frontend` sinh ra `FRONTEND_PORT=tcp://...`, trong khi ứng dụng đọc `FRONTEND_PORT` như một số nguyên và dừng khi khởi động.
+Đặt `enableServiceLinks: false` trên mọi Pod của ứng dụng. Mặc định Kubernetes tạo biến môi trường từ tên Service (ví dụ Service tên `frontend` sinh ra `FRONTEND_PORT=tcp://...`), có thể trùng tên với biến cấu hình của ứng dụng.
 
 ## Namespace, ConfigMap và Secret
 

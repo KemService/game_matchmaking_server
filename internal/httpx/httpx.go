@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -242,13 +241,4 @@ func HealthcheckRequested(args []string) bool {
 		return false
 	}
 	return *requested
-}
-
-// RunHealthcheckIfRequested thoát tiến trình với mã 0 hoặc 1 khi có cờ -healthcheck.
-// Nếu không có cờ, hàm trả về để chương trình tiếp tục khởi động.
-func RunHealthcheckIfRequested(listenAddr string) {
-	if !HealthcheckRequested(os.Args[1:]) {
-		return
-	}
-	os.Exit(HealthcheckExitCode(listenAddr))
 }

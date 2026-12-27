@@ -288,20 +288,6 @@ func (c *Cache) Games() []Game {
 	return out
 }
 
-// EnabledGameIDs trả về game_id có status=enabled.
-func (c *Cache) EnabledGameIDs() []string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	out := make([]string, 0, len(c.games))
-	for id, g := range c.games {
-		if g.Status == "enabled" {
-			out = append(out, id)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // Server trả về cấu hình máy chủ theo server_id.
 func (c *Cache) Server(serverID string) (redisstore.ServerConfig, bool) {
 	c.mu.RLock()

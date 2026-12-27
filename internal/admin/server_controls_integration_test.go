@@ -292,7 +292,7 @@ func TestServerControls(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		call("POST", "", api.handleAdmission(true), 200)
 	}
-	if _, err := api.repo.UpdateGameServerStatus(ctx, id, false); err != nil {
+	if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET is_online = false WHERE server_id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	call("POST", "", api.handleAdmission(false), 409)
@@ -303,7 +303,10 @@ func TestServerControls(t *testing.T) {
 		t.Fatal("ping or approval changed offline state")
 	}
 	call("POST", `{"is_approved":true}`, api.handleApproveServer, 200)
-	restored, err := api.repo.UpdateGameServer(ctx, *server)
+	if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET is_online = true WHERE server_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := api.repo.GetGameServer(ctx, id)
 	if err != nil || !restored.AdmissionPaused || !restored.IsOnline {
 		t.Fatal("pause lost", err)
 	}
@@ -335,7 +338,7 @@ func TestServerControls(t *testing.T) {
 	setURLs := func(drain, resume string) {
 		server.DrainURL = srv.URL + drain
 		server.ResumeURL = srv.URL + resume
-		if _, err := api.repo.UpdateGameServer(ctx, *server); err != nil {
+		if _, err := db.Pool.Exec(ctx, `UPDATE game_servers SET drain_url = $2, resume_url = $3 WHERE server_id = $1`, id, server.DrainURL, server.ResumeURL); err != nil {
 			t.Fatal(err)
 		}
 	}

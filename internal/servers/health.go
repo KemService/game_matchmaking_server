@@ -4,7 +4,6 @@ package servers
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,11 +51,6 @@ type HealthMetrics struct {
 // bỏ dấu "/" cuối và chuyển toàn bộ chuỗi về chữ thường.
 func NormalizeAPIURL(raw string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "/"))
-}
-
-// SecretEqual so sánh secret bằng thời gian hằng định, dùng khi service đóng vai trò phía nhận.
-func SecretEqual(got, want string) bool {
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // ValidateAPIURL kiểm tra URL đầy đủ của một API: chỉ dùng http hoặc https,

@@ -131,11 +131,6 @@ func (s *Store) GetByOMTicketID(ctx context.Context, omTicketID string) (*State,
 	return st, err
 }
 
-// TicketIDByOM trả về public ticket_id tương ứng id ticket của Open Match.
-func (s *Store) TicketIDByOM(ctx context.Context, omTicketID string) (string, error) {
-	return s.redis.GetTicketIDByOM(ctx, omTicketID)
-}
-
 // OMTicketIDByTicket trả về id ticket của Open Match tương ứng public ticket_id.
 func (s *Store) OMTicketIDByTicket(ctx context.Context, ticketID string) (string, error) {
 	st, err := s.Get(ctx, ticketID)
@@ -143,17 +138,6 @@ func (s *Store) OMTicketIDByTicket(ctx context.Context, ticketID string) (string
 		return "", err
 	}
 	return st.OMTicketID, nil
-}
-
-// SetState đổi trạng thái ticket sang queued, matched hoặc closed.
-func (s *Store) SetState(ctx context.Context, ticketID, state string) error {
-	if !validState(state) {
-		return fmt.Errorf("invalid ticket state %q", state)
-	}
-	if _, err := s.redis.GetTicketHash(ctx, ticketID); err != nil {
-		return err
-	}
-	return s.redis.SetTicketFields(ctx, ticketID, map[string]string{fieldState: state})
 }
 
 // MarkNoServer đặt no_server_since nếu ticket chưa có giá trị này.

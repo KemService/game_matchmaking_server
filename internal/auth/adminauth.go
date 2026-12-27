@@ -156,11 +156,6 @@ func NewSessions(redis *redisstore.Store, ttl time.Duration, secure bool) *Sessi
 	return &Sessions{redis: redis, ttl: ttl, secure: secure}
 }
 
-// TTL trả về thời hạn session.
-func (s *Sessions) TTL() time.Duration {
-	return s.ttl
-}
-
 // Create lưu session mới và trả về token để đặt vào cookie.
 func (s *Sessions) Create(ctx context.Context, session redisstore.AdminSession) (string, error) {
 	token, err := NewSessionToken()

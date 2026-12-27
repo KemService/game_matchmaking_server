@@ -55,11 +55,6 @@ func (e *ValidationError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Field, e.Message)
 }
 
-// Details trả về nội dung details cho envelope lỗi VALIDATION_ERROR.
-func (e *ValidationError) Details() map[string]string {
-	return map[string]string{"field": e.Field}
-}
-
 func invalid(field, format string, args ...any) error {
 	return &ValidationError{Field: field, Message: fmt.Sprintf(format, args...)}
 }
