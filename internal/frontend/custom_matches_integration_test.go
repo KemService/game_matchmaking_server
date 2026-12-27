@@ -50,10 +50,10 @@ func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData
 	return info, nil
 }
 
-func (a *testRoomAuth) VerifyPlayers(ctx context.Context, tokens []string, gameCode string) []auth.PlayerResult {
-	out := make([]auth.PlayerResult, len(tokens))
-	for i, token := range tokens {
-		out[i].PlayerInfo, out[i].Err = a.VerifyPlayer(ctx, token, gameCode, true)
+func (a *testRoomAuth) VerifyPlayers(ctx context.Context, players []auth.PlayerToken, gameCode string) []auth.PlayerResult {
+	out := make([]auth.PlayerResult, len(players))
+	for i, player := range players {
+		out[i].PlayerInfo, out[i].Err = a.VerifyPlayer(ctx, player.AccessToken, gameCode, true)
 	}
 	return out
 }

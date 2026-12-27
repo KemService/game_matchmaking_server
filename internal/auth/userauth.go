@@ -70,12 +70,18 @@ type PlayerResult struct {
 	Err error
 }
 
+// PlayerToken là access token kèm user_id của người chơi được mong đợi.
+type PlayerToken struct {
+	UserID      string
+	AccessToken string
+}
+
 // UserAuthClient xác thực access token của người chơi cho một game.
 type UserAuthClient interface {
 	// VerifyPlayer chỉ trả UserID; withData đọc thêm user_data và version.
 	VerifyPlayer(ctx context.Context, accessToken, gameCode string, withData bool) (PlayerInfo, error)
-	// VerifyPlayers xác thực và đọc user_data của nhiều người, kết quả cùng thứ tự tokens.
-	VerifyPlayers(ctx context.Context, accessTokens []string, gameCode string) []PlayerResult
+	// VerifyPlayers xác thực và đọc user_data của nhiều người, kết quả cùng thứ tự players.
+	VerifyPlayers(ctx context.Context, players []PlayerToken, gameCode string) []PlayerResult
 }
 
 // NormalizeUserData trả về user_data nếu là JSON object; ngược lại trả object rỗng.

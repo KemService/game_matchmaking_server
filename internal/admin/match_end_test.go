@@ -58,16 +58,17 @@ func TestMatchEndSavesUserData(t *testing.T) {
 	}
 	// Request sai không được tiêu thụ bản ghi trận.
 	for _, body := range []string{
-		`{"match_id":"match","user_ids":["a"]}`,
-		`{"match_id":"match","user_ids":["a"],"user_data":[1]}`,
-		`{"match_id":"match","user_ids":["a"],"user_data":[null]}`,
-		`{"match_id":"match","user_ids":["a","a"],"user_data":[{},{}]}`,
-		`{"match_id":"match","user_ids":[""],"user_data":[{}]}`,
+		`{"match_id":"match","players":{}}`,
+		`{"match_id":"match","players":[{"user_id":"a"}]}`,
+		`{"match_id":"match","players":[{"user_id":"a","user_data":1}]}`,
+		`{"match_id":"match","players":[{"user_id":"a","user_data":null}]}`,
+		`{"match_id":"match","players":[{"user_id":"a","user_data":{}},{"user_id":"a","user_data":{}}]}`,
+		`{"match_id":"match","players":[{"user_data":{}}]}`,
 		`{"match_id":"match"} {}`,
 	} {
 		call("owner", body, http.StatusBadRequest)
 	}
-	body := `{"match_id":"match","user_ids":["stale","outsider","a"],"user_data":[{"mmr":1},{"mmr":2},{"mmr":3}]}`
+	body := `{"match_id":"match","players":[{"user_id":"stale","user_data":{"mmr":1}},{"user_id":"outsider","user_data":{"mmr":2}},{"user_id":"a","user_data":{"mmr":3}}]}`
 	call("other", body, http.StatusForbidden)
 	if writer.calls != 0 {
 		t.Fatal("saved before the match ended")

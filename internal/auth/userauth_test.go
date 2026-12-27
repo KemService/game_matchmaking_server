@@ -141,6 +141,8 @@ type fakeAccounts struct {
 	errors map[string][]string
 	lots   map[string][]int
 	saved  []string
+	// reverse trả kết quả ngược thứ tự đã gửi.
+	reverse bool
 }
 
 func (f *fakeAccounts) item(userID, data string) map[string]any {
@@ -192,6 +194,14 @@ func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items = append(items, item)
 		}
 	}
+	if kind == "POST" {
+		for _, item := range items {
+			delete(item, "user_id")
+		}
+	}
+	if f.reverse {
+		slices.Reverse(items)
+	}
 	data, err := json.Marshal(items)
 	if err != nil {
 		f.t.Error(err)
@@ -199,10 +209,10 @@ func (f *fakeAccounts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	write(f.t, w, 200, ok(string(data)))
 }
 
-func players(n int) (ids, tokens []string) {
+func players(n int) (ids []string, tokens []PlayerToken) {
 	for i := range n {
 		ids = append(ids, fmt.Sprint(i))
-		tokens = append(tokens, fmt.Sprintf("t%d", i))
+		tokens = append(tokens, PlayerToken{UserID: ids[i], AccessToken: "t" + ids[i]})
 	}
 	return ids, tokens
 }
@@ -214,17 +224,21 @@ func newFake(t *testing.T, limit int) (*fakeAccounts, *HTTPUserAuthClient) {
 
 func TestVerifyPlayersBatch(t *testing.T) {
 	for _, tc := range []struct {
-		limit int
-		lots  []int
+		limit   int
+		reverse bool
+		lots    []int
 	}{
-		{maxBatch, []int{20, 1}},
+		{maxBatch, false, []int{20, 1}},
+		{maxBatch, true, []int{20, 1}},
 		// user_service hạ giới hạn: phần dư được gửi lại ở lô sau.
-		{8, []int{20, 13, 5}},
+		{8, false, []int{20, 13, 5}},
+		{8, true, []int{20, 13, 5}},
 	} {
 		f, c := newFake(t, tc.limit)
+		f.reverse = tc.reverse
 		ids, tokens := players(21)
 		// Token trùng chỉ gửi một lần.
-		results := c.VerifyPlayers(t.Context(), append(tokens, "t0"), "game")
+		results := c.VerifyPlayers(t.Context(), append(tokens, tokens[0]), "game")
 		for i, id := range append(ids, "0") {
 			r := results[i]
 			if r.Err != nil || r.UserID != id || string(r.UserData) != `{"id":"`+id+`"}` || r.DataVersion == nil || *r.DataVersion != 2 {
@@ -273,8 +287,21 @@ func TestVerifyPlayersErrors(t *testing.T) {
 	}
 }
 
+// Token của người khác không được tính là của người được mong đợi.
+func TestVerifyPlayersIdentityMismatch(t *testing.T) {
+	f, c := newFake(t, maxBatch)
+	f.reverse = true
+	_, tokens := players(3)
+	tokens[1].AccessToken = "t9"
+	results := c.VerifyPlayers(t.Context(), tokens, "game")
+	if ErrorCode(results[1].Err) != codeIdentityMismatch || ErrorCode(results[0].Err) != codeNotProcessed || len(f.lots["GET"]) != 0 {
+		t.Fatalf("unexpected results: %v, lots %v", results[1].Err, f.lots)
+	}
+}
+
 func TestSaveUserData(t *testing.T) {
 	f, c := newFake(t, 8)
+	f.reverse = true
 	ids, _ := players(10)
 	updates := make([]UserDataUpdate, len(ids))
 	for i, id := range ids {

@@ -231,11 +231,11 @@ func (s *Server) loadPlayerData(ctx context.Context, gameCode string, members []
 	if s.auth == nil {
 		return errors.New("player verification is not available")
 	}
-	var tokens []string
+	var tokens []auth.PlayerToken
 	var humans []int
 	for i, member := range members {
 		if !member.Bot {
-			tokens = append(tokens, member.AccessToken)
+			tokens = append(tokens, auth.PlayerToken{UserID: member.ID, AccessToken: member.AccessToken})
 			humans = append(humans, i)
 		}
 	}

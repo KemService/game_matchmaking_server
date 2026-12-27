@@ -114,11 +114,16 @@ const (
 	saveUserDataTimeout = 20 * time.Second
 )
 
-// matchEndRequest là body báo hết trận; UserData[i] là user_data mới của UserIDs[i].
+// matchEndRequest là body báo hết trận.
 type matchEndRequest struct {
-	MatchID  string            `json:"match_id"`
-	UserIDs  []string          `json:"user_ids"`
-	UserData []json.RawMessage `json:"user_data"`
+	MatchID string           `json:"match_id"`
+	Players []matchEndPlayer `json:"players"`
+}
+
+// matchEndPlayer là user_data mới của một người chơi trong trận.
+type matchEndPlayer struct {
+	UserID   string          `json:"user_id"`
+	UserData json.RawMessage `json:"user_data"`
 }
 
 // invalidField trả tên trường sai, rỗng nếu request hợp lệ.
@@ -126,17 +131,14 @@ func (m matchEndRequest) invalidField() string {
 	if m.MatchID == "" || len(m.MatchID) > 128 {
 		return "match_id"
 	}
-	if len(m.UserIDs) != len(m.UserData) {
-		return "user_data"
-	}
-	seen := make(map[string]bool, len(m.UserIDs))
-	for i, id := range m.UserIDs {
-		if id == "" || len(id) > 128 || seen[id] {
-			return "user_ids"
+	seen := make(map[string]bool, len(m.Players))
+	for _, p := range m.Players {
+		if p.UserID == "" || len(p.UserID) > 128 || seen[p.UserID] {
+			return "players.user_id"
 		}
-		seen[id] = true
-		if raw := bytes.TrimSpace(m.UserData[i]); len(raw) == 0 || raw[0] != '{' {
-			return "user_data"
+		seen[p.UserID] = true
+		if raw := bytes.TrimSpace(p.UserData); len(raw) == 0 || raw[0] != '{' {
+			return "players.user_data"
 		}
 	}
 	return ""
@@ -170,21 +172,21 @@ func (a *API) endMatch(w http.ResponseWriter, r *http.Request, serverID string) 
 // không trả lỗi cho Game Server.
 func (a *API) saveUserData(ctx context.Context, match redisstore.ActiveMatch, body matchEndRequest) {
 	// Versions rỗng khi không xác thực hoặc trận đã được báo kết thúc trước đó.
-	if len(match.Versions) == 0 || len(body.UserIDs) == 0 {
+	if len(match.Versions) == 0 || len(body.Players) == 0 {
 		return
 	}
 	if a.userData == nil {
 		a.logger.Warn("user data is not saved because authentication is disabled", "match_id", body.MatchID)
 		return
 	}
-	updates := make([]auth.UserDataUpdate, 0, len(body.UserIDs))
-	for i, id := range body.UserIDs {
-		version, ok := match.Versions[id]
+	updates := make([]auth.UserDataUpdate, 0, len(body.Players))
+	for _, p := range body.Players {
+		version, ok := match.Versions[p.UserID]
 		if !ok {
-			a.logger.Warn("user data of a player outside the match is ignored", "match_id", body.MatchID, "user_id", id)
+			a.logger.Warn("user data of a player outside the match is ignored", "match_id", body.MatchID, "user_id", p.UserID)
 			continue
 		}
-		updates = append(updates, auth.UserDataUpdate{UserID: id, UserData: body.UserData[i], Version: version})
+		updates = append(updates, auth.UserDataUpdate{UserID: p.UserID, UserData: p.UserData, Version: version})
 	}
 	if len(updates) == 0 {
 		return
