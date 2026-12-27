@@ -1,13 +1,14 @@
 package frontend
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
-	"sync"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/director"
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
 )
@@ -225,28 +226,33 @@ func (c *conn) disconnectCustomMatch() {
 
 const customMatchStartFailedMessage = "custom match could not be started"
 
-// addDataTokens xác thực lại mọi người chơi thật và gắn data token; players cùng thứ tự với members.
-func (s *Server) addDataTokens(ctx context.Context, gameID string, members []customMatchMember, players []director.AllocatePlayer) error {
-	game, ok := s.cache.Game(gameID)
-	if !ok || s.auth == nil {
+// loadPlayerData xác thực lại mọi người chơi thật và gắn user_data; players cùng thứ tự với members.
+func (s *Server) loadPlayerData(ctx context.Context, gameCode string, members []customMatchMember, players []director.AllocatePlayer) error {
+	if s.auth == nil {
 		return errors.New("player verification is not available")
 	}
-	errs := make([]error, len(members))
-	var wg sync.WaitGroup
+	var tokens []string
+	var humans []int
 	for i, member := range members {
-		if member.Bot {
+		if !member.Bot {
+			tokens = append(tokens, member.AccessToken)
+			humans = append(humans, i)
+		}
+	}
+	var errs []error
+	for k, result := range s.auth.VerifyPlayers(ctx, tokens, gameCode) {
+		member := members[humans[k]]
+		err := result.Err
+		if err == nil && result.UserID != member.ID {
+			err = errors.New("verified identity does not match room member")
+		}
+		if err != nil {
+			s.logger.Warn("verify custom match player failed", "user_id", member.ID, "error_code", auth.ErrorCode(err))
+			errs = append(errs, err)
 			continue
 		}
-		wg.Go(func() {
-			info, err := s.auth.VerifyPlayer(ctx, member.AccessToken, game.GameCode, true)
-			if err == nil && info.UserID != member.ID {
-				err = errors.New("verified identity does not match room member")
-			}
-			errs[i] = err
-			players[i].DataToken = info.DataToken
-		})
+		players[humans[k]].UserData, players[humans[k]].DataVersion = result.UserData, result.DataVersion
 	}
-	wg.Wait()
 	return errors.Join(errs...)
 }
 
@@ -269,6 +275,7 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 			player.BotID = member.ID
 		} else {
 			player.PlayerID = member.ID
+			player.UserData = member.UserData
 			tokens[member.ID] = token
 		}
 		hasRoomMaster = hasRoomMaster || player.IsRoomMaster
@@ -277,15 +284,22 @@ func (s *Server) allocateCustomMatch(game string, room customMatch) {
 	if allocationErr == nil && !hasRoomMaster {
 		allocationErr = errors.New("custom match roster has no human host")
 	}
+	var gameCode string
 	if allocationErr == nil && s.opts.AuthEnabled {
-		allocationErr = s.addDataTokens(ctx, game, room.Members, players)
+		if current, ok := s.cache.Game(game); ok {
+			// Game không khai game_code thì dùng game_id, giống lúc xác thực.
+			gameCode = cmp.Or(current.GameCode, current.GameID)
+			allocationErr = s.loadPlayerData(ctx, gameCode, room.Members, players)
+		} else {
+			allocationErr = errors.New("game is not available")
+		}
 		if allocationErr != nil {
 			s.logger.Warn("verify custom match players failed", "custom_match_id", room.ID, "error", allocationErr.Error())
 		}
 	}
 	if allocationErr == nil {
 		allocation, allocationErr = s.opts.CustomMatchAllocator.AllocateCustomMatch(ctx, director.AllocateRequest{
-			MatchID: room.Attempt, GameID: game, Mode: room.Mode.ModeID, Region: room.Region, Players: players,
+			MatchID: room.Attempt, GameID: game, GameCode: gameCode, Mode: room.Mode.ModeID, Region: room.Region, Players: players,
 		})
 	}
 	finalizeCtx, stop := opContext()

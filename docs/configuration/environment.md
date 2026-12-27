@@ -63,12 +63,10 @@ Giá trị mặc định dưới đây là giá trị trong `.env.example` và t
 |---|---|---|
 | `FRONTEND_PORT` | `8080` | Cổng của `frontend` mở ra host |
 | `AUTH_MODE` | `disabled` | `enabled`: xác thực người chơi với `user_service`. `disabled`: không xác thực, `user_data` lấy từ Game Client |
-| `USER_SERVICE_SECRET` | rỗng | Bearer token riêng của User Service, bắt buộc khi bật Auth |
-| `USER_SERVICE_URL` | rỗng | URL gốc HTTP hoặc HTTPS của User Service, bắt buộc khi bật Auth |
-| `USER_DATA_URL` | rỗng | URL API `user_data` của User Service mà Game Logic Server truy cập được; đặt cho frontend và director. Rỗng thì Accept không có `user_data_url` |
-| `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ lời gọi `user_service`, tính bằng mili giây |
-| `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Kích thước tối đa của phản hồi `user_service`, gồm cả `user_data`, tính bằng KB |
-| `USER_SERVICE_DATA_TOKEN_TTL_SEC` | `3600` | Thời hạn data token của người chơi, từ 1 đến 86400 giây |
+| `USER_SERVICE_SECRET` | rỗng | Bearer token riêng của User Service, bắt buộc khi bật Auth; đặt cho frontend và admin |
+| `USER_SERVICE_URL` | rỗng | URL gốc HTTP hoặc HTTPS của User Service (không kèm đường dẫn API), bắt buộc khi bật Auth; đặt cho frontend và admin |
+| `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ mỗi request tới `user_service`, tính bằng mili giây |
+| `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Kích thước tối đa của phản hồi `user_service` cho mỗi người chơi, gồm cả `user_data`, tính bằng KB. API nhiều người nhân theo số người trong lô |
 | `RATE_LIMIT_IP_PER_MIN` | `60` | Số lần `find_solo_match` tối đa mỗi phút cho một IP |
 | `RATE_LIMIT_USER_PER_MIN` | `10` | Số lần `find_solo_match` tối đa mỗi phút cho một `user_id` |
 | `TICKET_STATE_TTL_SEC` | `900` | Thời gian sống của từng ticket nội bộ trong Redis và Open Match, tính bằng giây. Frontend thay ticket nội bộ khi kết nối còn đang tìm trận. |

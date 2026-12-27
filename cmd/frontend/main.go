@@ -42,7 +42,7 @@ func newAuthClient(cfg *config.Config) (auth.UserAuthClient, error) {
 	if cfg.AuthMode != "enabled" {
 		return nil, nil
 	}
-	return auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond, cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10, time.Duration(cfg.UserServiceDataTokenTTL)*time.Second)
+	return auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond, cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10)
 }
 
 func run() error {
@@ -107,7 +107,6 @@ func run() error {
 	ticketTTL := time.Duration(cfg.TicketStateTTLSec) * time.Second
 	frontendID := frontend.NewFrontendID()
 	customMatchAllocator := director.NewAllocator(rdb, cache, repo, cfg.RegistrationAllowedControlCIDRs, time.Duration(cfg.AcceptTimeoutMS)*time.Millisecond, time.Duration(cfg.ServerCooldownSec)*time.Second, logger)
-	customMatchAllocator.UserDataURL = cfg.UserDataURL
 	svc := frontend.NewServer(rdb, tickets.NewStore(rdb, ticketTTL), cache, om, authClient, frontend.Options{
 		CustomMatchAllocator: customMatchAllocator,
 		FrontendID:           frontendID,

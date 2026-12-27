@@ -28,8 +28,10 @@ type customMatchMember struct {
 	Ready   bool   `json:"ready"`
 	// Away là người chưa quay lại phòng sau trận.
 	Away bool `json:"away"`
-	// AccessToken dùng để lấy data token lúc cấp trận; không gửi cho client, không ghi log.
+	// AccessToken dùng để đọc user_data lúc cấp trận; không gửi cho client, không ghi log.
 	AccessToken string `json:"access_token,omitempty"`
+	// UserData do người chơi gửi khi không xác thực; chỉ đi vào Accept.
+	UserData json.RawMessage `json:"user_data,omitempty"`
 }
 
 type customMatch struct {
@@ -149,6 +151,7 @@ func (s *Server) changeCustomMatch(ctx context.Context, game, claimUser string, 
 				for i := range members {
 					members[i].Session = ""
 					members[i].AccessToken = ""
+					members[i].UserData = nil
 				}
 				event := map[string]any{"type": "custom_match_updated", "game_id": game, "custom_match_id": room.ID,
 					"mode": room.Mode.ModeID, "region": room.Region, "public": room.Public, "host_id": room.Host,
@@ -572,6 +575,14 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 			}
 		}
 	}
+	// Khi xác thực, user_data chỉ lấy từ user_service nên bỏ qua dữ liệu client gửi.
+	var userData json.RawMessage
+	if msg.hasUserData && !c.server.opts.AuthEnabled {
+		var valid bool
+		if userData, valid = userDataObject(msg.UserData); !valid {
+			return customMatchError("INVALID_REQUEST")
+		}
+	}
 	var customMatchID, code string
 	var mode games.Mode
 	var public bool
@@ -641,7 +652,7 @@ func (c *conn) enterCustomMatch(ctx context.Context, msg ClientMessage, fields m
 		if team == 0 {
 			return customMatchChange{}, customMatchError("CUSTOM_MATCH_FULL")
 		}
-		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession, AccessToken: c.accessToken}
+		member := customMatchMember{ID: user, Team: team, Session: c.customMatchSession, AccessToken: c.accessToken, UserData: userData}
 		r.Members = append(r.Members, member)
 		joinedID = r.ID
 		change := customMatchChange{room: r, claim: &member}

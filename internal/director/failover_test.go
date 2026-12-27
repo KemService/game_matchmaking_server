@@ -26,7 +26,9 @@ func (s *testAllocationState) SetCooldown(_ context.Context, id, reason string, 
 	s.cooldowns = append(s.cooldowns, id)
 	return nil
 }
-func (s *testAllocationState) SetMatchActive(context.Context, string, string) error { return nil }
+func (s *testAllocationState) SetMatchActive(context.Context, string, redisstore.ActiveMatch) error {
+	return nil
+}
 func (s *testAllocationState) ClearMatchActive(context.Context, string) error       { return nil }
 
 type testAllocationCache struct {

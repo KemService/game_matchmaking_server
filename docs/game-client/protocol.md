@@ -41,8 +41,8 @@ Payload là JSON UTF-8:
 | `0x48` | `ROTATE_TEAM_MATCH_CODE` | `game_id`, `token` |
 | `0x49` | `TEAM_MATCH_RETURN` | `game_id`, `token` |
 | `0x4A` | `KICK_TEAM_MATCH_MEMBER` | `game_id`, `member_id`, `token` |
-| `0x50` | `CREATE_CUSTOM_MATCH` | `game_id`, `mode`, `public`, `region`, `token` |
-| `0x51` | `JOIN_CUSTOM_MATCH` | `game_id`, `custom_match_id` hoặc `invite_code`, `token` |
+| `0x50` | `CREATE_CUSTOM_MATCH` | `game_id`, `mode`, `public`, `region`, `token`, `user_data` |
+| `0x51` | `JOIN_CUSTOM_MATCH` | `game_id`, `custom_match_id` hoặc `invite_code`, `token`, `user_data` |
 | `0x52` | `LIST_CUSTOM_MATCHES` | `game_id`, `page`, `page_size`, `token` |
 | `0x53` | `LEAVE_CUSTOM_MATCH` | `game_id`, `custom_match_id`, `token` |
 | `0x54` | `KICK_CUSTOM_MATCH_MEMBER` | `game_id`, `custom_match_id`, `member_id`, `token` |

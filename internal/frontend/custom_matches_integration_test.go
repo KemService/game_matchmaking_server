@@ -23,8 +23,8 @@ import (
 type testRoomAuth struct {
 	calls, dataCalls atomic.Int32
 	failData         atomic.Bool
-	// dataTokens giữ access token mới nhất đã dùng để lấy data token, theo user_id.
-	dataTokens sync.Map
+	// dataReads giữ access token mới nhất đã dùng để đọc user_data, theo user_id.
+	dataReads sync.Map
 }
 
 func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData bool) (auth.PlayerInfo, error) {
@@ -43,10 +43,19 @@ func (a *testRoomAuth) VerifyPlayer(_ context.Context, token, _ string, withData
 		if a.failData.Load() {
 			return auth.PlayerInfo{}, auth.ErrUserBanned
 		}
-		a.dataTokens.Store(userID, token)
-		info.DataToken = auth.DataToken{Token: "data-" + token}
+		a.dataReads.Store(userID, token)
+		version := int64(7)
+		info.UserData, info.DataVersion = json.RawMessage(`{"name":"`+userID+`"}`), &version
 	}
 	return info, nil
+}
+
+func (a *testRoomAuth) VerifyPlayers(ctx context.Context, tokens []string, gameCode string) []auth.PlayerResult {
+	out := make([]auth.PlayerResult, len(tokens))
+	for i, token := range tokens {
+		out[i].PlayerInfo, out[i].Err = a.VerifyPlayer(ctx, token, gameCode, true)
+	}
+	return out
 }
 
 type testCustomMatchAllocator struct{ requests chan director.AllocateRequest }
@@ -126,7 +135,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 			}
 			if members, ok := body["members"].([]any); ok {
 				for _, member := range members {
-					for _, field := range []string{"access_token", "data_token", "user_data"} {
+					for _, field := range []string{"access_token", "user_data"} {
 						if _, leaked := member.(map[string]any)[field]; leaked {
 							t.Fatalf("%s sent to client", field)
 						}
@@ -229,10 +238,10 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 		for _, player := range request.Players {
 			want := ""
 			if !player.IsBot {
-				want = "data-" + player.PlayerID
+				want = `{"name":"` + player.PlayerID + `"}`
 			}
-			if player.Token != want {
-				t.Fatal("unexpected data token")
+			if string(player.UserData) != want || (player.DataVersion != nil) == player.IsBot {
+				t.Fatal("unexpected user data")
 			}
 			isHost := player.PlayerID == guestID && !player.IsBot
 			if player.IsRoomMaster != isHost {

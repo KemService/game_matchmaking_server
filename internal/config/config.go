@@ -36,8 +36,6 @@ type Config struct {
 	UserServiceURL             string
 	UserServiceTimeoutMS       int
 	UserServiceMaxResponseKB   int
-	UserServiceDataTokenTTL    int
-	UserDataURL                string
 	RateLimitIPPerMin          int
 	RateLimitUserPerMin        int
 	TicketStateTTLSec          int
@@ -217,11 +215,6 @@ func (l *loader) common() {
 	}
 	c.UserServiceSecret = l.secret("USER_SERVICE_SECRET")
 	c.UserServiceURL = l.str("USER_SERVICE_URL", "")
-	c.UserDataURL = l.httpURL("USER_DATA_URL")
-	c.UserServiceDataTokenTTL = l.positiveInt("USER_SERVICE_DATA_TOKEN_TTL_SEC", 3600)
-	if c.UserServiceDataTokenTTL > 86400 {
-		l.fail("USER_SERVICE_DATA_TOKEN_TTL_SEC must not exceed 86400")
-	}
 	c.UserServiceTimeoutMS = l.positiveInt("USER_SERVICE_TIMEOUT_MS", 2000)
 	c.UserServiceMaxResponseKB = l.positiveInt("USER_SERVICE_MAX_RESPONSE_KB", 2048)
 	c.RateLimitIPPerMin = l.nonNegativeInt("RATE_LIMIT_IP_PER_MIN", 60)

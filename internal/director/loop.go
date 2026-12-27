@@ -2,6 +2,7 @@
 package director
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +16,6 @@ import (
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
 	"github.com/KemNetServices/game_matchmaking_server/internal/games"
 	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
@@ -301,12 +301,19 @@ func parseMatch(m *pb.Match, fallback queueKey) (matchResult, error) {
 	return result, nil
 }
 
-// rosterDataTokens ánh xạ id ticket Open Match sang data token của người chơi.
-func rosterDataTokens(m *pb.Match) map[string]auth.DataToken {
-	out := make(map[string]auth.DataToken)
+// ticketData là user_data đính trong ticket của một người chơi.
+type ticketData struct {
+	raw     json.RawMessage
+	version *int64
+}
+
+// rosterUserData ánh xạ id ticket Open Match sang user_data của người chơi.
+func rosterUserData(m *pb.Match) map[string]ticketData {
+	out := make(map[string]ticketData)
 	for _, roster := range m.GetRosters() {
 		for _, t := range roster.GetTickets() {
-			out[t.GetId()] = matchfunction.TicketDataToken(t)
+			raw, version := matchfunction.TicketUserData(t)
+			out[t.GetId()] = ticketData{raw: raw, version: version}
 		}
 	}
 	return out
@@ -318,7 +325,7 @@ type lobbyPlayer struct {
 	token    string
 	ticketID string
 	state    *tickets.State
-	data     auth.DataToken
+	data     ticketData
 }
 
 // Build the roster once so all candidate servers see the same master and tokens.
@@ -340,7 +347,7 @@ func acceptPlayers(players []lobbyPlayer) ([]AllocatePlayer, error) {
 			entry.BotID = p.member.UserID
 		} else {
 			entry.PlayerID = p.member.UserID
-			entry.DataToken = p.data
+			entry.UserData, entry.DataVersion = p.data.raw, p.data.version
 			entry.IsRoomMaster = !hasMaster
 			hasMaster = true
 		}
@@ -377,10 +384,10 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 	var refs []redisstore.TicketRef
 	var activate []string
 	seen := map[string]bool{}
-	dataTokens := rosterDataTokens(m)
+	userData := rosterUserData(m)
 	for _, team := range result.Teams {
 		for _, member := range team.Members {
-			p := lobbyPlayer{member: member, team: team.Team, data: dataTokens[member.TicketID]}
+			p := lobbyPlayer{member: member, team: team.Team, data: userData[member.TicketID]}
 			if !member.IsBot {
 				st, err := d.tickets.GetByOMTicketID(ctx, member.TicketID)
 				if errors.Is(err, tickets.ErrNotFound) {
@@ -471,13 +478,13 @@ func (d *Director) handleMatch(ctx context.Context, key queueKey, m *pb.Match) e
 		GameID:  result.GameID,
 		Mode:    result.Mode,
 		Region:  result.Region,
+		// Game không khai game_code thì dùng game_id, giống lúc xác thực.
+		GameCode: cmp.Or(game.GameCode, game.GameID),
 	}
 	req.Players, err = acceptPlayers(players)
 	if err != nil {
 		return err
 	}
-
-	req.TrackEnd = teamMode != ""
 
 	claimed, err := d.redis.TransitionTickets(ctx, refs, tickets.StateQueued, tickets.StateAllocating)
 	if err != nil {

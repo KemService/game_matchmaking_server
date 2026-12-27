@@ -48,6 +48,8 @@ type API struct {
 	sessions *auth.Sessions
 	health   *servers.Checker
 	logger   *slog.Logger
+	// userData ghi user_data khi trận kết thúc; nil khi không xác thực người chơi.
+	userData auth.UserDataWriter
 
 	dummyHash string
 }
@@ -61,7 +63,17 @@ func New(cfg *config.Config, db *postgres.DB, redis *redisstore.Store, logger *s
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var userData auth.UserDataWriter
+	if cfg.AuthMode == "enabled" {
+		client, err := auth.NewHTTPUserAuthClient(cfg.UserServiceURL, time.Duration(cfg.UserServiceTimeoutMS)*time.Millisecond,
+			cfg.UserServiceSecret, cfg.UserServiceMaxResponseKB<<10)
+		if err != nil {
+			return nil, err
+		}
+		userData = client
+	}
 	return &API{
+		userData:  userData,
 		cfg:       cfg,
 		db:        db,
 		repo:      postgres.NewRepo(db),

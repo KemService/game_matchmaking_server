@@ -89,7 +89,7 @@ func TestAuthErrorToPlayer(t *testing.T) {
 				}
 			}))
 			defer api.Close()
-			client, err := auth.NewHTTPUserAuthClient(api.URL, time.Second, t.Name(), 0, 0)
+			client, err := auth.NewHTTPUserAuthClient(api.URL, time.Second, t.Name(), 0)
 			if err != nil {
 				t.Fatal(err)
 			}

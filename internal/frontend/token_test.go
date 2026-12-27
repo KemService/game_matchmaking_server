@@ -78,7 +78,7 @@ func (c tokenClient) expectClosed() {
 	}
 }
 
-func tokenTestServer(t *testing.T, verifier *testRoomAuth, allocator testCustomMatchAllocator) func() tokenClient {
+func tokenTestServer(t *testing.T, verifier *testRoomAuth, allocator testCustomMatchAllocator, configure ...func(*Options)) func() tokenClient {
 	t.Helper()
 	redis := miniredis.RunT(t)
 	store := redisstore.New(redisstore.Options{Addr: redis.Addr()})
@@ -101,7 +101,11 @@ func tokenTestServer(t *testing.T, verifier *testRoomAuth, allocator testCustomM
 		t.Fatal(err)
 	}
 	om := &teamMatchTestOpenMatch{service: matchfunction.NewService(cache, nil)}
-	server := NewServer(store, tickets.NewStore(store, time.Minute), cache, om, verifier, Options{AuthEnabled: true, CustomMatchAllocator: allocator, TicketStateTTL: time.Minute, RateLimitIPPerMin: 100, RateLimitUserPerMin: 100}, nil)
+	options := Options{AuthEnabled: true, CustomMatchAllocator: allocator, TicketStateTTL: time.Minute, RateLimitIPPerMin: 100, RateLimitUserPerMin: 100}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	server := NewServer(store, tickets.NewStore(store, time.Minute), cache, om, verifier, options, nil)
 	httpServer := httptest.NewServer(http.HandlerFunc(server.handleWS))
 	t.Cleanup(httpServer.Close)
 	return func() tokenClient {
@@ -148,9 +152,48 @@ func TestCustomMatchUsesRefreshedTokens(t *testing.T) {
 	guest.receive("match_found")
 
 	for user, want := range map[string]string{"host": "host#3", "guest": "guest#2"} {
-		if got, _ := verifier.dataTokens.Load(user); got != want {
-			t.Errorf("%s data token came from %v, want %s", user, got, want)
+		if got, _ := verifier.dataReads.Load(user); got != want {
+			t.Errorf("%s user data came from %v, want %s", user, got, want)
 		}
+	}
+}
+
+func TestCustomMatchForwardsClientUserData(t *testing.T) {
+	allocator := testCustomMatchAllocator{make(chan director.AllocateRequest, 1)}
+	dial := tokenTestServer(t, &testRoomAuth{}, allocator, func(o *Options) { o.AuthEnabled = false })
+	host, guest := dial(), dial()
+
+	host.send(map[string]any{"type": "create_custom_match", "mode": "duel", "user_data": []int{1}})
+	host.expectError(CodeInvalidRequest)
+	host.send(map[string]any{"type": "create_custom_match", "mode": "duel", "user_data": map[string]any{"rank": "gold"}})
+	room := host.receive("custom_match_updated")["custom_match_id"]
+	invite := host.receive("custom_match_invite")["invite_code"]
+	guest.send(map[string]any{"type": "join_custom_match", "invite_code": invite})
+	for _, member := range guest.receive("custom_match_updated")["members"].([]any) {
+		if _, leaked := member.(map[string]any)["user_data"]; leaked {
+			t.Fatal("user_data sent to client")
+		}
+	}
+	host.send(map[string]any{"type": "start_custom_match", "custom_match_id": room})
+	ready := host.receive("custom_match_updated")
+	for ready["state"] != customMatchReady {
+		ready = host.receive("custom_match_updated")
+	}
+	for _, client := range []tokenClient{host, guest} {
+		client.send(map[string]any{"type": "custom_match_ready", "custom_match_id": room, "ready_id": ready["ready_id"], "ready": true})
+	}
+	host.receive("match_found")
+
+	request := <-allocator.requests
+	var got []string
+	for _, player := range request.Players {
+		if player.DataVersion != nil {
+			t.Fatal("client data must not have a version")
+		}
+		got = append(got, string(player.UserData))
+	}
+	if len(got) != 2 || got[0] != `{"rank":"gold"}` || got[1] != "" {
+		t.Fatalf("user data = %v", got)
 	}
 }
 
@@ -173,7 +216,7 @@ func TestTeamMatchSearchUsesRefreshedToken(t *testing.T) {
 	host.receive("queued")
 	guest.receive("queued")
 	for user, want := range map[string]string{"host": "host#2", "guest": "guest#2"} {
-		if got, _ := verifier.dataTokens.Load(user); got != want {
+		if got, _ := verifier.dataReads.Load(user); got != want {
 			t.Errorf("%s search used %v, want %s", user, got, want)
 		}
 	}
@@ -199,7 +242,7 @@ func TestSoloMatchKeepsConnectionAfterInvalidToken(t *testing.T) {
 	player.expectError(CodeInvalidToken)
 	find("solo#2")
 	player.receive("queued")
-	if got, _ := verifier.dataTokens.Load("solo"); got != "solo#2" {
+	if got, _ := verifier.dataReads.Load("solo"); got != "solo#2" {
 		t.Fatalf("search used %v", got)
 	}
 

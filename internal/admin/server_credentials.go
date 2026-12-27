@@ -1,18 +1,22 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
 	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 )
 
 var credentialPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
@@ -103,15 +107,53 @@ func (a *API) handleMatchEnd(w http.ResponseWriter, r *http.Request) {
 	a.endMatch(w, r, id)
 }
 
-func (a *API) endMatch(w http.ResponseWriter, r *http.Request, serverID string) {
-	var body struct {
-		MatchID string `json:"match_id"`
+const (
+	// maxMatchEndBody bằng giới hạn body ghi nhiều của user_service.
+	maxMatchEndBody = 40 << 20
+	// saveUserDataTimeout giữ việc ghi trong WriteTimeout của HTTP server.
+	saveUserDataTimeout = 20 * time.Second
+)
+
+// matchEndRequest là body báo hết trận; UserData[i] là user_data mới của UserIDs[i].
+type matchEndRequest struct {
+	MatchID  string            `json:"match_id"`
+	UserIDs  []string          `json:"user_ids"`
+	UserData []json.RawMessage `json:"user_data"`
+}
+
+// invalidField trả tên trường sai, rỗng nếu request hợp lệ.
+func (m matchEndRequest) invalidField() string {
+	if m.MatchID == "" || len(m.MatchID) > 128 {
+		return "match_id"
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil || body.MatchID == "" || len(body.MatchID) > 128 {
-		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "match_id is required", map[string]any{"field": "match_id"})
+	if len(m.UserIDs) != len(m.UserData) {
+		return "user_data"
+	}
+	seen := make(map[string]bool, len(m.UserIDs))
+	for i, id := range m.UserIDs {
+		if id == "" || len(id) > 128 || seen[id] {
+			return "user_ids"
+		}
+		seen[id] = true
+		if raw := bytes.TrimSpace(m.UserData[i]); len(raw) == 0 || raw[0] != '{' {
+			return "user_data"
+		}
+	}
+	return ""
+}
+
+func (a *API) endMatch(w http.ResponseWriter, r *http.Request, serverID string) {
+	var body matchEndRequest
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMatchEndBody))
+	if err != nil || json.Unmarshal(raw, &body) != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "request body is not valid", nil)
 		return
 	}
-	owned, err := a.redis.EndMatch(r.Context(), body.MatchID, serverID)
+	if field := body.invalidField(); field != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_PAYLOAD", field+" is missing or invalid", map[string]any{"field": field})
+		return
+	}
+	match, owned, err := a.redis.EndMatch(r.Context(), body.MatchID, serverID)
 	if err != nil {
 		a.internalError(w, r, "end match", err)
 		return
@@ -120,7 +162,48 @@ func (a *API) endMatch(w http.ResponseWriter, r *http.Request, serverID string) 
 		writeError(w, http.StatusForbidden, "MATCH_SERVER_MISMATCH", "match belongs to another server", nil)
 		return
 	}
+	a.saveUserData(r.Context(), match, body)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// saveUserData ghi user_data của người chơi trong trận. Ghi lỗi thì bỏ và ghi log,
+// không trả lỗi cho Game Server.
+func (a *API) saveUserData(ctx context.Context, match redisstore.ActiveMatch, body matchEndRequest) {
+	// Versions rỗng khi không xác thực hoặc trận đã được báo kết thúc trước đó.
+	if len(match.Versions) == 0 || len(body.UserIDs) == 0 {
+		return
+	}
+	if a.userData == nil {
+		a.logger.Warn("user data is not saved because authentication is disabled", "match_id", body.MatchID)
+		return
+	}
+	updates := make([]auth.UserDataUpdate, 0, len(body.UserIDs))
+	for i, id := range body.UserIDs {
+		version, ok := match.Versions[id]
+		if !ok {
+			a.logger.Warn("user data of a player outside the match is ignored", "match_id", body.MatchID, "user_id", id)
+			continue
+		}
+		updates = append(updates, auth.UserDataUpdate{UserID: id, UserData: body.UserData[i], Version: version})
+	}
+	if len(updates) == 0 {
+		return
+	}
+	// Game Server ngắt kết nối thì vẫn ghi tiếp vì trận đã được đánh dấu kết thúc.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveUserDataTimeout)
+	defer cancel()
+	failed := make(map[string]int)
+	saved := 0
+	for i, err := range a.userData.SaveUserData(ctx, match.GameCode, updates) {
+		if err == nil {
+			saved++
+			continue
+		}
+		code := auth.ErrorCode(err)
+		failed[code]++
+		a.logger.Warn("save user data failed", "match_id", body.MatchID, "user_id", updates[i].UserID, "error_code", code)
+	}
+	a.logger.Info("match user data saved", "match_id", body.MatchID, "saved", saved, "failed", failed)
 }
 
 func (a *API) updateRegistration(w http.ResponseWriter, r *http.Request, status string) {

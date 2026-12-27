@@ -80,7 +80,7 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 		return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 	}
 	data := t.data
-	var dataToken auth.DataToken
+	var dataVersion *int64
 	if s.opts.AuthEnabled {
 		game, ok := s.cache.Game(t.game)
 		if !ok || game.Status != "enabled" || s.auth == nil {
@@ -90,11 +90,11 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 		if err != nil || verified.UserID != t.user {
 			return teamMatchFailure("TEAM_MATCH_CONDITIONS_NOT_MET")
 		}
-		data, dataToken = verified.UserData, verified.DataToken
+		data, dataVersion = verified.UserData, verified.DataVersion
 	}
 	search := room.Search
 	mmr := auth.MMRFromUserData(data)
-	a := &activeTicket{ticketID: seat.TicketID, userID: t.user, gameID: t.game, mode: search.Mode, region: room.Region, userData: data, dataToken: dataToken, queuedAt: search.QueuedAt, mmr: mmr, team: t, teamEntry: search.ID, teamMode: room.Mode, teamSize: len(search.Seats)}
+	a := &activeTicket{ticketID: seat.TicketID, userID: t.user, gameID: t.game, mode: search.Mode, region: room.Region, userData: data, dataVersion: dataVersion, queuedAt: search.QueuedAt, mmr: mmr, team: t, teamEntry: search.ID, teamMode: room.Mode, teamSize: len(search.Seats)}
 	acquired, err := s.redis.AcquireUserTicket(ctx, t.game, t.user, a.ticketID, s.opts.TicketStateTTL)
 	if err != nil {
 		return err
@@ -109,7 +109,7 @@ func (t *teamMatch) prepare(ctx context.Context, c *conn, room *teamMatchRoom, s
 			c.cleanupTicket(a, true)
 		}
 	}()
-	pbTicket, err := buildOMTicket(t.user, t.game, search.Mode, room.Region, mmr, data, dataToken, search.QueuedAt, search.Sequence, s.opts.TicketStateTTL)
+	pbTicket, err := buildOMTicket(t.user, t.game, search.Mode, room.Region, mmr, data, dataVersion, search.QueuedAt, search.Sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		return err
 	}

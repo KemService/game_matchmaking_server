@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,10 +35,10 @@ import (
 )
 
 const (
-	metaExtension      = "mm.meta"
-	userDataExtension  = "mm.user_data"
-	dataTokenExtension = "mm.data_token"
-	writeTimeout       = 5 * time.Second
+	metaExtension        = "mm.meta"
+	userDataExtension    = "mm.user_data"
+	dataVersionExtension = "mm.user_data_version"
+	writeTimeout         = 5 * time.Second
 )
 
 var regionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -311,11 +312,12 @@ type activeTicket struct {
 	mode      string
 	region    string
 	userData  json.RawMessage
-	dataToken auth.DataToken
-	matched   bool
-	ended     bool
-	sub       *redis.PubSub
-	subCancel context.CancelFunc
+	// dataVersion là version của userData trên user_service, nil khi client tự gửi.
+	dataVersion *int64
+	matched     bool
+	ended       bool
+	sub         *redis.PubSub
+	subCancel   context.CancelFunc
 }
 
 type conn struct {
@@ -765,7 +767,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 		c.sendError(CodeInternalError, "internal server error")
 		return
 	}
-	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, info.DataToken, queuedAt, sequence, s.opts.TicketStateTTL)
+	omTicket, err := buildOMTicket(info.UserID, msg.GameID, msg.Mode, region, mmr, info.UserData, info.DataVersion, queuedAt, sequence, s.opts.TicketStateTTL)
 	if err != nil {
 		c.releaseLock(msg.GameID, info.UserID, ticketID)
 		s.logger.Error("build ticket failed", "error", err.Error())
@@ -840,17 +842,17 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	}
 	subCtx, subCancel := context.WithCancel(c.ctx)
 	t := &activeTicket{
-		ticketID:  ticketID,
-		userID:    info.UserID,
-		gameID:    msg.GameID,
-		mode:      msg.Mode,
-		region:    region,
-		userData:  info.UserData,
-		dataToken: info.DataToken,
-		sub:       sub,
-		subCancel: subCancel,
-		queuedAt:  queuedAt,
-		mmr:       mmr,
+		ticketID:    ticketID,
+		userID:      info.UserID,
+		gameID:      msg.GameID,
+		mode:        msg.Mode,
+		region:      region,
+		userData:    info.UserData,
+		dataVersion: info.DataVersion,
+		sub:         sub,
+		subCancel:   subCancel,
+		queuedAt:    queuedAt,
+		mmr:         mmr,
 	}
 
 	c.mu.Lock()
@@ -879,7 +881,7 @@ func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.Raw
 	go c.maintainTicket(subCtx, t)
 }
 
-func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, dataToken auth.DataToken, queuedAt, queueSequence int64, ttl time.Duration) (*pb.Ticket, error) {
+func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData json.RawMessage, dataVersion *int64, queuedAt, queueSequence int64, ttl time.Duration) (*pb.Ticket, error) {
 	meta, err := json.Marshal(struct {
 		UserID        string  `json:"user_id"`
 		GameID        string  `json:"game_id"`
@@ -901,14 +903,10 @@ func buildOMTicket(userID, gameID, mode, region string, mmr float64, userData js
 		return nil, fmt.Errorf("encode mm.user_data extension: %w", err)
 	}
 	extensions := map[string]*anypb.Any{metaExtension: ext, userDataExtension: userDataExt}
-	if dataToken.Token != "" {
-		encoded, err := json.Marshal(dataToken)
+	if dataVersion != nil {
+		extensions[dataVersionExtension], err = anypb.New(&wrapperspb.StringValue{Value: strconv.FormatInt(*dataVersion, 10)})
 		if err != nil {
-			return nil, fmt.Errorf("encode mm.data_token: %w", err)
-		}
-		extensions[dataTokenExtension], err = anypb.New(&wrapperspb.StringValue{Value: string(encoded)})
-		if err != nil {
-			return nil, fmt.Errorf("encode mm.data_token extension: %w", err)
+			return nil, fmt.Errorf("encode mm.user_data_version extension: %w", err)
 		}
 	}
 	return &pb.Ticket{
@@ -1038,7 +1036,7 @@ func (c *conn) rotateTicket(parent context.Context, t *activeTicket, ttl time.Du
 	if err != nil || st.State != tickets.StateQueued {
 		return "", err
 	}
-	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.dataToken, t.queuedAt, st.QueueSequence, ttl)
+	replacement, err := buildOMTicket(t.userID, t.gameID, t.mode, t.region, t.mmr, t.userData, t.dataVersion, t.queuedAt, st.QueueSequence, ttl)
 	if err != nil {
 		return "", err
 	}

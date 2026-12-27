@@ -20,7 +20,7 @@ import (
 type trackingAllocator struct{ store *redisstore.Store }
 
 func (a trackingAllocator) AllocateCustomMatch(ctx context.Context, req director.AllocateRequest) (*director.Allocation, error) {
-	if err := a.store.SetMatchActive(ctx, req.MatchID, "srv"); err != nil {
+	if err := a.store.SetMatchActive(ctx, req.MatchID, redisstore.ActiveMatch{ServerID: "srv"}); err != nil {
 		return nil, err
 	}
 	return &director.Allocation{Host: "localhost", Port: 1234}, nil
@@ -172,10 +172,10 @@ func TestCustomMatchStaysForNextMatch(t *testing.T) {
 		return m["state"] == customMatchInMatch && m["members"].([]any)[0].(map[string]any)["away"] == false
 	})
 
-	if owned, err := h.store.EndMatch(h.ctx, match, "other"); err != nil || owned {
+	if _, owned, err := h.store.EndMatch(h.ctx, match, "other"); err != nil || owned {
 		t.Fatal("another server ended the match", err)
 	}
-	if owned, err := h.store.EndMatch(h.ctx, match, "srv"); err != nil || !owned {
+	if _, owned, err := h.store.EndMatch(h.ctx, match, "srv"); err != nil || !owned {
 		t.Fatal("match was not ended", err)
 	}
 	h.sweep()
@@ -217,7 +217,7 @@ func TestTeamMatchStaysForNextMatch(t *testing.T) {
 	h.until(guest, "team_match_updated", members(2))
 
 	// Đặt đội vào trận như sau khi nhận match_found.
-	if err := h.store.SetMatchActive(h.ctx, "match", "srv"); err != nil {
+	if err := h.store.SetMatchActive(h.ctx, "match", redisstore.ActiveMatch{ServerID: "srv"}); err != nil {
 		t.Fatal(err)
 	}
 	team := &teamMatch{game: "game", roomID: code}
@@ -238,7 +238,7 @@ func TestTeamMatchStaysForNextMatch(t *testing.T) {
 	h.rejected(host, map[string]any{"type": "find_team_match"}, "TEAM_MATCH_IN_PROGRESS")
 	h.rejected(late, map[string]any{"type": "join_team_match", "invite_code": code}, "TEAM_MATCH_IN_PROGRESS")
 
-	if owned, err := h.store.EndMatch(h.ctx, "match", "srv"); err != nil || !owned {
+	if _, owned, err := h.store.EndMatch(h.ctx, "match", "srv"); err != nil || !owned {
 		t.Fatal("match was not ended", err)
 	}
 	h.until(host, "team_match_updated", func(m map[string]any) bool { return m["in_match"] == false })

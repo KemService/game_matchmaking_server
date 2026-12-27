@@ -12,9 +12,9 @@ Ví dụ tạo phòng công khai:
 
 | Lệnh | Trường trong `data` ngoài `game_id` |
 | --- | --- |
-| `create_custom_match` | `mode`, `public` mặc định `false`, tùy chọn `region` |
+| `create_custom_match` | `mode`, `public` mặc định `false`, tùy chọn `region`, `user_data` |
 | `list_custom_matches` | `page` mặc định 1, `page_size` mặc định 20, tối đa 100 |
-| `join_custom_match` | Một trong hai trường `custom_match_id` hoặc `invite_code` |
+| `join_custom_match` | Một trong hai trường `custom_match_id` hoặc `invite_code`, tùy chọn `user_data` |
 | `leave_custom_match`, `rotate_custom_match_code`, `start_custom_match` | `custom_match_id` |
 | `kick_custom_match_member`, `remove_custom_match_bot` | `custom_match_id`, `member_id` |
 | `change_custom_match_team` | `custom_match_id`, `team` (bắt đầu từ 1) |
@@ -22,6 +22,7 @@ Ví dụ tạo phòng công khai:
 | `custom_match_ready` | `custom_match_id`, `ready_id`, `ready` là boolean |
 | `custom_match_return` | `custom_match_id`. Gửi khi quay lại màn hình phòng sau trận |
 
+- `user_data` là JSON object, chỉ dùng khi `AUTH_MODE=disabled`: máy chủ gửi nó cho Game Logic Server trong Accept, không gửi cho người chơi khác. Khi bật xác thực trường này bị bỏ qua.
 - Response của `list_custom_matches` có `data` gồm `game_id`, `items`, `page`, `page_size` và `total` cho các phòng công khai đang chờ. Phòng riêng cần mã mời. Mã cũ hết hiệu lực khi chủ phòng đổi mã.
 - `custom_match_updated` chứa `custom_match_id`, `host_id`, `mode`, `region`, `public`, `state` và toàn bộ `members` với `member_id`, `team`, `is_bot` và `ready`. Thay thế danh sách đang hiển thị bằng danh sách này. Máy chủ gửi lại danh sách cho mọi người còn trong phòng sau mỗi thay đổi.
 - `custom_match_invite` gửi riêng cho chủ phòng với `invite_code`. Người bị đá không thể vào lại từ danh sách nhưng có thể dùng mã còn hiệu lực. `custom_match_left` cho biết kết nối đã rời hoặc bị đá.

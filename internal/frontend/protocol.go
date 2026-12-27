@@ -74,8 +74,8 @@ var commandFields = map[string][]string{
 	"team_match_return":      {"token", "game_id"},
 	"kick_team_match_member": {"token", "game_id", "member_id"},
 
-	"create_custom_match":      {"token", "game_id", "mode", "region", "public"},
-	"join_custom_match":        {"token", "game_id", "custom_match_id", "invite_code"},
+	"create_custom_match":      {"token", "game_id", "mode", "region", "public", "user_data"},
+	"join_custom_match":        {"token", "game_id", "custom_match_id", "invite_code", "user_data"},
 	"list_custom_matches":      {"token", "game_id", "page", "page_size"},
 	"leave_custom_match":       {"token", "game_id", "custom_match_id"},
 	"kick_custom_match_member": {"token", "game_id", "custom_match_id", "member_id"},

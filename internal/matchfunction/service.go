@@ -29,11 +29,11 @@ type Team = matchmaking.Team
 type Member = matchmaking.Member
 
 const (
-	paramsExtension    = "mm.params"
-	metaExtension      = "mm.meta"
-	resultExtension    = "mm.result"
-	userDataExtension  = "mm.user_data"
-	dataTokenExtension = "mm.data_token"
+	paramsExtension      = "mm.params"
+	metaExtension        = "mm.meta"
+	resultExtension      = "mm.result"
+	userDataExtension    = "mm.user_data"
+	dataVersionExtension = "mm.user_data_version"
 )
 
 // Service implement open_match2.MatchMakingFunctionService.
@@ -307,15 +307,22 @@ func readParams(profile *pb.Profile) (profileParams, error) {
 	return params, nil
 }
 
-// TicketDataToken trả data token đính trong ticket Open Match, rỗng nếu không có.
-func TicketDataToken(t *pb.Ticket) auth.DataToken {
-	var out auth.DataToken
-	if raw := t.GetExtensions()[dataTokenExtension]; raw != nil {
-		if value, err := stringValue(raw); err == nil && json.Unmarshal([]byte(value), &out) != nil {
-			return auth.DataToken{}
+// TicketUserData trả user_data và version đính trong ticket Open Match. data là nil khi
+// ticket không có, version là nil khi dữ liệu không đọc từ user_service.
+func TicketUserData(t *pb.Ticket) (data json.RawMessage, version *int64) {
+	if raw := t.GetExtensions()[userDataExtension]; raw != nil {
+		if value, err := stringValue(raw); err == nil {
+			data = auth.NormalizeUserData([]byte(value))
 		}
 	}
-	return out
+	if raw := t.GetExtensions()[dataVersionExtension]; raw != nil {
+		if value, err := stringValue(raw); err == nil {
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil && n >= 0 {
+				version = &n
+			}
+		}
+	}
+	return data, version
 }
 
 func stringValue(raw *anypb.Any) (string, error) {
