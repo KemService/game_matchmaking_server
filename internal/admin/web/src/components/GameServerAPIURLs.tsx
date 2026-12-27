@@ -4,11 +4,11 @@ import { ErrorMessage } from './Feedback'
 import { Notice } from './ui'
 
 const endpoints = [
-  ['register', 'Register'],
+  ['register', 'Register server'],
   ['online', 'Report online'],
   ['offline', 'Report offline'],
   ['match-end', 'Report match end'],
-  ['deregister', 'Deregister'],
+  ['deregister', 'Deregister server'],
 ] as const
 
 function EndpointURL({ path, label, base }: { path: string; label: string; base: string }) {
