@@ -1,25 +1,25 @@
-# Mở rộng và triển khai nhiều máy
+# Scaling and multi-host deployment
 
-Dùng bộ tài liệu này khi cần phục vụ nhiều người dùng hơn, chạy nhiều instance của một dịch vụ, hoặc đặt các dịch vụ trên nhiều máy. Để chạy trên một máy, xem [Cài đặt và vận hành](getting-started.md).
+Use these pages when you need to serve more players, run several instances of a service, or place services on different machines. For a single machine see [Installation and operation](getting-started.md).
 
-> Các ví dụ nhiều máy và Kubernetes trong bộ tài liệu này được viết dựa trên mã nguồn hiện tại, chưa được kiểm thử tải hay chạy thử trên hạ tầng nhiều máy. Hãy thử trên môi trường staging trước khi dùng cho production.
+> The multi-host and Kubernetes examples are written from the current source code. They have not been load tested or run on multi-host infrastructure. Try them in staging before production.
 
-## Tài liệu
+## Contents
 
-- [Kiến trúc khi mở rộng](scaling/architecture.md): dịch vụ nào nhân bản được, kết nối giữa các máy, cấu hình phải đồng nhất.
-- [Dung lượng và điểm nghẽn](scaling/capacity.md): tài nguyên cần tính và chỉ số cần theo dõi.
-- [Docker Compose trên nhiều máy](scaling/multi-host-compose.md): ví dụ đầy đủ kèm Nginx.
-- [Kubernetes](scaling/kubernetes.md): manifest mẫu.
-- [Vận hành, sự cố và giới hạn](scaling/operations.md): nâng cấp, khôi phục, những gì chưa hỗ trợ, checklist production.
+- [Architecture when scaling](scaling/architecture.md): which services replicate, cross-host connections, settings that must match.
+- [Capacity and bottlenecks](scaling/capacity.md): resources to plan and metrics to watch.
+- [Docker Compose on several hosts](scaling/multi-host-compose.md): full example with Nginx.
+- [Kubernetes](scaling/kubernetes.md): sample manifests.
+- [Operations, failures and limits](scaling/operations.md): upgrades, recovery, what is not supported, production checklist.
 
-## Lộ trình mở rộng
+## Scaling path
 
-Mở rộng theo từng bậc, chỉ sang bậc tiếp theo khi số đo cho thấy cần.
+Scale one step at a time, moving on only when measurements say so.
 
-| Bậc | Thay đổi | Lý do |
+| Step | Change | Reason |
 |---|---|---|
-| 1 | Một máy, dùng `docker-compose.yml` sẵn có | Đơn giản nhất |
-| 2 | Chuyển PostgreSQL và Redis sang máy riêng hoặc dịch vụ quản lý | Tách dữ liệu khỏi tiến trình ứng dụng, sao lưu và cấp tài nguyên riêng |
-| 3 | Chạy nhiều `frontend` sau load balancer | `frontend` giữ kết nối WebSocket của người chơi, là phần dễ nhân bản nhất |
-| 4 | Chạy thêm một `director` và `admin` dự phòng | Giảm gián đoạn khi một máy chết. Không tăng thông lượng ghép trận |
-| 5 | Tăng tài nguyên cho Redis, `director`, `om-core` | Đây là các phần dùng chung, xem [điểm nghẽn](scaling/capacity.md) |
+| 1 | One host with the provided `docker-compose.yml` | Simplest |
+| 2 | Move PostgreSQL and Redis to their own host or a managed service | Separate data from application processes; own backups and resources |
+| 3 | Several `frontend` instances behind a load balancer | `frontend` holds player WebSockets and is the easiest to replicate |
+| 4 | A standby `director` and `admin` | Less downtime when a host dies. Does not raise matching throughput |
+| 5 | More resources for Redis, `director`, `om-core` | The shared parts, see [bottlenecks](scaling/capacity.md) |

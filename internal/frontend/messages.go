@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 )
 
-// Mã lỗi WebSocket theo docs/game-client/protocol.md.
+// Mã lỗi WebSocket theo docs/error-codes.md.
 const (
 	CodeInvalidFrame       = "INVALID_FRAME"
 	CodeInvalidRequest     = "INVALID_REQUEST"

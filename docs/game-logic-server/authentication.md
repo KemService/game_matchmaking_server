@@ -1,17 +1,45 @@
-# Xác thực request đến Game Logic Server
+# Authentication
 
-[← Phát triển Game Logic Server](../game-logic-server.md)
+[← Game Logic Server guide](../game-logic-server.md)
 
-## Xác thực các lời gọi tới Game Logic Server
+All calls use `Authorization: Bearer <value>` over HTTPS.
 
-Các request vận hành từ Matchmaking tới Game Logic Server có header:
+| Call | Value |
+|---|---|
+| You → [register](api/matchmaking/register.md) | Registration Key (`mm_reg_...`) |
+| Matchmaking → [verify](api/server/verify.md) | Your `verification_code` |
+| Every other call, both directions | `server_secret` |
 
-```http
-Authorization: Bearer <server_secret>
+```mermaid
+sequenceDiagram
+    participant S as Game Logic Server
+    participant M as Matchmaking
+    Note over S: create and store verification_code
+    S->>M: register (Bearer Registration Key, verification_code)
+    M-->>S: 201
+    M->>S: verify (Bearer verification_code, server_secret)
+    Note over S: store server_secret
+    S-->>M: 204
+    M->>S: accept, health, ... (Bearer server_secret)
+    S->>M: online, match-end, ... (Bearer server_secret)
 ```
 
-Giá trị phải trùng mã bí mật đã lưu khi xử lý [API xác thực](registration.md). API xác thực dùng mã xác nhận riêng của lần đăng ký. Nếu thiếu hoặc sai secret, Game Logic Server trả `401`. Nên so sánh secret theo cách không phụ thuộc thời gian.
+## Checking incoming requests
 
-Matchmaking Server không đi theo redirect khi gọi các endpoint này.
+Compare in constant time and answer `401` when the value is missing or wrong:
 
-Mọi phản hồi có body của Accept, Health, điều khiển và cấu hình có đủ `success` (boolean), `error_code` và `error_message` (chuỗi), `data` (object hoặc null). Khi thành công, `error_code` là chuỗi rỗng và `error_message` nên để rỗng. Matchmaking xử lý theo `error_code` và HTTP status. Các lỗi trả `success=false` và `data=null`. Chi tiết `data` của điều khiển và cấu hình xem [Điều khiển](controls.md). Dùng 400 `INVALID_REQUEST`, 401 `UNAUTHORIZED`, 500 `INTERNAL_ERROR` hoặc 503 `SERVICE_UNAVAILABLE` tùy nguyên nhân.
+```go
+func authorized(r *http.Request, secret string) bool {
+    got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+    return ok && subtle.ConstantTimeCompare([]byte(got), []byte(secret)) == 1
+}
+```
+
+```http
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+
+{"success":false,"error_code":"UNAUTHORIZED","error_message":"invalid credential","data":null}
+```
+
+Matchmaking does not follow redirects on any of these calls. If you lose the `server_secret`, ask the operator to delete the server and register again.

@@ -1,46 +1,58 @@
-# Phát triển Game Logic Server
+# Game Logic Server guide
 
-Game Logic Server cung cấp các endpoint để Matchmaking và Admin gọi, đồng thời gọi API của Matchmaking để đăng ký lần đầu và báo trạng thái khi bật hoặc tắt.
+[← Integration guide](integration-guide.md)
 
-## API phải triển khai
+A Game Logic Server hosts matches. It calls Matchmaking to register and report state, and exposes an HTTPS API that Matchmaking and the Admin API call.
 
-Khai báo năm URL HTTPS trong request đăng ký. API xác thực có đường dẫn cố định trên cùng origin với `health_url`. Dùng [xác thực Bearer](game-logic-server/authentication.md) cho các lời gọi từ Matchmaking và Admin API.
+## Quick start
 
-| Method và URL đăng ký | Bên gọi | Trách nhiệm |
-|---|---|---|
-| `POST /api/internal/matchmaking/verify` | Matchmaking | Đối chiếu mã xác nhận, lưu mã bí mật và trả `204` |
-| `GET health_url` | Admin API | Báo trạng thái và số liệu của máy chủ |
-| `POST accept_url` | Matchmaking | Nhận lobby, tạo phòng và trả địa chỉ kết nối cho client |
-| `POST drain_url` | Admin API | Tạm dừng nhận trận mới |
-| `POST resume_url` | Admin API | Mở lại nhận trận |
-| `GET config_url` và `PATCH config_url` | Admin API | Đọc và cập nhật cấu hình được phép quản trị |
+1. Get a [Registration Key](admin/servers-and-keys.md) for your game.
+2. Implement [verify](game-logic-server/api/server/verify.md), [health](game-logic-server/api/server/health.md), [accept](game-logic-server/api/server/accept.md), [drain](game-logic-server/api/server/drain.md), [resume](game-logic-server/api/server/resume.md) and [config](game-logic-server/api/server/get-config.md) behind HTTPS.
+3. Generate and store a `verification_code`, then [register](game-logic-server/api/matchmaking/register.md).
+4. Approve the server on the Admin page (unless the key auto-approves) and store the `server_secret` delivered to verify.
+5. Accept matches, admit players by `join_token`, and [report each match end](game-logic-server/api/matchmaking/match-end.md).
+6. [Test the whole flow](game-logic-server/testing.md).
 
-Game có thể khai báo thêm `start_url`, `stop_url` và `reset_url` để bật các [lệnh điều khiển vòng đời](game-logic-server/controls.md#api-điều-khiển-vòng-đời).
+## Guides
 
-## API phải gọi
+- [Authentication](game-logic-server/authentication.md)
+- [Server lifecycle and states](game-logic-server/server-lifecycle.md)
+- [Rooms and players](game-logic-server/rooms-and-players.md)
+- [Testing your integration](game-logic-server/testing.md)
 
-| Khi nào | API trên Admin API của Matchmaking |
+## API reference
+
+### You call Matchmaking
+
+| API | Purpose |
 |---|---|
-| Đăng ký lần đầu | `POST /api/internal/servers/register` |
-| Khởi động lại | `POST /api/internal/servers/online` |
-| Tắt tạm thời | `POST /api/internal/servers/offline` |
-| Hủy đăng ký | `POST /api/internal/servers/deregister` |
-| Trận kết thúc | `POST /api/internal/servers/match-end` |
+| [`POST /api/internal/servers/register`](game-logic-server/api/matchmaking/register.md) | First registration |
+| [`POST /api/internal/servers/online`](game-logic-server/api/matchmaking/online.md) | Ready for matches |
+| [`POST /api/internal/servers/offline`](game-logic-server/api/matchmaking/offline.md) | Temporary shutdown |
+| [`POST /api/internal/servers/deregister`](game-logic-server/api/matchmaking/deregister.md) | Remove the registration |
+| [`POST /api/internal/servers/match-end`](game-logic-server/api/matchmaking/match-end.md) | A match finished |
 
-**Lưu thông tin xác thực bền vững.** Tạo mã xác nhận trước khi đăng ký và lưu mã bí mật nhận được từ API xác thực. Khi khởi động lại, dùng mã bí mật gọi `/online`. Matchmaking giữ `server_id` nội bộ. Xem [hợp đồng đăng ký và xác thực](game-logic-server/registration.md).
+### You implement
 
-## Luồng vào trận
+| API | Required | Purpose |
+|---|---|---|
+| [`POST /api/internal/matchmaking/verify`](game-logic-server/api/server/verify.md) | Yes | Receive the `server_secret` |
+| [`GET health_url`](game-logic-server/api/server/health.md) | Yes | Status and counts |
+| [`POST accept_url`](game-logic-server/api/server/accept.md) | Yes | Receive a match |
+| [`POST drain_url`](game-logic-server/api/server/drain.md) | Yes | Stop taking matches |
+| [`POST resume_url`](game-logic-server/api/server/resume.md) | Yes | Take matches again |
+| [`GET config_url`](game-logic-server/api/server/get-config.md) | Yes | Read editable settings |
+| [`PATCH config_url`](game-logic-server/api/server/update-config.md) | Yes | Change settings |
+| [`POST start_url`](game-logic-server/api/server/start.md) | No | Start game logic |
+| [`POST stop_url`](game-logic-server/api/server/stop.md) | No | Stop game logic |
+| [`POST reset_url`](game-logic-server/api/server/reset.md) | No | Restart game logic |
 
-1. Đăng ký và xác thực Game Logic Server trước khi nhận trận.
-2. Khi client tìm được trận, Matchmaking gửi lobby và token của từng thành viên tới Accept.
-3. Game Logic Server tạo phòng và trả địa chỉ kết nối. Matchmaking gửi `match_found` đến từng client.
-4. Client kết nối và gửi token. Game Logic Server tra token để tìm phòng của người chơi.
+## Checklist
 
-## Tài liệu
-
-- [Đăng ký, xác thực, báo bật và hủy đăng ký](game-logic-server/registration.md)
-- [Health và trạng thái máy chủ](game-logic-server/health.md)
-- [Accept và vào phòng](game-logic-server/accept-and-join.md)
-- [Báo hết trận](game-logic-server/match-end.md)
-- [Điều khiển nhận trận, cấu hình và vòng đời](game-logic-server/controls.md)
-- [Xác thực request đến Game Logic Server](game-logic-server/authentication.md)
+- [ ] Every URL is HTTPS and reachable from Matchmaking.
+- [ ] `verification_code` and `server_secret` are stored durably and never logged.
+- [ ] Incoming requests check the Bearer value in constant time.
+- [ ] Every response with a body has `success`, `error_code`, `error_message`, `data`.
+- [ ] Accept is idempotent per `match_id` and answers within 3 seconds.
+- [ ] After a restart you call `online` instead of registering again.
+- [ ] `match-end` is retried until `204`.

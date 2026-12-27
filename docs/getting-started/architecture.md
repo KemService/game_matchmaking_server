@@ -1,19 +1,19 @@
-# Kiến trúc và container
+# Architecture and containers
 
-[← Cài đặt và vận hành](../getting-started.md)
+[← Installation and operation](../getting-started.md)
 
-## Kiến trúc
+## Architecture
 
-`game_matchmaking_server` là máy chủ tìm và ghép trận cho nhiều game. Mỗi game được phân biệt bằng `game_id`, và mỗi game có nhiều chế độ chơi (`mode`) và nhiều khu vực (`region`). Mỗi tổ hợp `(game_id, mode, region)` là một hàng đợi độc lập.
+`game_matchmaking_server` finds and forms matches for many games. Games are separated by `game_id`; each has several modes and regions. Every `(game_id, mode, region)` is an independent queue.
 
 ```mermaid
 flowchart LR
     client["Game Client"]
-    browser["Trình duyệt Admin"]
-    usersvc["user_service bên ngoài"]
+    browser["Admin browser"]
+    usersvc["external user_service"]
     gs["Game Logic Server"]
 
-    subgraph cluster [Cụm Docker Compose]
+    subgraph cluster [Docker Compose stack]
         frontend["frontend<br/>WebSocket /ws/matchmaking"]
         admin["admin<br/>Go + React"]
         omcore["om-core<br/>Open Match 2"]
@@ -35,57 +35,57 @@ flowchart LR
     admin --> postgres
     director --> gs
     admin --> gs
-    gs -->|"tự đăng ký"| admin
-    client -.->|"vào phòng với join_token"| gs
+    gs -->|"self-registration"| admin
+    client -.->|"join with join_token"| gs
 ```
 
-Luồng chính:
+Main flow:
 
-1. Game Client mở WebSocket tới `frontend` và gửi `find_solo_match`.
-2. Khi `AUTH_MODE=enabled`, `frontend` xác thực người chơi với `user_service`.
-3. `frontend` tạo ticket trên `om-core`.
-4. `director` định kỳ yêu cầu `om-core` gọi `mmf` để ghép các ticket thành lobby.
-5. `director` chọn Game Logic Server đang `enabled`, kiểm tra máy chủ còn sống, rồi yêu cầu máy chủ nhận lobby.
-6. Game Logic Server tạo phòng và lưu liên kết giữa `join_token` của từng người chơi và phòng.
-7. `frontend` gửi `match_found` cho client, gồm địa chỉ Game Logic Server và `join_token`.
-8. Client kết nối tới Game Logic Server bằng giao thức riêng của game và gửi `join_token`.
+1. The Game Client opens a WebSocket to `frontend` and sends `find_solo_match`.
+2. With `AUTH_MODE=enabled`, `frontend` verifies the player with the User Service.
+3. `frontend` creates a ticket on `om-core`.
+4. `director` periodically asks `om-core` to call `mmf`, which groups tickets into lobbies.
+5. `director` picks an eligible Game Logic Server and asks it to accept the lobby.
+6. The Game Logic Server creates a room and maps each player's `join_token` to it.
+7. `frontend` sends `match_found` to each client with the server address and `join_token`.
+8. The client connects with the game's own protocol and sends `join_token`.
 
-## Các container
+## Containers
 
-`docker compose up -d` chạy 7 container:
+`docker compose up -d` runs 7 containers:
 
-| Container | Vai trò | Cổng mở ra host |
+| Container | Role | Host port |
 |---|---|---|
-| `postgres` | PostgreSQL 16. Lưu tài khoản admin, game, Registration Key, máy chủ game và audit log. | Không |
-| `redis` | Redis 7. Lưu ticket của Open Match 2, cache cấu hình, session Admin, rate limit, cooldown và Pub/Sub. | Không |
-| `om-core` | Open Match 2. Quản lý ticket và gọi `mmf`. | Không |
-| `admin` | Phục vụ trang Admin, REST API quản trị `/api/admin/*` và API tự đăng ký `/api/internal/servers/*`. Chạy migration và tạo tài khoản root đầu tiên. | `127.0.0.1:8081` |
-| `mmf` | Áp dụng luật ghép trận theo cấu hình mode của từng game. | Không |
-| `director` | Chạy vòng lặp ghép trận, chọn Game Logic Server, sinh `join_token` và gửi kết quả cho client. | Không |
-| `frontend` | WebSocket cho Game Client tại `/ws/matchmaking`. | `8080` |
+| `postgres` | PostgreSQL 16: admin accounts, games, Registration Keys, game servers, audit log | None |
+| `redis` | Redis 7: Open Match 2 tickets, configuration cache, Admin sessions, rate limits, cooldown, Pub/Sub | None |
+| `om-core` | Open Match 2: manages tickets and calls `mmf` | None |
+| `admin` | Admin page, `/api/admin/*` and the server API `/api/internal/servers/*`. Runs migrations and creates the first root account | `127.0.0.1:8081` |
+| `mmf` | Applies matching rules from each game's mode configuration | None |
+| `director` | Runs the matchmaking loop, picks servers, creates `join_token`, sends results | None |
+| `frontend` | Client WebSocket at `/ws/matchmaking` | `8080` |
 
-Cổng của `frontend` đổi bằng `FRONTEND_PORT`. Địa chỉ bind và cổng host của `admin` đổi bằng `ADMIN_WEB_BIND` và `ADMIN_WEB_PORT`. Cổng trong container đổi bằng `ADMIN_INTERNAL_PORT`.
+Change the `frontend` port with `FRONTEND_PORT`, the `admin` bind address and host port with `ADMIN_WEB_BIND` and `ADMIN_WEB_PORT`, and the in-container port with `ADMIN_INTERNAL_PORT`.
 
-## Cấu trúc thư mục
+## Layout
 
 ```text
 game_matchmaking_server/
 ├── cmd/
-│   ├── admin/             # Điểm khởi chạy dịch vụ Admin
-│   ├── director/              # Vòng lặp ghép trận và chọn máy chủ
-│   ├── frontend/              # WebSocket cho Game Client
-│   └── mmf/                   # Luật ghép trận
-├── internal/                  # Package dùng chung của các dịch vụ Go
-│   └── admin/                 # API quản trị, API tự đăng ký và phục vụ giao diện
-│       └── web/               # Mã nguồn React, TypeScript và Vite
+│   ├── admin/             # Admin service entry point
+│   ├── director/          # Matchmaking loop and server selection
+│   ├── frontend/          # Game Client WebSocket
+│   └── mmf/               # Matching rules
+├── internal/              # Packages shared by the Go services
+│   └── admin/             # Admin API, server API and UI serving
+│       └── web/           # React, TypeScript and Vite source
 ├── migrations/
-│   ├── 001_init.sql           # Schema PostgreSQL
-│   └── embed.go               # Nhúng migration vào binary admin
-├── docs/                      # Tài liệu hướng dẫn sử dụng
-├── .env.example               # Mẫu biến môi trường
-├── Dockerfile                 # Build frontend, admin, mmf, director
+│   ├── 001_init.sql       # PostgreSQL schema
+│   └── embed.go           # Embeds migrations into the admin binary
+├── docs/                  # Documentation
+├── .env.example           # Sample environment variables
+├── Dockerfile             # Builds frontend, admin, mmf, director
 ├── docker-compose.yml
 ├── Makefile
-├── LICENSE                    # Apache-2.0
+├── LICENSE                # Apache-2.0
 └── README.md
 ```

@@ -1,70 +1,70 @@
-# Vận hành, sự cố và giới hạn
+# Operations, failures and limits
 
-[← Mở rộng và triển khai nhiều máy](../scaling.md)
+[← Scaling and multi-host deployment](../scaling.md)
 
-## Nâng cấp phiên bản
+## Upgrading
 
-1. Đọc thay đổi trong `migrations/`. Sao lưu PostgreSQL.
-2. Cập nhật `admin` trước để migration chạy.
-3. Cập nhật `mmf` và `director`.
-4. Cập nhật `frontend` lần lượt từng instance.
+1. Read the changes in `migrations/`. Back up PostgreSQL.
+2. Update `admin` first so migrations run.
+3. Update `mmf` and `director`.
+4. Update `frontend` one instance at a time.
 
-Khi một `frontend` tắt, nó đóng mọi WebSocket với mã `1001` (going away) và hủy các ticket đang chờ của instance đó. **Game Client phải tự kết nối lại và tìm trận lại**; hãy xử lý mã này ở client. Rút instance khỏi load balancer trước khi tắt để kết nối mới không đi vào nó. Cho container ít nhất 20 giây để tắt (quá trình tắt chờ tối đa 15 giây); với Compose dùng `docker compose stop -t 30`.
+A stopping `frontend` closes every WebSocket with `1001` (going away) and cancels that instance's waiting tickets. **Game Clients must reconnect and search again**; handle this code in the client. Remove the instance from the load balancer first so new connections do not reach it. Give the container at least 20 seconds to stop (shutdown waits up to 15); with Compose use `docker compose stop -t 30`.
 
-Chạy lẫn phiên bản cũ và mới chưa được bảo đảm tương thích. Nếu bản mới đổi định dạng dữ liệu trong Redis hoặc schema, lên kế hoạch dừng ngắn thay vì rolling update.
+Running old and new versions together is not guaranteed to be compatible. If a release changes Redis data or the schema, plan a short outage instead of a rolling update.
 
-## Khi một thành phần gặp sự cố
+## When a component fails
 
-| Thành phần | Ảnh hưởng | Khôi phục |
+| Component | Impact | Recovery |
 |---|---|---|
-| Một `frontend` | Người chơi trên instance đó mất kết nối | Client kết nối lại vào instance khác. Phòng Custom Match bỏ rơi được instance còn lại dọn |
-| `director` | Không có trận mới | Instance dự phòng tiếp quản sau khi khóa hết hạn. Không có dự phòng thì khởi động lại |
-| `om-core` | Không tạo được ticket, không ghép được | Khởi động lại. Giữ `restart: unless-stopped` |
-| `mmf` | Không ghép được trận mới | Khởi động lại |
-| `admin` | Không quản trị được, máy chủ game không tự đăng ký được. Ghép trận vẫn chạy | Khởi động lại |
-| Redis | Toàn bộ tìm trận dừng. `om-core` thoát khi mất Redis | Khôi phục Redis, để các dịch vụ tự khởi động lại, kiểm tra `/readyz` |
-| PostgreSQL | Đăng nhập Admin và cấp phòng lỗi (`director` đọc PostgreSQL khi chọn máy chủ) | Khôi phục PostgreSQL |
-| Một máy chủ game | `director` thử máy chủ khác; máy lỗi bị cooldown rồi chuyển `offline` | Xem [health](../game-logic-server/health.md) |
+| One `frontend` | Its players disconnect | Clients reconnect elsewhere. Abandoned Custom Match rooms are cleaned by the other instances |
+| `director` | No new matches | A standby takes over when the lock expires. Without one, restart it |
+| `om-core` | No tickets or matching | Restart; keep `restart: unless-stopped` |
+| `mmf` | No new matches | Restart |
+| `admin` | No administration or server registration. Matching continues | Restart |
+| Redis | All matchmaking stops. `om-core` exits when Redis is lost | Restore Redis, let services restart, check `/readyz` |
+| PostgreSQL | Admin sign-in and allocation fail (`director` reads PostgreSQL when choosing servers) | Restore PostgreSQL |
+| One game server | `director` tries another; the failed one is marked `unresponsive` | See [server states](../game-logic-server/server-lifecycle.md) |
 
-## Sao lưu
+## Backups
 
-PostgreSQL là nguồn dữ liệu gốc. Sao lưu định kỳ và diễn tập khôi phục:
+PostgreSQL is the source of truth. Back it up regularly and rehearse restoring:
 
 ```bash
 docker compose -f compose.data.yml exec -T postgres pg_dump -U mm_user -Fc matchmaking > matchmaking.dump
 ```
 
-Redis chỉ chứa trạng thái tạm. Cache cấu hình được dựng lại từ PostgreSQL khi thiếu; ticket, phòng và phiên đăng nhập Admin sẽ mất nếu mất dữ liệu Redis.
+Redis holds only temporary state. The configuration cache is rebuilt from PostgreSQL; tickets, rooms and Admin sessions are lost with Redis data.
 
-Failover Redis hoặc PostgreSQL phải giữ **cùng một địa chỉ** (DNS hoặc IP ảo), vì ứng dụng không tự tìm primary mới.
+Redis or PostgreSQL failover must keep **the same address** (DNS or virtual IP), because the application does not discover a new primary.
 
-## Giới hạn hiện tại
+## Current limits
 
-Những điểm sau chưa được hỗ trợ trong mã nguồn. Muốn có phải sửa code.
+Not supported in the code today; they need code changes.
 
-| Giới hạn | Cách xử lý bằng hạ tầng |
+| Limit | Infrastructure workaround |
 |---|---|
-| Dịch vụ Go không kết nối Redis qua TLS | Đặt Redis trong mạng riêng; qua mạng không tin cậy thì dùng VPN (ví dụ WireGuard) |
-| Không hỗ trợ Redis Sentinel hay Cluster | Một primary, failover sau một địa chỉ cố định |
-| gRPC tới `om-core` và `mmf` không TLS, không xác thực | Mạng riêng, firewall, NetworkPolicy |
-| `director` không chia tải giữa nhiều instance | Máy mạnh hơn, độ trễ thấp; hoặc tách thành nhiều cụm độc lập |
-| Không có endpoint metrics của ứng dụng | Thu thập từ Redis, PostgreSQL, log và `/readyz` |
-| Không có triển khai nhiều vùng dùng chung một cụm | Mỗi vùng một cụm độc lập, client chọn địa chỉ theo vùng |
+| Go services do not connect to Redis over TLS | Keep Redis on a private network; use a VPN (e.g. WireGuard) over untrusted networks |
+| No Redis Sentinel or Cluster | One primary with failover behind a fixed address |
+| gRPC to `om-core` and `mmf` has no TLS or authentication | Private network, firewall, NetworkPolicy |
+| `director` does not share load between instances | Faster machine and lower latency, or independent clusters |
+| No application metrics endpoint | Collect from Redis, PostgreSQL, logs and `/readyz` |
+| No multi-region deployment sharing one cluster | One cluster per region; clients pick the address |
 
-PostgreSQL hỗ trợ TLS qua `sslmode` trong `DATABASE_URL`.
+PostgreSQL supports TLS through `sslmode` in `DATABASE_URL`.
 
-## Checklist trước khi lên production
+## Production checklist
 
-- [ ] Đã đổi mọi mật khẩu và secret mẫu.
-- [ ] Redis, PostgreSQL, `om-core`, `mmf`, `director` không truy cập được từ Internet.
-- [ ] Game Client dùng `wss://`.
-- [ ] `TRUST_PROXY_HEADERS` đúng với topology, proxy ghi đè `X-Forwarded-For`.
-- [ ] `WS_ALLOWED_ORIGINS` không còn `*` nếu client chạy trên trình duyệt.
-- [ ] `AUTH_MODE=enabled` nếu không tin dữ liệu do client gửi.
-- [ ] `REGISTRATION_ALLOWED_CONTROL_CIDRS` được đặt trên `admin`, `frontend` và `director`.
-- [ ] `ADMIN_COOKIE_SECURE=true` khi Admin chạy qua HTTPS.
-- [ ] `OM_CORE_IMAGE` được ghim tag hoặc digest.
-- [ ] `maxclients`, `ulimit` và `max_connections` đủ cho tải dự kiến.
-- [ ] NTP chạy trên mọi máy.
-- [ ] Đã diễn tập khôi phục PostgreSQL và tắt thử từng thành phần.
-- [ ] Đã kiểm thử tải trên staging.
+- [ ] All sample passwords and secrets changed.
+- [ ] Redis, PostgreSQL, `om-core`, `mmf` and `director` are unreachable from the Internet.
+- [ ] Game Clients use `wss://`.
+- [ ] `TRUST_PROXY_HEADERS` matches the topology and the proxy overwrites `X-Forwarded-For`.
+- [ ] `WS_ALLOWED_ORIGINS` is not `*` for browser clients.
+- [ ] `AUTH_MODE=enabled` if client data must not be trusted.
+- [ ] `REGISTRATION_ALLOWED_CONTROL_CIDRS` set on `admin`, `frontend` and `director`.
+- [ ] `ADMIN_COOKIE_SECURE=true` when Admin is served over HTTPS.
+- [ ] `OM_CORE_IMAGE` pinned to a tag or digest.
+- [ ] `maxclients`, `ulimit` and `max_connections` sized for expected load.
+- [ ] NTP runs on every host.
+- [ ] PostgreSQL restore rehearsed and each component's failure tried.
+- [ ] Load tested in staging.

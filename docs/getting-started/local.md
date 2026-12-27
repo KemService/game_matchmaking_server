@@ -1,74 +1,74 @@
-# Chạy local
+# Run locally
 
-[← Cài đặt và vận hành](../getting-started.md)
+[← Installation and operation](../getting-started.md)
 
-## Yêu cầu
+## Requirements
 
-- Docker và Docker Compose v2.
-- Go 1.26 hoặc mới hơn, chỉ cần khi build dịch vụ Go ngoài Docker.
-- Node.js 24, chỉ cần khi build trang Admin ngoài Docker.
-- `make`, nếu muốn dùng các lệnh trong `Makefile`.
+- Docker and Docker Compose v2.
+- Go 1.26 or newer, only to build Go services outside Docker.
+- Node.js 24, only to build the Admin page outside Docker.
+- `make`, if you want the `Makefile` targets.
 
-## Khởi động
+## Start
 
-1. Tạo file cấu hình:
+1. Create the configuration file:
 
    ```sh
    cp .env.example .env
    ```
 
-   Trên Windows PowerShell:
+   On Windows PowerShell:
 
    ```powershell
    Copy-Item .env.example .env
    ```
 
-2. Mở `.env` và đổi các giá trị sau:
+2. Edit `.env` and change:
 
    - `POSTGRES_PASSWORD`
    - `REDIS_PASSWORD`
-   - `ADMIN_INIT_PASSWORD`, tối thiểu 8 ký tự
-   - Nếu bật Auth, cấu hình `USER_SERVICE_URL` và `USER_SERVICE_SECRET` riêng cho User Service.
+   - `ADMIN_INIT_PASSWORD`, at least 8 characters
+   - With auth, `USER_SERVICE_URL` and `USER_SERVICE_SECRET` for your User Service.
 
-   Không commit file `.env`.
+   Never commit `.env`.
 
-3. Khởi động cụm và build image:
+3. Start the stack and build the images:
 
    ```sh
    docker compose up -d --build
    ```
 
-   Hoặc dùng Makefile:
+   Or with the Makefile:
 
    ```sh
    make up
    ```
 
-4. Xem trạng thái container:
+4. Check the containers:
 
    ```sh
    docker compose ps
    ```
 
-5. Xem log của một dịch vụ:
+5. Follow a service log:
 
    ```sh
    docker compose logs -f director
    ```
 
-Mặc định `AUTH_MODE=disabled`, nên có thể thử tìm trận khi chưa có `user_service`.
+`AUTH_MODE=disabled` by default, so you can test matchmaking without a User Service.
 
-Nếu nâng cấp từ bản Compose có container `admin-api` hoặc `admin-web`, chạy `docker compose up -d --build --remove-orphans` để dọn container cũ và chuyển cổng Admin sang `admin`.
+When upgrading from a Compose file with `admin-api` or `admin-web` containers, run `docker compose up -d --build --remove-orphans` to remove them and move the Admin port to `admin`.
 
-## Truy cập
+## Addresses
 
-| Dịch vụ | Địa chỉ mặc định |
+| Service | Default address |
 |---|---|
-| Trang Admin | `http://127.0.0.1:8081` |
-| Đăng ký tài khoản Admin | `http://127.0.0.1:8081/register` |
-| WebSocket cho Game Client | `ws://127.0.0.1:8080/ws/matchmaking` |
-| API tự đăng ký của Game Logic Server | `https://<proxy-noi-bo>/api/internal/servers/register` |
+| Admin page | `http://127.0.0.1:8081` |
+| Admin account registration | `http://127.0.0.1:8081/register` |
+| Game Client WebSocket | `ws://127.0.0.1:8080/ws/matchmaking` |
+| Game Logic Server registration API | `https://<internal-proxy>/api/internal/servers/register` |
 
-Tài khoản đăng nhập đầu tiên lấy từ `ADMIN_INIT_USER` và `ADMIN_INIT_PASSWORD`. Cách dùng trang Admin nằm trong [Hướng dẫn trang Admin](../admin.md).
+The first account comes from `ADMIN_INIT_USER` and `ADMIN_INIT_PASSWORD`. See the [Admin page guide](../admin.md).
 
-Đặt proxy TLS nội bộ trước Admin API khi Game Logic Server kết nối từ môi trường phát triển. Dùng HTTPS cho các callback đã đăng ký và cấu hình CA phù hợp cho cả hai phía. Xem [luồng đăng ký và xác thực](../game-logic-server/registration.md).
+When a Game Logic Server connects from a development environment, put an internal TLS proxy in front of the Admin API. Use HTTPS for the registered callbacks and configure a matching CA on both sides. See [registration](../game-logic-server/api/matchmaking/register.md).

@@ -1,69 +1,67 @@
-# Máy chủ và Registration Key
+# Game servers and Registration Keys
 
-[← Hướng dẫn trang Admin](../admin.md)
+[← Admin page guide](../admin.md)
 
-## Registration Key
+## Registration Keys
 
-Registration Key cho phép Game Logic Server tự đăng ký. Key được quản lý trong tab Registration Keys của trang chi tiết game.
+A Registration Key lets a Game Logic Server register itself. Keys are managed in the **Registration Keys** tab of a game.
 
-Trong cùng tab, mục **Game Logic Server API** có nút sao chép cho năm URL đăng ký, báo online, báo offline, báo kết thúc trận và hủy đăng ký. Các URL này dùng chung cho mọi game.
+The **Game Logic Server API** section in the same tab has copy buttons for the five URLs: register, online, offline, match-end and deregister. They are the same for every game.
 
-Khi tạo key:
+When creating a key:
 
-- Tên: tùy chọn, tối đa 100 ký tự.
-- Region: để trống nghĩa là key dùng được cho mọi region. Nếu nhập region, key chỉ dùng được cho region đó.
-- Tự duyệt: nếu bật, Matchmaking tự gọi API xác thực sau khi lưu đăng ký. Máy chủ chỉ có `is_approved=true` sau khi API trả `204 No Content`. Nếu tắt, máy chủ chờ Admin duyệt.
+- Name: optional, up to 100 characters.
+- Region: empty means any region; otherwise the key works only for that region.
+- Auto-approve: Matchmaking calls the [verify API](../game-logic-server/api/server/verify.md) after saving the registration. The server is approved only after it answers `204 No Content`. When off, the server waits for an Admin.
 
-Key đầy đủ chỉ hiện một lần trong hộp thoại New Registration Key. Hộp thoại có nút sao chép. Sau khi đóng, danh sách chỉ hiển thị phần đầu và 4 ký tự cuối của key.
+The full key is shown once, in the **New Registration Key** dialog with a copy button. Afterwards the list shows only its beginning and last 4 characters.
 
-Danh sách key hiển thị tên, region, tùy chọn tự duyệt, người tạo, ngày tạo, lần dùng cuối và trạng thái.
+The list shows name, region, auto-approve, creator, creation date, last use and status.
 
-Thu hồi key ngăn key đó được dùng để đăng ký tiếp. Máy chủ đã đăng ký bằng key đó giữ nguyên trạng thái.
+Revoking a key stops new registrations with it. Servers already registered are unaffected.
 
-Cách Game Logic Server dùng key nằm trong [Tích hợp Game Logic Server](../game-logic-server.md).
+How servers use the key: [Game Logic Server guide](../game-logic-server.md).
 
-## Máy chủ game
+## Game servers
 
-Trang **Game Servers** và tab **Servers** của trang chi tiết game dùng chung một bảng: Server ID, tên game, region, trạng thái và nút **Ping**; bấm vào dòng để mở ngăn chi tiết có game_id, cooldown, thời gian không phản hồi và các điều khiển. Bảng tự tải thêm khi cuộn; nút **Filters** lọc theo game_id (chỉ ở trang Game Servers), region, trạng thái và không phản hồi. Chỉ tạo và cập nhật thông tin qua [API đăng ký](../game-logic-server/registration.md). Không còn POST tạo máy chủ hoặc PATCH thông tin máy chủ trong Admin.
+The **Game Servers** page and the **Servers** tab of a game share one table: Server ID, game name, region, status and **Ping**. Click a row for the drawer with game_id, cooldown, unresponsive time and controls. The table loads more as you scroll; **Filters** narrows by game_id (Game Servers page only), region, status and unresponsive. Servers are created and updated only through [registration](../game-logic-server/api/matchmaking/register.md); the Admin API has no create or update endpoint for server information.
 
-- **Ping** (mọi Admin) mở cửa sổ hiển thị thời điểm, kết quả, độ trễ, mã HTTP, lỗi nếu có, trạng thái Health và số trận, người chơi, bot kèm giới hạn. **Ping** và **Ping again** dùng chung [thời gian chờ 5 giây theo tài khoản](monitoring.md#ping-máy-chủ). Với tài khoản có quyền ghi, Ping thành công xóa cờ **Unresponsive** và cooldown phân trận; lỗi kết nối hoặc timeout bật cờ **Unresponsive** và chặn cấp trận mới. Ping của tài khoản chỉ đọc không đổi các trạng thái này. Giá trị online/offline giữ nguyên. Máy chủ đã xác thực báo online bằng API `/api/internal/servers/online` khi bật lại.
-- Ngăn chi tiết có hai công tắc có xác nhận (**Server approved**, **Accept new matches**), **Game config**, **Start**, **Stop**, **Reset** và **Delete server**.
-- **Phê duyệt server** gọi POST `/api/admin/servers/{server_id}/approve` với `{"is_approved":true}` để duyệt hoặc `false` để thu hồi. Không thay đổi cờ tạm dừng.
-- **Accept new matches** bật khi `admission_paused=false`. Chỉ máy chủ online đã duyệt, không bị tạm dừng và đủ điều kiện phân trận mới nhận trận. Máy chủ chờ xác thực chưa được phân trận.
+- **Ping** (any Admin) shows time, result, latency, HTTP status, error, health status and counts of matches, players and bots with limits. **Ping** and **Ping again** share a [5 second wait per account](monitoring.md#ping-a-server). With write access, a success clears **Unresponsive** and the allocation cooldown; a connection failure or timeout sets **Unresponsive** and blocks new matches. Read-only pings change nothing. Online/offline is unchanged. A verified server reports itself back with [`online`](../game-logic-server/api/matchmaking/online.md).
+- The drawer has two confirmed switches (**Server approved**, **Accept new matches**) and **Game config**, **Start**, **Stop**, **Reset** and **Delete server**.
+- **Server approved** calls `POST /api/admin/servers/{server_id}/approve` with `{"is_approved":true}` to approve or `false` to revoke. It does not change the drain flag.
+- **Accept new matches** is on when `admission_paused=false`. Only online, approved, not paused, eligible servers receive matches. Servers pending verification receive none.
 
-### API quản lý nhận trận và cấu hình
+### Admission and configuration API
 
-Các đường dẫn dưới đây nối sau `/api/admin/servers/{server_id}`. Cả bốn yêu cầu cần phiên quản trị có quyền ghi. Gửi header `X-Requested-With: XMLHttpRequest` khi thay đổi dữ liệu.
+Paths are relative to `/api/admin/servers/{server_id}`. All four need an Admin session with write access. Send `X-Requested-With: XMLHttpRequest` when changing data.
 
-| Phương thức | Đường dẫn | `data` khi HTTP 200 |
+| Method | Path | `data` on HTTP 200 |
 |---|---|---|
-| POST | `/drain` | Thông tin server với `admission_paused=true` |
-| POST | `/resume` | Thông tin server với `admission_paused=false` |
-| GET | `/config` | Đối tượng JSON được phép chỉnh sửa |
-| PATCH | `/config` | Trường `config` chứa toàn bộ cấu hình hiện tại do game trả về sau khi lưu, kể cả khóa không đổi |
+| POST | `/drain` | Server info with `admission_paused=true` |
+| POST | `/resume` | Server info with `admission_paused=false` |
+| GET | `/config` | The editable JSON object |
+| PATCH | `/config` | Field `config` with the complete configuration the game returned after saving, unchanged keys included |
 
-Hai lệnh POST không cần body, chỉ dùng khi online, có thể gọi lặp. Trạng thái khác trả 409. Khi drain thành công, Director không gửi thêm yêu cầu cấp trận dù cache còn cũ. Lượt đang gửi có thể hoàn tất. Trận cũ, người đã có phòng và kết nối lại không bị ảnh hưởng. Nếu đồng bộ Redis thất bại sau khi ghi PostgreSQL, đọc lại trạng thái và thử lại cùng lệnh.
+The two POST calls need no body, work only when online and may be repeated; other states return 409. After a successful drain the Director sends no more allocations even with a stale cache; a request already in flight may finish. Running matches, players with a room and reconnects are unaffected. If the Redis sync fails after the PostgreSQL write, re-read the state and repeat the command.
 
-Khi tạm dừng, hệ thống chặn cấp trận trước khi gọi game. Khi tiếp tục, hệ thống chờ game xác nhận rồi mới mở lại.
+Pausing blocks allocation before the game is called. Resuming waits for the game's acknowledgement before allocating.
 
-Khi server đang offline, API cấu hình trả 409. Trong cửa sổ Cấu hình game, sửa JSON rồi chọn Lưu cấu hình. Chỉ khóa cấp cao thay đổi được gửi đi. Không xóa khóa bằng cách bỏ nó khỏi JSON. Xem [hợp đồng cấu hình](../game-logic-server/controls.md#cấu-hình-nội-bộ). Lỗi 502 hoặc 504 sau PATCH có thể xảy ra sau khi game đã lưu. Đọc lại trước khi gửi lại.
+While a server is offline, the configuration API returns 409. In the Game config dialog, edit the JSON and choose **Save configuration**. Only changed top-level keys are sent; removing a key from the JSON does not delete it. See the [config contract](../game-logic-server/api/server/update-config.md). A 502 or 504 after PATCH can happen after the game saved; read again before resending.
 
-Áp dụng đầy đủ các migration trong thư mục migrations. Mỗi lần thử cấp trận giữ khóa chia sẻ trên dòng server trong PostgreSQL suốt yêu cầu accept. Theo dõi thời gian chờ và số kết nối khi tăng tải.
+Apply all migrations in `migrations/`. Each allocation attempt holds a shared lock on the server row in PostgreSQL for the whole accept request. Watch wait times and connection counts under load.
 
-## Điều khiển Game Logic Server
+## Controlling a Game Logic Server
 
+These POST calls need write access and the matching URL. A missing URL or wrong state returns 409; success returns 204.
 
-Các lệnh POST yêu cầu quyền ghi và URL tương ứng. Thiếu URL hoặc sai trạng thái trả 409. Kết quả thành công trả 204.
-
-| Lệnh | Điều kiện | Sau khi thành công |
+| Call | Requires | Afterwards |
 |---|---|---|
-| `/api/admin/servers/{server_id}/start` | offline | Chờ Game Logic Server báo đã bật |
+| `/api/admin/servers/{server_id}/start` | offline | Waits for the server to report [`online`](../game-logic-server/api/matchmaking/online.md) |
 | `/api/admin/servers/{server_id}/stop` | online | offline |
-| `/api/admin/servers/{server_id}/reset` | online | offline cho đến khi Game Logic Server báo đã bật |
+| `/api/admin/servers/{server_id}/reset` | online | offline until the server reports online |
 
-Stop và Reset luôn kiểm tra Health mới. Nếu không xác định đủ ba số liệu, API trả 502 và chặn lệnh. Nếu còn trận, người chơi hoặc bot, API trả 409 `SERVER_BUSY`. Chỉ sau khi admin xác nhận, gửi lại cùng lệnh với tham số truy vấn `confirmed` lấy từ `error.details.confirmation`. Nếu số liệu thay đổi và vẫn còn hoạt động, cần xác nhận lại.
+Stop and Reset always run a fresh health check. If the three counts cannot be determined, the API returns 502 and blocks the command. If matches, players or bots remain, it returns 409 `SERVER_BUSY`. After the admin confirms, repeat the call with the `confirmed` query parameter set to `details.confirmation`. If the counts changed and the server is still busy, confirm again.
 
+### Retry verification
 
-### Thử lại xác thực
-
-Duyệt thủ công và tự duyệt đều gọi API xác thực trên Game Logic Server. Nếu chưa nhận `204 No Content`, máy chủ chuyển sang **Chờ xác thực**. Lọc theo trạng thái này, mở máy chủ và chọn **Thử lại xác thực**. Matchmaking gửi lại cùng cặp mã đã lưu. Xem [hợp đồng API Game Logic Server](../game-logic-server/registration.md).
+Manual and automatic approval both call the server's verify API. Without `204 No Content` the server is **Verification pending**. Filter by that status, open the server and choose **Retry verification**. Matchmaking resends the same stored codes. See [verify](../game-logic-server/api/server/verify.md).

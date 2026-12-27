@@ -1,38 +1,38 @@
-# Dữ liệu PostgreSQL và Redis
+# PostgreSQL and Redis data
 
-[← Cấu hình](../configuration.md)
+[← Configuration](../configuration.md)
 
-## Dữ liệu trong PostgreSQL
+## PostgreSQL
 
-PostgreSQL lưu dữ liệu bền vững. Schema được tạo bởi [`migrations/001_init.sql`](../../migrations/001_init.sql). `admin` chạy migration khi khởi động nếu `DB_MIGRATE_ON_START=true`. Giá trị mặc định và cấu hình Docker Compose đều bật tùy chọn này.
+PostgreSQL holds durable data. The schema is created by [`migrations/001_init.sql`](../../migrations/001_init.sql). `admin` runs migrations on start when `DB_MIGRATE_ON_START=true`, which is the default and set by Docker Compose.
 
-Nếu PostgreSQL đã áp dụng `001_init` từ bản trước khi gộp schema trạng thái Game Logic Server, hãy dùng một database mới để khởi tạo theo schema hiện tại.
+If your database applied `001_init` from before the Game Logic Server state schema was merged into it, initialise a new database for the current schema.
 
-| Bảng | Nội dung |
+| Table | Content |
 |---|---|
-| `schema_migrations` | Danh sách migration đã chạy |
-| `admin_users` | Tài khoản Admin: tên đăng nhập, tên hiển thị, email, mật khẩu đã băm bằng Argon2id, vai trò root hoặc admin, trạng thái `pending`, `active` hoặc `disabled`, quyền `can_read` và `can_write` |
-| `games` | Game: `game_id`, `game_code`, tên, mô tả, trạng thái `enabled` hoặc `disabled`, và cấu hình mode trong `modes_json` |
-| `registration_keys` | Registration Key của từng game: tên, region giới hạn, giá trị băm SHA-256 của key, phần đầu và 4 ký tự cuối, tùy chọn tự duyệt, thời điểm thu hồi. Key gốc không được lưu |
-| `game_servers` | Game Logic Server: `server_id`, game, region, `is_approved`, `health_url`, `accept_url`, `drain_url`, `resume_url`, `config_url`, `start_url`, `stop_url`, `reset_url` (tùy chọn), `is_online`, `unresponsive`, `unresponsive_since` (thời điểm bật cờ, NULL khi cờ tắt), `admission_paused` và metadata |
-| `audit_logs` | Nhật ký thao tác: tác nhân, hành động, đối tượng, thay đổi, IP và thời gian |
+| `schema_migrations` | Applied migrations |
+| `admin_users` | Admin accounts: username, display name, email, Argon2id password hash, root or admin role, status `pending`, `active` or `disabled`, `can_read` and `can_write` |
+| `games` | `game_id`, `game_code`, name, description, `enabled` or `disabled`, mode configuration in `modes_json` |
+| `registration_keys` | Per game: name, restricted region, SHA-256 hash of the key, prefix and last 4 characters, auto-approve, revocation time. The key itself is not stored |
+| `game_servers` | `server_id`, game, region, `is_approved`, `health_url`, `accept_url`, `drain_url`, `resume_url`, `config_url`, `start_url`, `stop_url`, `reset_url` (optional), `is_online`, `unresponsive`, `unresponsive_since` (NULL when the flag is off), `admission_paused`, metadata |
+| `audit_logs` | Actor, action, target, change, IP and time |
 
-Xóa một game sẽ xóa Registration Key và máy chủ của game đó.
+Deleting a game deletes its Registration Keys and servers.
 
-Dữ liệu PostgreSQL nằm trong volume `postgres_data`. Lệnh `docker compose down -v` xóa volume này.
+PostgreSQL data is in the `postgres_data` volume. `docker compose down -v` deletes it.
 
-## Dữ liệu trong Redis
+## Redis
 
-Redis lưu trạng thái tạm thời:
+Redis holds temporary state:
 
-- Ticket của Open Match 2 và trạng thái ticket đang chờ.
-- Cache cấu hình game và máy chủ game, được đồng bộ từ PostgreSQL.
-- Khóa giới hạn mỗi người chơi một ticket cho mỗi game.
-- Phiên đăng nhập Admin, số lần đăng nhập sai và bộ đếm rate limit.
-- Cooldown và kết quả health gần nhất của máy chủ game.
-- Kênh Pub/Sub dùng để báo thay đổi cấu hình và gửi kết quả ghép trận tới `frontend`.
-- Số trận đã tạo.
+- Open Match 2 tickets and waiting ticket state.
+- Game and game server configuration cache, synchronised from PostgreSQL.
+- Locks limiting each player to one ticket per game.
+- Admin sessions, failed sign-in and rate limit counters.
+- Game server cooldown and latest health result.
+- Pub/Sub channels for configuration changes and match results.
+- Number of matches created.
 
-Các khóa của ứng dụng dùng tiền tố `mm:`. Open Match 2 dùng khóa riêng trong cùng Redis. Không chạy `FLUSHDB` hoặc `FLUSHALL` trên Redis này.
+Application keys use the `mm:` prefix. Open Match 2 uses its own keys in the same Redis. Never run `FLUSHDB` or `FLUSHALL` on it.
 
-Dữ liệu Redis nằm trong volume `redis_store`, và Redis bật AOF.
+Redis data is in the `redis_store` volume with AOF enabled.

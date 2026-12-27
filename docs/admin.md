@@ -1,23 +1,23 @@
-# Hướng dẫn trang Admin
+# Admin page guide
 
-Dùng trang Admin để quản lý game, máy chủ và quyền truy cập. Khi chạy Docker Compose trên máy phát triển, mở `http://127.0.0.1:8081`. Khi triển khai, đặt reverse proxy có TLS hoặc VPN phía trước.
+Use the Admin page to manage games, game servers and access. With Docker Compose on a development machine, open `http://127.0.0.1:8081`. In production, put a TLS reverse proxy or a VPN in front of it.
 
-## Tài liệu
+## Contents
 
-- [Tài khoản và phân quyền](admin/accounts.md)
-- [Game, mode và thuật toán](admin/games-and-modes.md)
-- [Máy chủ và Registration Key](admin/servers-and-keys.md)
-- [Tổng quan, Ping và audit](admin/monitoring.md)
+- [Accounts and permissions](admin/accounts.md)
+- [Games, modes and algorithms](admin/games-and-modes.md)
+- [Game servers and Registration Keys](admin/servers-and-keys.md)
+- [Overview, Ping and audit](admin/monitoring.md)
 
-## Định dạng phản hồi API
+## API response format
 
-Mọi phản hồi JSON của Admin API có đủ `success`, `error_code`, `error_message` và `data`. Phản hồi 204 không có body.
+Every Admin API JSON response has `success`, `error_code`, `error_message` and `data`. A 204 response has no body.
 
 ```json
 {"success":true,"error_code":"","error_message":"","data":{}}
 ```
 
-Khi lỗi, `data` là null. `details` chỉ có khi cần thêm thông tin, ví dụ trường sai.
+On failure `data` is null. `details` is present only when more information is needed, such as the invalid field.
 
 ```json
 {"success":false,"error_code":"VALIDATION_ERROR","error_message":"<message>","data":null,"details":{"field":"email"}}

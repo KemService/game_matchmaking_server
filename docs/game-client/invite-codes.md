@@ -1,12 +1,20 @@
-# Nhập mã mời
+# Invite codes
 
-[← Phát triển Game Client](../game-client.md)
+[← Game Client guide](../game-client.md)
 
-Mã gồm 8 đến 18 ký tự ASCII, chỉ dùng chữ cái và chữ số. Ví dụ `C00AK7M2` có tiền tố `C`, bộ đếm `00A` và hậu tố ngẫu nhiên `K7M2`. Phần bộ đếm dài thêm khi cần. Client kiểm tra ký tự hợp lệ và chuyển mã sang chữ hoa trước khi đọc tiền tố:
+A code is 8 to 18 ASCII letters and digits. The first character tells you which command to use:
 
-| Tiền tố | Lệnh WebSocket |
-| --- | --- |
-| `C` | `join_custom_match` |
-| `T` | `join_team_match` |
+| Prefix | Meaning | Command | Example |
+|---|---|---|---|
+| `C` | Custom Match room | [`join_custom_match`](protocol/commands/join_custom_match.md) | `C00AK7M2` |
+| `T` | Team | [`join_team_match`](protocol/commands/join_team_match.md) | `T003Q9XB` |
 
-Gửi cả `game_id` và `invite_code` với lệnh đã chọn. Mã mời theo định dạng cũ hết hiệu lực. Phòng Custom Match công khai vẫn có thể tham gia qua `custom_match_id`.
+`C00AK7M2` is the prefix `C`, a counter `00A` and the random suffix `K7M2`; the counter grows when needed.
+
+For a single "enter code" box: trim the input, check the characters, upper-case it, then choose the command by its first character.
+
+```json
+{"request_id":3,"data":{"game_id":"<game_id>","invite_code":"C00AK7M2"}}
+```
+
+The server accepts either case. Always send `game_id` with the code: codes are per game. A rotated code stops working at once, and old-format codes are no longer valid. Public rooms can also be joined by `custom_match_id`.

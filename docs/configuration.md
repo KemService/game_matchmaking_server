@@ -1,11 +1,11 @@
-# Cấu hình
+# Configuration
 
-Tra cứu cấu hình triển khai và dữ liệu của Matchmaking Server.
+Reference for Matchmaking Server deployment settings and data.
 
-Thay đổi game, mode và máy chủ từ [trang Admin](admin.md).
+Change games, modes and servers in the [Admin page](admin.md).
 
-## Tài liệu
+## Contents
 
-- [Biến môi trường](configuration/environment.md)
-- [Dữ liệu PostgreSQL và Redis](configuration/storage.md)
-- [Cập nhật cấu hình khi đang chạy](configuration/runtime.md)
+- [Environment variables](configuration/environment.md)
+- [PostgreSQL and Redis data](configuration/storage.md)
+- [Runtime configuration updates](configuration/runtime.md)

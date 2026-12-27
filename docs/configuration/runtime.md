@@ -1,17 +1,17 @@
-# Cập nhật cấu hình khi đang chạy
+# Runtime configuration updates
 
-[← Cấu hình](../configuration.md)
+[← Configuration](../configuration.md)
 
-## Cập nhật cấu hình nóng
+## Hot reload
 
-Khi Admin tạo, sửa hoặc xóa game, hoặc khi danh sách máy chủ game thay đổi, `admin` lưu thay đổi vào PostgreSQL, cập nhật cache trên Redis và gửi thông báo thay đổi cấu hình.
+When an Admin creates, edits or deletes a game, or the server list changes, `admin` saves to PostgreSQL, updates the Redis cache and publishes a change notification.
 
-`frontend`, `mmf` và `director` nhận thông báo và cập nhật cache trong bộ nhớ. Các dịch vụ này cũng đọc lại toàn bộ cache từ Redis mỗi `CONFIG_RESYNC_INTERVAL_SEC` giây, để phục hồi nếu bỏ lỡ một thông báo.
+`frontend`, `mmf` and `director` receive it and update their in-memory cache. They also reload the whole cache from Redis every `CONFIG_RESYNC_INTERVAL_SEC` seconds, to recover from a missed notification.
 
-PostgreSQL là nguồn dữ liệu gốc. Nếu cache trên Redis bị mất, các dịch vụ dựng lại cache từ PostgreSQL.
+PostgreSQL is the source of truth. If the Redis cache is lost, services rebuild it from PostgreSQL.
 
-Thay đổi máy chủ do tự đăng ký, hủy đăng ký hoặc bị đánh dấu `unresponsive` cũng được đồng bộ theo cách này.
+Server changes from registration, deregistration or being marked `unresponsive` are synchronised the same way.
 
-### Chuyển đổi sang trạng thái server online và offline
+### Server online and offline state
 
-Schema khởi tạo áp dụng cho cơ sở dữ liệu mới.
+The initial schema applies to new databases.

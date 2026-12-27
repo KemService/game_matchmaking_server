@@ -1,36 +1,36 @@
-# Tổng quan, Ping và audit
+# Overview, Ping and audit
 
-[← Hướng dẫn trang Admin](../admin.md)
+[← Admin page guide](../admin.md)
 
-## Tổng quan
+## Overview
 
-Đường dẫn: `/`. Trang tự làm mới mỗi 5 giây.
+Path: `/`. Refreshes every 5 seconds.
 
-Trang hiển thị:
+It shows:
 
-- Số người đang chờ, số trận đã tạo, tổng số máy chủ, số máy chủ đang cooldown và số game.
-- Số máy chủ theo từng trạng thái.
-- Số người đang chờ theo game, mode và region, cùng thời gian chờ lâu nhất.
-- Danh sách máy chủ đang cooldown và thời điểm hết cooldown.
+- Players queued, matches created, total servers, servers in cooldown and games.
+- Servers by status.
+- Queued players by game, mode and region, with the longest wait.
+- Servers in cooldown and when it ends.
 
-## Ping máy chủ
+## Ping a server
 
-Chức năng giám sát nằm trong trang **Game Servers** (`/servers`) và tab **Servers** của từng game. Trang Giám sát riêng đã được bỏ; đường dẫn `/monitoring` chuyển sang `/servers`.
+Monitoring lives on the **Game Servers** page (`/servers`) and each game's **Servers** tab. There is no separate monitoring page; `/monitoring` redirects to `/servers`.
 
-Mọi Admin có quyền đọc đều dùng được **Ping** trên từng máy chủ, ở cột cuối của bảng hoặc trong ngăn chi tiết. Kết quả hiển thị trong hộp thoại. Đóng hộp thoại là bỏ kết quả.
+Every Admin with read access can **Ping** a server, from the last table column or the detail drawer. The result appears in a dialog; closing it discards the result.
 
-Mỗi tài khoản dùng chung thời gian chờ 5 giây cho **Ping** và **Ping again** trên mọi máy chủ. API lưu thời gian chờ trong Redis và trả HTTP `429` kèm `Retry-After` khi cần chờ. Giới hạn áp dụng cả khi mở nhiều tab hoặc thiết bị. Các tab trong cùng trình duyệt đồng bộ bộ đếm qua `localStorage`.
+Each account shares a 5 second wait between **Ping** and **Ping again** across all servers. The API keeps it in Redis and answers HTTP `429` with `Retry-After` while waiting is needed. It applies across tabs and devices; tabs in one browser sync the countdown through `localStorage`.
 
-**Ping** một máy chủ gọi `POST /api/admin/servers/{server_id}/ping`. Lần kiểm tra được lưu và ghi audit `server.ping`. Khi tài khoản có quyền ghi Ping, trạng thái **Unresponsive** được cập nhật, và nếu thành công thì cooldown được xóa. Tài khoản chỉ đọc chỉ xem kết quả: cờ **Unresponsive** và cooldown giữ nguyên.
+Pinging calls `POST /api/admin/servers/{server_id}/ping`. The check is saved and audited as `server.ping`. When an account with write access pings, the **Unresponsive** state is updated and a success clears the cooldown. Read-only accounts only see the result; **Unresponsive** and cooldown are unchanged.
 
-## Audit Log
+## Audit log
 
-Đường dẫn: `/audit-logs`.
+Path: `/audit-logs`.
 
-Nhật ký ghi các thao tác thay đổi, sắp xếp mới nhất trước và tự tải thêm khi cuộn. Nút **Filters** lọc theo loại tác nhân, hành động, loại đối tượng, đối tượng và khoảng ngày.
+Records changing actions, newest first, loading more as you scroll. **Filters** narrows by actor type, action, target type, target and date range.
 
-Tác nhân gồm `admin`, `game_server` và `system`. Loại đối tượng gồm `admin_user`, `game`, `registration_key` và `server`.
+Actors are `admin`, `game_server` and `system`. Target types are `admin_user`, `game`, `registration_key` and `server`.
 
-Các hành động được ghi gồm đăng nhập, đăng nhập thất bại, đăng xuất, đổi mật khẩu, đăng ký và quản lý tài khoản Admin, tạo, sửa và xóa game, tạo và thu hồi Registration Key, tạo, sửa, xóa, duyệt và Ping máy chủ, tự đăng ký và hủy đăng ký.
+Recorded actions include sign-in, failed sign-in, sign-out, password change, Admin account registration and management, game create, update and delete, Registration Key create and revoke, server create, update, delete, approve and ping, self-registration and deregistration.
 
-Nút **View** trên mỗi dòng mở cửa sổ cho xem dữ liệu trước và sau thao tác. Nhật ký không chứa mật khẩu, Registration Key hoặc giá trị băm của chúng.
+**View** on a row shows the data before and after. The log never contains passwords, Registration Keys or their hashes.

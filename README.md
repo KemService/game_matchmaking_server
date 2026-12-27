@@ -1,37 +1,37 @@
 # game_matchmaking_server
 
-Matchmaking Server dùng chung cho nhiều game, dựa trên Open Match 2. Repo gồm các dịch vụ Go `frontend`, `admin`, `mmf` và `director`. Dịch vụ `admin` phục vụ cả trang Admin và API.
+A Matchmaking Server shared by many games, built on Open Match 2. The repository contains the Go services `frontend`, `admin`, `mmf` and `director`. `admin` serves both the Admin page and the APIs.
 
-Game Client kết nối tới `frontend` qua WebSocket để tìm trận. Khi có trận, client nhận địa chỉ Game Logic Server và một `join_token` để vào phòng. Quản trị viên quản lý game, Registration Key và Game Logic Server trên trang Admin.
+Game Clients connect to `frontend` over a WebSocket to find a match. When one is found, the client receives the address of a Game Logic Server and a `join_token`. Administrators manage games, Registration Keys and Game Logic Servers in the Admin page.
 
-Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
+Released under the [Apache-2.0](LICENSE) license.
 
-## Yêu cầu
+## Requirements
 
-- Docker và Docker Compose v2
-- Go 1.26 hoặc mới hơn (chỉ cần khi build ngoài Docker)
-- Node.js 24 (chỉ cần khi build trang Admin ngoài Docker)
-- `make` để dùng các lệnh chung trong `Makefile` (tùy chọn)
+- Docker and Docker Compose v2
+- Go 1.26 or newer (only to build outside Docker)
+- Node.js 24 (only to build the Admin page outside Docker)
+- `make` for the common `Makefile` targets (optional)
 
-## Chạy nhanh
+## Quick start
 
-1. Tạo file cấu hình từ mẫu:
+1. Create the configuration file from the sample:
 
    ```sh
    cp .env.example .env
    ```
 
-   Trên Windows PowerShell: `Copy-Item .env.example .env`.
+   On Windows PowerShell: `Copy-Item .env.example .env`.
 
-2. Đổi các mật khẩu và secret trong `.env`: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, và `ADMIN_INIT_PASSWORD` (tối thiểu 8 ký tự). Không commit file `.env`.
+2. Change the passwords and secrets in `.env`: `POSTGRES_PASSWORD`, `REDIS_PASSWORD` and `ADMIN_INIT_PASSWORD` (at least 8 characters). Never commit `.env`.
 
-3. Khởi động cụm:
+3. Start the stack:
 
    ```sh
    docker compose up -d --build
    ```
 
-4. Kiểm tra dịch vụ:
+4. Check the services:
 
    ```sh
    curl http://127.0.0.1:8080/healthz
@@ -39,20 +39,28 @@ Mã nguồn được phát hành theo giấy phép [Apache-2.0](LICENSE).
    docker compose ps
    ```
 
-5. Mở trang Admin tại `http://127.0.0.1:8081` và đăng nhập bằng `ADMIN_INIT_USER` và `ADMIN_INIT_PASSWORD`.
+5. Open the Admin page at `http://127.0.0.1:8081` and sign in with `ADMIN_INIT_USER` and `ADMIN_INIT_PASSWORD`.
 
-Hướng dẫn chi tiết về vận hành, dừng cụm và build nằm trong [Cài đặt và vận hành](docs/getting-started.md).
+Operating, stopping and building are covered in [Installation and operation](docs/getting-started.md).
 
-## Tài liệu
+## Documentation
 
-- [Cài đặt và vận hành](docs/getting-started.md): kiến trúc, các container, khởi động bằng Docker Compose, kiểm tra sức khỏe, build và ghi chú triển khai.
-- [Mở rộng và triển khai nhiều máy](docs/scaling.md): nhiều instance, nhiều máy, Kubernetes, dung lượng và sự cố.
-- [Tích hợp Game Client](docs/game-client.md): giao thức WebSocket, message tìm trận, kết quả ghép trận, mã lỗi và tích hợp `user_service`.
-- [Tích hợp Game Logic Server](docs/game-logic-server.md): endpoint health và accept, tự đăng ký, hủy đăng ký, `join_token` và phát hiện máy chủ chết.
-- [Hướng dẫn trang Admin](docs/admin.md): tài khoản quản trị, game và mode, Registration Key, máy chủ game, tổng quan và audit log.
-- [Cấu hình](docs/configuration.md): biến môi trường, dữ liệu trong PostgreSQL, cấu hình mode và cập nhật cấu hình nóng.
-- [Mẫu biến môi trường](.env.example): giá trị mẫu để tạo file `.env`.
+For developers integrating a game:
 
-## Giấy phép
+- [Integration guide](docs/integration-guide.md): start here.
+- [Game Client guide](docs/game-client.md) and the [`mm.v1` protocol](docs/game-client/protocol/README.md), one page per command and event.
+- [Game Logic Server guide](docs/game-logic-server.md), one page per API.
+- [Error codes](docs/error-codes.md).
+- [User Service contract](docs/user-service.md).
 
-Apache-2.0. Xem [LICENSE](LICENSE).
+For operators:
+
+- [Installation and operation](docs/getting-started.md)
+- [Scaling and multi-host deployment](docs/scaling.md)
+- [Admin page guide](docs/admin.md)
+- [Configuration](docs/configuration.md)
+- [Sample environment variables](.env.example)
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

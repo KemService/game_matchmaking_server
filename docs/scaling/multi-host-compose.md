@@ -1,36 +1,36 @@
-# Docker Compose trên nhiều máy
+# Docker Compose on several hosts
 
-[← Mở rộng và triển khai nhiều máy](../scaling.md)
+[← Scaling and multi-host deployment](../scaling.md)
 
-Ví dụ chia cụm thành ba vai trò. Thay địa chỉ IP bằng IP mạng riêng của bạn.
+This example splits the stack into three roles. Replace the IP addresses with your private ones.
 
-| Máy | Ví dụ IP | Chạy | Cổng nghe trong mạng riêng |
+| Host | Example IP | Runs | Private ports |
 |---|---|---|---|
-| Dữ liệu | `10.0.0.10` | PostgreSQL, Redis | 5432, 6379 |
-| Lõi ghép trận | `10.0.0.20` | `om-core`, `mmf`, `director`, `admin` | 50581, 8081 |
-| Frontend (một hoặc nhiều) | `10.0.0.31`, `10.0.0.32` | `frontend` | 8080 |
-| Load balancer | IP công khai | Nginx | 443 |
+| Data | `10.0.0.10` | PostgreSQL, Redis | 5432, 6379 |
+| Matchmaking core | `10.0.0.20` | `om-core`, `mmf`, `director`, `admin` | 50581, 8081 |
+| Frontend (one or more) | `10.0.0.31`, `10.0.0.32` | `frontend` | 8080 |
+| Load balancer | Public IP | Nginx | 443 |
 
-Mỗi máy dùng file compose riêng, không ghi đè lên `docker-compose.yml` gốc, vì file gốc gắn cứng tên service và `depends_on` của một máy. Đặt các file này ở thư mục gốc của repo để `build.context: .` tìm được `Dockerfile`.
+Each host uses its own compose file rather than overriding the stock `docker-compose.yml`, which hard-codes single-host service names and `depends_on`. Put these files in the repository root so `build.context: .` finds the `Dockerfile`.
 
-> Cổng Docker publish đi qua iptables và có thể bỏ qua luật của `ufw`. Luôn bind vào IP mạng riêng như ví dụ và chặn thêm bằng firewall của nhà cung cấp.
+> Ports published by Docker go through iptables and can bypass `ufw` rules. Always bind to the private IP as shown and add your provider's firewall.
 
-## File `.env`
+## The `.env` file
 
-Dùng cùng một `.env` (tạo từ [`.env.example`](../../.env.example)) trên mọi máy, rồi thêm:
+Use the same `.env` (created from [`.env.example`](../../.env.example)) on every host, then add:
 
 ```bash
-# Địa chỉ trong mạng riêng
+# Private network addresses
 DATA_HOST=10.0.0.10
 CORE_HOST=10.0.0.20
-BIND_IP=10.0.0.10   # IP riêng của chính máy này, khác nhau giữa các máy
+BIND_IP=10.0.0.10   # this host's own private IP, differs per host
 TRUST_PROXY_HEADERS=true
 ADMIN_API_ADVERTISED_URL=http://10.0.0.20:8081
 ```
 
-Mật khẩu được ghép vào `DATABASE_URL`, nên tránh các ký tự đặc biệt của URL (`@ : / ? #`) hoặc mã hóa chúng.
+Passwords are placed in `DATABASE_URL`, so avoid URL special characters (`@ : / ? #`) or encode them.
 
-## Máy dữ liệu: `compose.data.yml`
+## Data host: `compose.data.yml`
 
 ```yaml
 name: mm-data
@@ -65,11 +65,11 @@ volumes:
   redis_store:
 ```
 
-Schema được `admin` tạo khi khởi động (`DB_MIGRATE_ON_START=true`), nên không cần mount thư mục `migrations/`.
+`admin` creates the schema on start (`DB_MIGRATE_ON_START=true`), so `migrations/` need not be mounted.
 
-Nếu dùng PostgreSQL hoặc Redis dịch vụ quản lý, bỏ máy này và trỏ `DATA_HOST` (hoặc từng địa chỉ) tới dịch vụ đó. Redis phải cho kết nối **không TLS**, không chạy chế độ Cluster.
+With managed PostgreSQL or Redis, drop this host and point `DATA_HOST` (or each address) at the service. Redis must accept **non-TLS** connections and not run in Cluster mode.
 
-## Máy lõi ghép trận: `compose.core.yml`
+## Matchmaking core host: `compose.core.yml`
 
 ```yaml
 name: mm-core
@@ -158,11 +158,11 @@ services:
     restart: unless-stopped
 ```
 
-`mmf:50502` hoạt động vì `om-core` và `mmf` ở cùng máy. Nếu đặt `mmf` ở máy khác, publish cổng 50502 và đổi `MMF_ADDR` thành IP của máy đó.
+`mmf:50502` works because `om-core` and `mmf` share a host. If `mmf` moves elsewhere, publish port 50502 and set `MMF_ADDR` to that host's IP.
 
-Muốn có `director` dự phòng, chạy riêng service `director` trên một máy thứ hai bằng `docker compose -f compose.core.yml up -d --build --no-deps director`, sau khi đổi `OM_CORE_ADDR` trong file trên máy đó thành `10.0.0.20:50581`. `MMF_ADDR` vẫn phải là địa chỉ mà máy chạy `om-core` phân giải được, giống hệt instance chính.
+For a standby `director`, run only that service on a second host with `docker compose -f compose.core.yml up -d --build --no-deps director`, after changing `OM_CORE_ADDR` in that host's file to `10.0.0.20:50581`. `MMF_ADDR` must still be an address the `om-core` host resolves, the same as on the primary.
 
-## Máy frontend: `compose.frontend.yml`
+## Frontend hosts: `compose.frontend.yml`
 
 ```yaml
 name: mm-frontend
@@ -208,7 +208,7 @@ services:
     restart: unless-stopped
 ```
 
-Thêm một `frontend` là chạy file này trên một máy mới và thêm IP của nó vào load balancer. Không dùng `docker compose up --scale frontend=N` với file này: các bản sao sẽ tranh cùng một cổng host.
+To add a `frontend`, run this file on a new host and add its IP to the load balancer. Do not use `docker compose up --scale frontend=N` with it: the replicas would compete for one host port.
 
 ## Load balancer: Nginx
 
@@ -239,19 +239,19 @@ server {
 }
 ```
 
-- Mỗi WebSocket chiếm hai kết nối trên Nginx. Tăng `worker_connections` và `worker_rlimit_nofile` cho đủ.
-- `frontend` gửi ping mỗi 20 giây, nên timeout của proxy phải dài hơn 20 giây.
-- `X-Forwarded-For` phải được **ghi đè** bằng `$remote_addr`. `frontend` lấy phần tử đầu tiên của header, nên dùng `$proxy_add_x_forwarded_for` cho phép client giả mạo IP để né rate limit.
-- Nếu có `TRUST_PROXY_HEADERS=false` sau load balancer, mọi người chơi mang chung IP của load balancer và dùng chung hạn mức `RATE_LIMIT_IP_PER_MIN`.
-- Nếu còn CDN hoặc load balancer khác phía trước Nginx, cấu hình `real_ip` để `$remote_addr` là IP thật của client.
+- Each WebSocket uses two Nginx connections. Raise `worker_connections` and `worker_rlimit_nofile` accordingly.
+- `frontend` pings every 15 seconds, so proxy timeouts must be longer.
+- `X-Forwarded-For` must be **overwritten** with `$remote_addr`. `frontend` uses the first entry, so `$proxy_add_x_forwarded_for` would let clients spoof their IP and evade rate limits.
+- With `TRUST_PROXY_HEADERS=false` behind a load balancer, all players share its IP and one `RATE_LIMIT_IP_PER_MIN` quota.
+- With a CDN or another load balancer in front of Nginx, configure `real_ip` so `$remote_addr` is the real client IP.
 
-## Trang Admin
+## Admin page
 
-Giữ `admin` trong mạng riêng và truy cập qua VPN, hoặc đặt sau reverse proxy có TLS và đặt `ADMIN_COOKIE_SECURE=true`. `admin` không đọc `X-Forwarded-For`: sau proxy, giới hạn tự đăng ký (`REGISTRATION_RATE_LIMIT_IP_PER_MIN`) và IP trong audit log là IP của proxy. Cho Game Logic Server gọi thẳng `admin` qua mạng riêng để tránh việc đó.
+Keep `admin` on the private network and use a VPN, or put it behind a TLS reverse proxy with `ADMIN_COOKIE_SECURE=true`. `admin` does not read `X-Forwarded-For`: behind a proxy, the registration limit (`REGISTRATION_RATE_LIMIT_IP_PER_MIN`) and audit log IPs are the proxy's. Let Game Logic Servers call `admin` directly over the private network to avoid that.
 
-## Khởi động
+## Start
 
-Thứ tự: máy dữ liệu, máy lõi, các máy frontend, rồi load balancer.
+Order: data host, core host, frontend hosts, then the load balancer.
 
 ```bash
 docker compose -f compose.data.yml up -d
@@ -265,11 +265,11 @@ docker compose -f compose.core.yml up -d --build
 docker compose -f compose.frontend.yml up -d --build
 ```
 
-Kiểm tra từ trong mạng riêng:
+Check from the private network:
 
 ```bash
 curl http://10.0.0.20:8081/readyz
 curl http://10.0.0.31:8080/readyz
 ```
 
-Để mọi máy chạy đúng cùng một bản, nên build image một lần, đẩy lên registry rồi thay `build:` bằng `image:`.
+To keep every host on the same build, build images once, push them to a registry and replace `build:` with `image:`.

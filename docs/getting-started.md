@@ -1,17 +1,18 @@
-# Cài đặt và vận hành
+# Installation and operation
 
-Dùng hướng dẫn này để chạy Matchmaking Server và kiểm tra các dịch vụ.
+Run Matchmaking Server and check its services.
 
-## Tích hợp và quản trị
+## Integration and administration
 
-- [Phát triển Game Logic Server](game-logic-server.md)
-- [Phát triển Game Client](game-client.md)
-- [Cấu hình](configuration.md)
-- [Hướng dẫn trang Admin](admin.md)
+- [Integration guide](integration-guide.md)
+- [Game Logic Server guide](game-logic-server.md)
+- [Game Client guide](game-client.md)
+- [Configuration](configuration.md)
+- [Admin page guide](admin.md)
 
-## Tài liệu
+## Contents
 
-- [Chạy local](getting-started/local.md)
-- [Kiến trúc và container](getting-started/architecture.md)
-- [Vận hành và triển khai](getting-started/operations.md)
-- [Mở rộng và triển khai nhiều máy](scaling.md)
+- [Run locally](getting-started/local.md)
+- [Architecture and containers](getting-started/architecture.md)
+- [Operation and deployment](getting-started/operations.md)
+- [Scaling and multi-host deployment](scaling.md)

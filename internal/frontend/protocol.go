@@ -2,7 +2,7 @@ package frontend
 
 // Giao thức mm.v1 dùng chung quy ước dây với relay.v1 của Game Relay Server:
 // frame nhị phân [opcode u8][peer_id u16 big-endian][payload].
-// Đặc tả ở docs/game-client/protocol.md.
+// Đặc tả ở docs/game-client/protocol/README.md.
 
 import (
 	"bytes"

@@ -1,8 +1,8 @@
-# Biến môi trường
+# Environment variables
 
-[← Cấu hình](../configuration.md)
+[← Configuration](../configuration.md)
 
-Tạo `.env` từ [`.env.example`](../../.env.example) và chỉnh các giá trị theo môi trường triển khai.
+Create `.env` from [`.env.example`](../../.env.example) and adjust it for your environment.
 
 ```powershell
 Copy-Item .env.example .env
@@ -12,114 +12,114 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-Giữ `.env` ngoài Git. Sau khi đổi biến môi trường, chạy `docker compose up -d` để áp dụng cho các container liên quan.
+Keep `.env` out of Git. After changing variables, run `docker compose up -d` to apply them to the affected containers.
 
-Giá trị mặc định dưới đây là giá trị trong `.env.example` và trong `docker-compose.yml`.
+The defaults below are those of `.env.example` and `docker-compose.yml`.
 
-### Bắt buộc đổi trước khi chạy
+### Must change before running
 
-| Biến | Giá trị mẫu | Mô tả |
+| Variable | Sample value | Description |
 |---|---|---|
-| `POSTGRES_PASSWORD` | `change_me_postgres_password` | Mật khẩu PostgreSQL |
-| `REDIS_PASSWORD` | `change_me_redis_password` | Mật khẩu Redis. Redis bật `requirepass` vì `om-core` luôn gửi mật khẩu |
-| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu tài khoản root đầu tiên, tối thiểu 8 ký tự |
+| `POSTGRES_PASSWORD` | `change_me_postgres_password` | PostgreSQL password |
+| `REDIS_PASSWORD` | `change_me_redis_password` | Redis password. Redis uses `requirepass` because `om-core` always sends a password |
+| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | First root account password, at least 8 characters |
 
-### Chung
+### General
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` hoặc `error`. Log dạng JSON ghi ra stdout |
-| `DEFAULT_REGION` | `ap-southeast` | Region dùng khi Game Client hoặc máy chủ game không gửi `region` |
-| `CONFIG_RESYNC_INTERVAL_SEC` | `30` | Chu kỳ, tính bằng giây, để `frontend`, `mmf` và `director` đọc lại toàn bộ cache cấu hình từ Redis |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. JSON logs on stdout |
+| `DEFAULT_REGION` | `ap-southeast` | Region used when a Game Client or game server sends no `region` |
+| `CONFIG_RESYNC_INTERVAL_SEC` | `30` | Seconds between full reloads of the configuration cache from Redis by `frontend`, `mmf` and `director` |
 
 ### PostgreSQL
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `POSTGRES_DB` | `matchmaking` | Tên database |
-| `POSTGRES_USER` | `mm_user` | User database |
-| `POSTGRES_PASSWORD` | `change_me_postgres_password` | Mật khẩu database |
+| `POSTGRES_DB` | `matchmaking` | Database name |
+| `POSTGRES_USER` | `mm_user` | Database user |
+| `POSTGRES_PASSWORD` | `change_me_postgres_password` | Database password |
 
-`docker-compose.yml` tạo `DATABASE_URL` cho các dịch vụ Go từ ba biến trên, dạng `postgres://<user>:<password>@postgres:5432/<database>?sslmode=disable`.
+`docker-compose.yml` builds `DATABASE_URL` for the Go services from these three, as `postgres://<user>:<password>@postgres:5432/<database>?sslmode=disable`.
 
 ### Redis
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `REDIS_USERNAME` | `default` | User Redis |
-| `REDIS_PASSWORD` | `change_me_redis_password` | Mật khẩu Redis |
-| `REDIS_DB` | `0` | Phải là `0`, vì Redis dùng chung với `om-core` |
+| `REDIS_USERNAME` | `default` | Redis user |
+| `REDIS_PASSWORD` | `change_me_redis_password` | Redis password |
+| `REDIS_DB` | `0` | Must be `0`; Redis is shared with `om-core` |
 
 ### Open Match 2
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `OM_CORE_IMAGE` | `us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest` | Image của `om-core`. Khi chạy production, nên ghim tag hoặc digest cụ thể |
-| `OM_CACHE_TICKET_TTL_MS` | `3600000` | Thời gian sống tối đa của ticket mà `om-core` chấp nhận, tính bằng mili giây |
+| `OM_CORE_IMAGE` | `us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest` | `om-core` image. Pin a tag or digest in production |
+| `OM_CACHE_TICKET_TTL_MS` | `3600000` | Longest ticket lifetime `om-core` accepts, in milliseconds |
 
 ### frontend
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `FRONTEND_PORT` | `8080` | Cổng của `frontend` mở ra host |
-| `AUTH_MODE` | `disabled` | `enabled`: xác thực người chơi với `user_service`. `disabled`: không xác thực, `user_data` lấy từ Game Client |
-| `USER_SERVICE_SECRET` | rỗng | Bearer token riêng của User Service, bắt buộc khi bật Auth; đặt cho frontend và admin |
-| `USER_SERVICE_URL` | rỗng | URL gốc HTTP hoặc HTTPS của User Service (không kèm đường dẫn API), bắt buộc khi bật Auth; đặt cho frontend và admin |
-| `USER_SERVICE_TIMEOUT_MS` | `2000` | Thời gian chờ mỗi request tới `user_service`, tính bằng mili giây |
-| `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Kích thước tối đa của phản hồi `user_service` cho mỗi người chơi, gồm cả `user_data`, tính bằng KB. API nhiều người nhân theo số người trong lô |
-| `RATE_LIMIT_IP_PER_MIN` | `60` | Số lần `find_solo_match` tối đa mỗi phút cho một IP |
-| `RATE_LIMIT_USER_PER_MIN` | `10` | Số lần `find_solo_match` tối đa mỗi phút cho một `user_id` |
-| `TICKET_STATE_TTL_SEC` | `900` | Thời gian sống của từng ticket nội bộ trong Redis và Open Match, tính bằng giây. Frontend thay ticket nội bộ khi kết nối còn đang tìm trận. |
-| `WS_MAX_MESSAGE_BYTES` | `4096` | Kích thước tối đa của một frame WebSocket |
-| `WS_IDLE_TIMEOUT_SEC` | `30` | Thời gian chờ message hợp lệ đầu tiên trên kết nối WebSocket, tính bằng giây |
-| `WS_ALLOWED_ORIGINS` | `*` | Danh sách origin được phép, cách nhau bởi dấu phẩy, hoặc `*` |
-| `CUSTOM_MATCH_START_TIMEOUT_SEC` | `600` | Phòng custom match chưa bắt đầu trận quá thời gian này thì giải tán. `0` là không giới hạn |
-| `TEAM_MATCH_SEARCH_TIMEOUT_SEC` | `600` | Đội team match chưa tìm trận quá thời gian này thì giải tán. `0` là không giới hạn |
-| `MATCH_RETURN_TIMEOUT_SEC` | `60` | Sau khi trận kết thúc, thành viên chưa quay lại phòng quá thời gian này thì bị đưa ra. `0` là không giới hạn |
-| `TRUST_PROXY_HEADERS` | `false` | `true`: lấy IP client từ `X-Forwarded-For`. Chỉ bật khi `frontend` nằm sau reverse proxy tin cậy |
+| `FRONTEND_PORT` | `8080` | `frontend` port published on the host |
+| `AUTH_MODE` | `disabled` | `enabled`: verify players with the [User Service](../user-service.md). `disabled`: no verification, `user_data` comes from the Game Client |
+| `USER_SERVICE_SECRET` | empty | Bearer token for the User Service, required with auth; set on frontend and admin |
+| `USER_SERVICE_URL` | empty | HTTP or HTTPS base URL of the User Service (no API path), required with auth; set on frontend and admin |
+| `USER_SERVICE_TIMEOUT_MS` | `2000` | Timeout per User Service request |
+| `USER_SERVICE_MAX_RESPONSE_KB` | `2048` | Largest User Service response per player, `user_data` included. Batch calls multiply by the number of players |
+| `RATE_LIMIT_IP_PER_MIN` | `60` | Matchmaking requests per minute per IP (`find_solo_match`, team and room commands) |
+| `RATE_LIMIT_USER_PER_MIN` | `10` | Matchmaking requests per minute per `user_id` (searches, room commands, team create and join, token refresh) |
+| `TICKET_STATE_TTL_SEC` | `900` | Lifetime of each internal ticket in Redis and Open Match, in seconds. The frontend replaces the internal ticket while the connection is still searching |
+| `WS_MAX_MESSAGE_BYTES` | `4096` | Largest WebSocket frame |
+| `WS_IDLE_TIMEOUT_SEC` | `30` | Idle timeout of a WebSocket that is not queued, in a team or room, or holding a match; also the time allowed to authenticate |
+| `WS_ALLOWED_ORIGINS` | `*` | Comma-separated allowed origins, or `*` |
+| `CUSTOM_MATCH_START_TIMEOUT_SEC` | `600` | A room that has not started a match within this time is disbanded. `0` means no limit |
+| `TEAM_MATCH_SEARCH_TIMEOUT_SEC` | `600` | A team that has not searched within this time is disbanded. `0` means no limit |
+| `MATCH_RETURN_TIMEOUT_SEC` | `60` | After a match, members who have not returned within this time are removed. `0` means no limit |
+| `TRUST_PROXY_HEADERS` | `false` | `true`: take the client IP from `X-Forwarded-For`. Only behind a trusted reverse proxy |
 
 ### Admin
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `ADMIN_WEB_BIND` | `127.0.0.1` | Địa chỉ bind trên host cho giao diện và API Admin. Giữ trên localhost và đặt reverse proxy có TLS hoặc VPN phía trước |
-| `ADMIN_WEB_PORT` | `8081` | Cổng host dùng chung cho giao diện và API Admin |
-| `ADMIN_INTERNAL_PORT` | `8082` | Cổng mà service `admin` lắng nghe trong container, dùng chung cho giao diện và API |
-| `ADMIN_WEB_DIR` | Trống khi chạy Go trực tiếp | Thư mục chứa bản build React, ví dụ `internal/admin/web/dist`. Image Docker đặt sẵn `/app/admin-ui` |
-| `ADMIN_API_ADVERTISED_URL` | địa chỉ đang mở trang Admin | Địa chỉ HTTP(S) mà Game Logic Server có thể truy cập, gồm giao thức, hostname và cổng nếu cần. Tab **Registration Keys** dùng giá trị này để tạo năm URL sao chép |
-| `ADMIN_INIT_USER` | `admin` | Tên đăng nhập của tài khoản root đầu tiên |
-| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Mật khẩu của tài khoản root đầu tiên, tối thiểu 8 ký tự |
-| `ADMIN_SESSION_TTL_MIN` | `720` | Thời hạn phiên đăng nhập Admin, tính bằng phút. Được gia hạn khi sử dụng |
-| `ADMIN_COOKIE_SECURE` | `false` | Đặt `true` khi trang Admin chạy qua HTTPS |
-| `ADMIN_LOGIN_MAX_FAILURES` | `5` | Số lần đăng nhập sai tối đa trong khoảng `ADMIN_LOGIN_WINDOW_SEC` |
-| `ADMIN_LOGIN_WINDOW_SEC` | `900` | Khoảng thời gian tính số lần đăng nhập sai, tính bằng giây |
+| `ADMIN_WEB_BIND` | `127.0.0.1` | Host bind address for the Admin page and API. Keep on localhost behind a TLS reverse proxy or VPN |
+| `ADMIN_WEB_PORT` | `8081` | Host port for the Admin page and API |
+| `ADMIN_INTERNAL_PORT` | `8082` | Port the `admin` service listens on in the container |
+| `ADMIN_WEB_DIR` | empty when running Go directly | Directory with the React build, e.g. `internal/admin/web/dist`. The Docker image sets `/app/admin-ui` |
+| `ADMIN_API_ADVERTISED_URL` | the address the Admin page is opened on | HTTP(S) address Game Logic Servers can reach. The **Registration Keys** tab builds the five copyable URLs from it |
+| `ADMIN_INIT_USER` | `admin` | Username of the first root account |
+| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Password of the first root account, at least 8 characters |
+| `ADMIN_SESSION_TTL_MIN` | `720` | Admin session lifetime in minutes, extended while in use |
+| `ADMIN_COOKIE_SECURE` | `false` | Set `true` when the Admin page is served over HTTPS |
+| `ADMIN_LOGIN_MAX_FAILURES` | `5` | Failed sign-ins allowed within `ADMIN_LOGIN_WINDOW_SEC` |
+| `ADMIN_LOGIN_WINDOW_SEC` | `900` | Window for counting failed sign-ins, in seconds |
 
-Tài khoản root đầu tiên chỉ được tạo khi chưa có tài khoản Admin nào. Đổi `ADMIN_INIT_PASSWORD` sau đó không thay đổi mật khẩu đã lưu.
+The first root account is created only when no Admin account exists. Changing `ADMIN_INIT_PASSWORD` later does not change the stored password.
 
-Có thể để trống `ADMIN_API_ADVERTISED_URL` khi build image và khởi động Admin lần đầu. Trang Admin sẽ tạo các URL API dựa trên địa chỉ đang mở trong trình duyệt. Nếu Game Logic Server cần dùng địa chỉ khác, điền địa chỉ đó vào `.env` rồi chạy `docker compose up -d admin` để áp dụng. Khi chạy Go trực tiếp, đặt biến trong môi trường của tiến trình `admin` trước khi khởi động lại.
+`ADMIN_API_ADVERTISED_URL` may be empty on first start; the Admin page then builds URLs from the browser's address. If Game Logic Servers need a different address, set it in `.env` and run `docker compose up -d admin`. When running Go directly, set it in the `admin` process environment before restarting.
 
 ### Game Logic Server
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `HEALTHCHECK_TIMEOUT_MS` | `1500` | Thời gian chờ khi gọi `GET <health_url>`, tính bằng mili giây |
-| `ACCEPT_TIMEOUT_MS` | `3000` | Thời gian chờ khi gọi `POST <accept_url>`, tính bằng mili giây |
-| `SERVER_COOLDOWN_SEC` | `20` | Thời gian cooldown sau khi máy chủ lỗi, tính bằng giây. Khuyến nghị 15–30 |
-| `NO_SERVER_REQUEUE_GRACE_SEC` | `15` | Thời gian chờ cấp phòng trước khi Game Client nhận `NO_SERVER_AVAILABLE`, tính bằng giây |
-| `REGISTRATION_ALLOWED_CONTROL_CIDRS` | rỗng | Danh sách CIDR được phép cho host của `health_url` và `accept_url`, cách nhau bởi dấu phẩy, ví dụ `10.0.0.0/8,172.16.0.0/12`. Để trống nghĩa là cho phép mọi địa chỉ, chỉ nên dùng trong mạng tin cậy |
-| `REGISTRATION_RATE_LIMIT_IP_PER_MIN` | `30` | Số request tự đăng ký và hủy đăng ký tối đa mỗi phút từ một IP |
+| `HEALTHCHECK_TIMEOUT_MS` | `1500` | Timeout for health, verify, control and config calls, in milliseconds |
+| `ACCEPT_TIMEOUT_MS` | `3000` | Timeout for `POST <accept_url>`, in milliseconds |
+| `SERVER_COOLDOWN_SEC` | `20` | Cooldown after a server answers Accept with an error, in seconds. 15–30 recommended |
+| `NO_SERVER_REQUEUE_GRACE_SEC` | `15` | Seconds to wait for a server before the client gets `NO_SERVER_AVAILABLE` |
+| `REGISTRATION_ALLOWED_CONTROL_CIDRS` | empty | Comma-separated CIDRs allowed for the hosts of the server URLs, e.g. `10.0.0.0/8,172.16.0.0/12`. Empty allows any address; use only on trusted networks |
+| `REGISTRATION_RATE_LIMIT_IP_PER_MIN` | `30` | Register, online, offline and deregister requests per minute per IP |
 
 ### director
 
-| Biến | Mặc định | Mô tả |
+| Variable | Default | Description |
 |---|---|---|
-| `DIRECTOR_INTERVAL_MS` | `1000` | Chu kỳ chạy ghép trận, tính bằng mili giây |
+| `DIRECTOR_INTERVAL_MS` | `1000` | Matchmaking cycle interval in milliseconds |
 
-## Ràng buộc giữa các biến
+## Constraints between variables
 
-- `OM_CACHE_TICKET_TTL_MS` phải lớn hơn hoặc bằng `TICKET_STATE_TTL_SEC * 1000`. `frontend` đặt thời điểm hết hạn của ticket trên `om-core` bằng hiện tại cộng `TICKET_STATE_TTL_SEC`. `om-core` từ chối tạo ticket nếu thời điểm hết hạn vượt quá giới hạn `OM_CACHE_TICKET_TTL_MS`.
-- Cấu hình mode phải có `algorithm` và `algorithm_config`. Chuẩn bị cấu hình mode mới trước khi chuyển phiên bản. Mode cũ sẽ không được đưa vào hàng đợi.
-- `REDIS_DB` phải là `0`.
-- Khi `AUTH_MODE=enabled`, đặt `USER_SERVICE_URL` và `USER_SERVICE_SECRET` trên frontend. Xem [hợp đồng HTTP và JSON của User Service](../game-client/user-service.md).
-- `ADMIN_INIT_PASSWORD` phải dài tối thiểu 8 ký tự.
-- Trong `.env.example`, chú thích của `USER_SERVICE_SECRET` và `REGISTRATION_ALLOWED_CONTROL_CIDRS` nằm ở dòng phía trên. Nếu đặt chú thích cùng dòng với giá trị để trống, Docker Compose giữ lại chú thích như một phần của giá trị.
+- `OM_CACHE_TICKET_TTL_MS` must be at least `TICKET_STATE_TTL_SEC * 1000`. `frontend` sets each ticket's expiry on `om-core` to now plus `TICKET_STATE_TTL_SEC`; `om-core` rejects expiry beyond `OM_CACHE_TICKET_TTL_MS`.
+- Mode configuration needs `algorithm` and `algorithm_config`. Prepare new mode configuration before switching versions; old modes are not queued.
+- `REDIS_DB` must be `0`.
+- With `AUTH_MODE=enabled`, set `USER_SERVICE_URL` and `USER_SERVICE_SECRET`. See the [User Service contract](../user-service.md).
+- `ADMIN_INIT_PASSWORD` must have at least 8 characters.
+- In `.env.example`, the comments for `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above. With an empty value, Docker Compose would keep a same-line comment as part of the value.

@@ -1,12 +1,12 @@
 # Kubernetes
 
-[← Mở rộng và triển khai nhiều máy](../scaling.md)
+[← Scaling and multi-host deployment](../scaling.md)
 
-Manifest mẫu để bắt đầu. PostgreSQL và Redis giả định chạy ngoài cụm (dịch vụ quản lý hoặc operator riêng). Redis phải cho kết nối không TLS và không ở chế độ Cluster.
+Sample manifests to start from. PostgreSQL and Redis are assumed to run outside the cluster (managed services or their own operator). Redis must accept non-TLS connections and not run in Cluster mode.
 
-## Build image
+## Build images
 
-Repo chưa phát hành image. Build và đẩy lên registry của bạn:
+No images are published. Build and push them to your registry:
 
 ```bash
 for svc in frontend admin mmf director; do
@@ -15,11 +15,11 @@ for svc in frontend admin mmf director; do
 done
 ```
 
-## Lưu ý bắt buộc
+## Required setting
 
-Đặt `enableServiceLinks: false` trên mọi Pod của ứng dụng. Mặc định Kubernetes tạo biến môi trường từ tên Service (ví dụ Service tên `frontend` sinh ra `FRONTEND_PORT=tcp://...`), có thể trùng tên với biến cấu hình của ứng dụng.
+Set `enableServiceLinks: false` on every application Pod. By default Kubernetes creates environment variables from Service names (a Service named `frontend` yields `FRONTEND_PORT=tcp://...`), which can collide with application settings.
 
-## Namespace, ConfigMap và Secret
+## Namespace, ConfigMap and Secret
 
 ```yaml
 apiVersion: v1
@@ -58,7 +58,7 @@ stringData:
   ADMIN_INIT_PASSWORD: "change_me_admin"
 ```
 
-Không commit Secret thật vào Git. Các biến khác trong [Biến môi trường](../configuration/environment.md) thêm vào ConfigMap khi cần khác giá trị mặc định.
+Never commit real Secrets to Git. Add other [environment variables](../configuration/environment.md) to the ConfigMap when you need non-default values.
 
 ## frontend
 
@@ -117,7 +117,7 @@ spec:
     matchLabels: { app: frontend }
 ```
 
-Giá trị `resources` là điểm bắt đầu, chỉnh theo kết quả kiểm thử tải. HPA theo CPU không phản ánh số kết nối; khi giảm số Pod, người chơi trên Pod bị xóa mất lượt tìm trận, nên đặt `scaleDown` chậm.
+The `resources` values are a starting point; adjust them from load tests. CPU-based HPA does not reflect connection count, and scaling down drops the searches of players on the removed Pod, so make `scaleDown` slow.
 
 ## director, mmf, om-core
 
@@ -128,7 +128,7 @@ metadata:
   name: director
   namespace: matchmaking
 spec:
-  replicas: 2   # một hoạt động, một dự phòng
+  replicas: 2   # one active, one standby
   selector:
     matchLabels: { app: director }
   template:
@@ -195,7 +195,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate   # tránh hai om-core chạy song song khi cập nhật
+    type: Recreate   # avoid two om-core instances during an update
   selector:
     matchLabels: { app: om-core }
   template:
@@ -205,7 +205,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: om-core
-          # Ghim theo digest khi chạy production
+          # Pin by digest in production
           image: us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest
           env:
             - { name: OM_GRPC_PORT, value: "50581" }
@@ -237,7 +237,7 @@ spec:
     - port: 50581
 ```
 
-Một `om-core` là điểm chết đơn: khi Pod khởi động lại, tìm trận tạm gián đoạn. Xem [lý do chưa khuyến nghị nhân bản](architecture.md#mmf-và-om-core).
+A single `om-core` is a single point of failure: matchmaking pauses while the Pod restarts. See [why replicating it is not yet recommended](architecture.md#mmf-and-om-core).
 
 ## admin
 
@@ -284,9 +284,9 @@ spec:
     - port: 8082
 ```
 
-Truy cập trang Admin qua VPN, Ingress nội bộ hoặc `kubectl port-forward -n matchmaking svc/admin 8081:8082`. Khi dùng `port-forward` qua HTTP, đặt `ADMIN_COOKIE_SECURE` thành `false`.
+Reach the Admin page through a VPN, an internal Ingress or `kubectl port-forward -n matchmaking svc/admin 8081:8082`. With `port-forward` over HTTP, set `ADMIN_COOKIE_SECURE` to `false`.
 
-## Ingress cho WebSocket
+## Ingress for the WebSocket
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -294,7 +294,7 @@ kind: Ingress
 metadata:
   name: frontend
   namespace: matchmaking
-  # Thêm annotation timeout WebSocket theo ingress controller của bạn
+  # Add your ingress controller's WebSocket timeout annotations
 spec:
   ingressClassName: your-ingress-class
   tls:
@@ -312,14 +312,14 @@ spec:
                 port: { number: 8080 }
 ```
 
-Kiểm tra hai điều theo tài liệu của ingress controller đang dùng:
+Check two things in your ingress controller's documentation:
 
-- Timeout cho kết nối im lặng phải dài hơn 20 giây (chu kỳ ping của `frontend`).
-- Controller phải **ghi đè** `X-Forwarded-For` bằng IP client, không nối thêm vào giá trị client gửi lên, vì `TRUST_PROXY_HEADERS=true` lấy phần tử đầu tiên. Nếu không bảo đảm được, đặt `false` và tắt giới hạn theo IP ở ứng dụng (`RATE_LIMIT_IP_PER_MIN=0`), giới hạn ở tầng ingress.
+- The idle connection timeout must be longer than 15 seconds (the `frontend` ping interval).
+- The controller must **overwrite** `X-Forwarded-For` with the client IP rather than append to the client's value, because `TRUST_PROXY_HEADERS=true` uses the first entry. If that cannot be guaranteed, set it to `false`, disable the application IP limit (`RATE_LIMIT_IP_PER_MIN=0`) and limit at the ingress.
 
 ## NetworkPolicy
 
-`om-core` và `mmf` không có xác thực, nên chỉ cho dịch vụ cần thiết gọi vào. Cần CNI hỗ trợ NetworkPolicy.
+`om-core` and `mmf` have no authentication, so allow only the services that need them. Requires a CNI with NetworkPolicy support.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -354,10 +354,10 @@ spec:
         - port: 50502
 ```
 
-## Thứ tự triển khai
+## Deployment order
 
 1. Namespace, ConfigMap, Secret.
-2. `admin`, đợi Ready để migration chạy xong.
+2. `admin`; wait until Ready so migrations finish.
 3. `om-core`, `mmf`.
 4. `director`, `frontend`.
 5. Ingress.
