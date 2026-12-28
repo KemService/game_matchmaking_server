@@ -581,6 +581,8 @@ func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessag
 		return
 	}
 	switch msg.Type {
+	case "list_games":
+		c.handleListGames()
 	case "list_solo_match_modes", "list_team_match_modes", "list_custom_match_modes":
 		c.handleListModes(msg)
 	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code", "team_match_return", "kick_team_match_member":

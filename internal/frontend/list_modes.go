@@ -2,6 +2,7 @@ package frontend
 
 import (
 	"bytes"
+	"context"
 	"time"
 
 	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
@@ -22,24 +23,8 @@ func (c *conn) handleListModes(msg ClientMessage) {
 	ctx, cancel := opContext()
 	defer cancel()
 	s := c.server
-	now := time.Now().Unix()
-	for _, limit := range []struct {
-		key string
-		max int
-	}{
-		{redisstore.KeyRateLimitWSIP(c.ip, now), s.opts.RateLimitIPPerMin},
-		{redisstore.KeyRateLimitWSUser(c.userID, now), s.opts.RateLimitUserPerMin},
-	} {
-		_, allowed, err := s.redis.RateLimit(ctx, limit.key, limit.max)
-		if err != nil {
-			s.logger.Error("list modes rate limit failed", "error", err.Error())
-			c.sendError(CodeInternalError, "internal server error")
-			return
-		}
-		if !allowed {
-			c.sendError(CodeRateLimited, "too many requests")
-			return
-		}
+	if !c.allowList(ctx) {
+		return
 	}
 	game, found := s.cache.Game(msg.GameID)
 	if !found {
@@ -71,6 +56,31 @@ func (c *conn) handleListModes(msg ClientMessage) {
 	if err := c.respond(responseMessage{Success: true, Data: map[string]any{"game_code": game.GameCode, "items": items}}); err != nil {
 		c.cancel()
 	}
+}
+
+// allowList áp rate limit theo IP và user cho các lệnh list; false là đã trả lỗi.
+func (c *conn) allowList(ctx context.Context) bool {
+	s := c.server
+	now := time.Now().Unix()
+	for _, limit := range []struct {
+		key string
+		max int
+	}{
+		{redisstore.KeyRateLimitWSIP(c.ip, now), s.opts.RateLimitIPPerMin},
+		{redisstore.KeyRateLimitWSUser(c.userID, now), s.opts.RateLimitUserPerMin},
+	} {
+		_, allowed, err := s.redis.RateLimit(ctx, limit.key, limit.max)
+		if err != nil {
+			s.logger.Error("list command rate limit failed", "error", err.Error())
+			c.sendError(CodeInternalError, "internal server error")
+			return false
+		}
+		if !allowed {
+			c.sendError(CodeRateLimited, "too many requests")
+			return false
+		}
+	}
+	return true
 }
 
 func soloModeItems(game configcache.Game) []modeItem {

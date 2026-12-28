@@ -33,6 +33,7 @@ const (
 // commandOpcodes ánh xạ opcode client sang tên lệnh.
 var commandOpcodes = map[byte]string{
 	0x32: "authenticate",
+	0x33: "list_games",
 
 	0x40: "find_solo_match",
 	0x41: "cancel_solo_match",
@@ -67,6 +68,7 @@ var commandOpcodes = map[byte]string{
 // commandFields là các trường được phép trong data của mỗi lệnh.
 var commandFields = map[string][]string{
 	"authenticate": {"access_token"},
+	"list_games":   {},
 
 	"find_solo_match":   {"game_code", "mode", "region", "user_data"},
 	"cancel_solo_match": {"ticket_id"},

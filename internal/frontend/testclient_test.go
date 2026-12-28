@@ -100,6 +100,8 @@ func readTestRaw(ctx context.Context, ws *websocket.Conn) ([]byte, error) {
 				switch response.Action {
 				case "AUTHENTICATE":
 					out["type"] = "authenticated"
+				case "LIST_GAMES":
+					out["type"] = "game_list"
 				case "LIST_CUSTOM_MATCHES":
 					out["type"] = "custom_match_list"
 				case "LIST_SOLO_MATCH_MODES", "LIST_TEAM_MATCH_MODES", "LIST_CUSTOM_MATCH_MODES":

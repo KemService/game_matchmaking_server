@@ -95,6 +95,12 @@ Rules, all enforced with `INVALID_REQUEST`:
 |---|---|---|
 | `0x32` | [`authenticate`](commands/authenticate.md) | Required first, once |
 
+### Games
+
+| Opcode | Command | Purpose |
+|---|---|---|
+| `0x33` | [`list_games`](commands/list_games.md) | List games |
+
 ### Solo Match
 
 | Opcode | Command | Purpose |
@@ -156,7 +162,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 | `success` | boolean | Whether the command was accepted |
 | `error_code` | string or null | [Error code](../../error-codes.md) on failure |
 | `error_message` | string or null | Human-readable text on failure |
-| `data` | object or null | Only [`authenticate`](commands/authenticate.md), [`list_custom_matches`](commands/list_custom_matches.md) and the `list_*_modes` commands return data |
+| `data` | object or null | Only [`authenticate`](commands/authenticate.md), [`list_games`](commands/list_games.md), [`list_custom_matches`](commands/list_custom_matches.md) and the `list_*_modes` commands return data |
 
 A protocol error:
 
