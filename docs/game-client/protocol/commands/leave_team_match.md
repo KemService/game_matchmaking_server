@@ -10,7 +10,7 @@ Leave your team.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
 

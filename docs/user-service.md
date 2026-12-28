@@ -27,7 +27,7 @@ All six and the secret are required on `frontend` and `admin`. Each URL must be 
 
 The **User Service** page of the Admin site lists the configured URLs and checks the health URL on request.
 
-The game's `game_code` is configured on the Admin page. It is unique and lower case, and Game Clients send the same code, so the User Service must use it exactly. It is sent to the status and data endpoints, never to authentication.
+The game's `game_code` is configured on the Admin page. It is unique and lower case, and the User Service always receives it in lower case, whatever case the Game Client sends, so it must use that form. It is sent to the status and data endpoints, never to authentication.
 
 Redirects are not followed. Every response must contain `success`, `error_code`, `error_message` and `data`; on success the two error fields are empty strings.
 

@@ -10,7 +10,7 @@ Remove a human player from the room.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `custom_match_id` | string | Yes | ID of the room you are in |
 | `member_id` | string | Yes | `member_id` from the latest room or team update |
 

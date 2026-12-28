@@ -10,7 +10,7 @@ Join a public room by ID, or any room by invite code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `custom_match_id` | string | Exactly one of these two | A public room's ID from the list |
 | `invite_code` | string | Exactly one of these two | [Room invite code](../../invite-codes.md), starts with `C` |
 | `user_data` | object | No | Auth disabled only |

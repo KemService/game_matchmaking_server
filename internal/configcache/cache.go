@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -238,7 +239,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 	}
 	codes := make(map[string]string, len(gameMap))
 	for id, g := range gameMap {
-		codes[g.GameCode] = id
+		codes[strings.ToLower(g.GameCode)] = id
 	}
 	serverMap := make(map[string]redisstore.ServerConfig, len(redisServers))
 	for _, s := range redisServers {
@@ -281,10 +282,10 @@ func (c *Cache) Game(gameID string) (Game, bool) {
 	return g, true
 }
 
-// GameByCode trả về game theo game_code, so khớp chính xác (phân biệt hoa thường).
+// GameByCode trả về game theo game_code, không phân biệt hoa thường.
 func (c *Cache) GameByCode(code string) (Game, bool) {
 	c.mu.RLock()
-	id, ok := c.codes[code]
+	id, ok := c.codes[strings.ToLower(code)]
 	c.mu.RUnlock()
 	if !ok {
 		return Game{}, false

@@ -10,7 +10,7 @@ Replace the invite code; the old one stops working at once.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `custom_match_id` | string | Yes | ID of the room you are in |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.

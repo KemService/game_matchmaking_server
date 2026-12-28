@@ -10,7 +10,7 @@ List public rooms that are waiting for players.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `page` | integer | No | From 1, default 1, at most 1000000 |
 | `page_size` | integer | No | From 1 to 100, default 20 |
 

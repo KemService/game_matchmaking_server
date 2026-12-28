@@ -620,7 +620,8 @@ func (c *conn) resolveGame(msg *ClientMessage, fields map[string]json.RawMessage
 		c.sendError(CodeGameNotFound, "game not found")
 		return false
 	}
-	msg.GameID = game.GameID
+	// Từ đây dùng mã đã lưu, để response không lặp lại cách viết hoa của client.
+	msg.GameID, msg.GameCode = game.GameID, game.GameCode
 	return true
 }
 

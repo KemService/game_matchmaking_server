@@ -10,7 +10,7 @@ Put the player in the matchmaking queue.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Solo Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` (`ap-southeast`). Format `^[a-z0-9][a-z0-9-]{0,63}$` |
 | `user_data` | object | When auth is disabled | Matchmaking data, for example `{"mmr":1200}`. Ignored when auth is enabled |

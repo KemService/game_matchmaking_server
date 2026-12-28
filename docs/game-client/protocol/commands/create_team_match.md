@@ -10,7 +10,7 @@ Create a team and become its leader.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Team Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` |
 | `user_data` | object | No | Auth disabled only, for example `{"mmr":1200}` |

@@ -125,6 +125,13 @@ func TestListModes(t *testing.T) {
 	}
 
 	listAll()
+	// game_code không phân biệt hoa thường; response luôn trả mã đã lưu.
+	for command, kind := range map[string]string{"list_solo_match_modes": "mode_list", "list_custom_matches": "custom_match_list"} {
+		send(map[string]any{"type": command, "game_code": "ChEsS"})
+		if body := receive(kind); body["game_code"] != "chess" {
+			t.Fatalf("%s: got game_code %v", command, body["game_code"])
+		}
+	}
 	for _, command := range []string{"list_solo_match_modes", "list_team_match_modes", "list_custom_match_modes"} {
 		list(command, "empty")
 	}
@@ -137,7 +144,6 @@ func TestListModes(t *testing.T) {
 		{map[string]any{"game_code": " "}, CodeInvalidRequest},
 		{map[string]any{"game_code": 1}, CodeInvalidRequest},
 		{map[string]any{"game_code": "chess", "mode": "five"}, CodeInvalidRequest},
-		{map[string]any{"game_code": "Chess"}, CodeGameNotFound},
 		{map[string]any{"game_code": "game"}, CodeGameNotFound},
 		{map[string]any{"game_id": "game"}, CodeInvalidRequest},
 	} {

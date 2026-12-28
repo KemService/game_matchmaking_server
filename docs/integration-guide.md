@@ -86,7 +86,7 @@ On success `error_code` is an empty string. On failure `success` is `false` and 
 
 | ID | Example |
 |---|---|
-| `game_code` (Game Client) | `chess` (lower case, unique) |
+| `game_code` (Game Client) | `chess` (unique, any letter case) |
 | `game_id` (Game Logic Server, Admin) | `game_01jfg8v2q3k4m5n6p7r8s9t0vw` |
 | `user_id` with auth disabled | `anon_01jfg8v2q3k4m5n6p7r8s9t0vw` (new for each connection) |
 | `ticket_id` | `tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW` |

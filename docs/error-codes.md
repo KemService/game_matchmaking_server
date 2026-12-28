@@ -47,7 +47,7 @@ These can be returned by any command.
 | `INVALID_TOKEN` | The User Service rejected the access token, or the sign-in session has ended | Sign in or refresh with your account system, then reconnect | Closed with `1008` |
 | `USER_BANNED` | The User Service reports a banned account | Show the message; do not reconnect | Closed with `1008` |
 | `ACCOUNT_ARCHIVED` | The account was deleted or is waiting for deletion | Do not reconnect with this account | Closed with `1008` |
-| `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match is case-sensitive and codes are lower case | Check the game code on the Admin page | Stays open |
+| `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match ignores letter case | Check the game code on the Admin page | Stays open |
 | `RATE_LIMITED` | Too many requests from the IP address (`RATE_LIMIT_IP_PER_MIN`, default 60) or from the player (`RATE_LIMIT_USER_PER_MIN`, default 10) | Back off for a minute | Stays open |
 | `INTERNAL_ERROR` | User Service, Open Match, Redis or another internal failure | Retry with backoff | Stays open |
 
@@ -140,7 +140,7 @@ Returned to a Game Logic Server by `/api/internal/servers/*`. Body:
 | 404 | `GAME_NOT_FOUND` | register | The key's game no longer exists |
 | 404 | `NOT_FOUND` | any | Wrong path or method |
 | 409 | `CONFLICT` | register | `health_url` or `accept_url` is already used by another server |
-| 429 | `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match is case-sensitive and codes are lower case | Check the game code on the Admin page | Stays open |
+| 429 | `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match ignores letter case | Check the game code on the Admin page | Stays open |
 | `RATE_LIMITED` | register, online, offline, deregister; match-end with a bad secret | Over `REGISTRATION_RATE_LIMIT_IP_PER_MIN` (default 30). Retry after a minute |
 | 500 | `INTERNAL_ERROR` | any | Retry with backoff |
 

@@ -10,7 +10,7 @@ Create a room and become its host.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Custom Match mode |
 | `public` | boolean | No | Default `false`. Public rooms appear in [`list_custom_matches`](list_custom_matches.md) |
 | `region` | string | No | Default `DEFAULT_REGION` |

@@ -10,7 +10,7 @@ Join a team with its invite code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
 | `invite_code` | string | Yes | [Team invite code](../../invite-codes.md), starts with `T`; case-insensitive |
 | `user_data` | object | No | Auth disabled only |
 
