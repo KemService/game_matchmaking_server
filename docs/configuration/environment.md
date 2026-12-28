@@ -16,13 +16,15 @@ Keep `.env` out of Git. After changing variables, run `docker compose up -d` to 
 
 The defaults below are those of `.env.example` and `docker-compose.yml`.
 
-### Must change before running
+### Must set before running
 
-| Variable | Sample value | Description |
-|---|---|---|
-| `POSTGRES_PASSWORD` | `change_me_postgres_password` | PostgreSQL password |
-| `REDIS_PASSWORD` | `change_me_redis_password` | Redis password. Redis uses `requirepass` because `om-core` always sends a password |
-| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | First root account password, at least 8 characters |
+These are empty in `.env.example`. Docker Compose refuses to run until they are set.
+
+| Variable | Description |
+|---|---|
+| `POSTGRES_PASSWORD` | PostgreSQL password. It is placed in `DATABASE_URL`: use letters and digits, or percent-encode other characters |
+| `REDIS_PASSWORD` | Redis password. Redis uses `requirepass` because `om-core` always sends a password |
+| `ADMIN_INIT_PASSWORD` | First root account password, at least 8 characters |
 
 ### General
 
@@ -38,7 +40,7 @@ The defaults below are those of `.env.example` and `docker-compose.yml`.
 |---|---|---|
 | `POSTGRES_DB` | `matchmaking` | Database name |
 | `POSTGRES_USER` | `mm_user` | Database user |
-| `POSTGRES_PASSWORD` | `change_me_postgres_password` | Database password |
+| `POSTGRES_PASSWORD` | none, required | Database password |
 
 `docker-compose.yml` builds `DATABASE_URL` for the Go services from these three, as `postgres://<user>:<password>@postgres:5432/<database>?sslmode=disable`.
 
@@ -47,14 +49,14 @@ The defaults below are those of `.env.example` and `docker-compose.yml`.
 | Variable | Default | Description |
 |---|---|---|
 | `REDIS_USERNAME` | `default` | Redis user |
-| `REDIS_PASSWORD` | `change_me_redis_password` | Redis password |
+| `REDIS_PASSWORD` | none, required | Redis password |
 | `REDIS_DB` | `0` | Must be `0`; Redis is shared with `om-core` |
 
 ### Open Match 2
 
 | Variable | Default | Description |
 |---|---|---|
-| `OM_CORE_IMAGE` | `us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest` | `om-core` image. Pin a tag or digest in production |
+| `OM_CORE_IMAGE` | `us-docker.pkg.dev/open-match-public-images/open-match2/om-core@sha256:57003077dae638801826138332f5793364fe13995de78b4475c8951e17e37e54` | `om-core` image, pinned by digest because upstream publishes only the `latest` tag |
 | `OM_CACHE_TICKET_TTL_MS` | `3600000` | Longest ticket lifetime `om-core` accepts, in milliseconds |
 
 ### frontend
@@ -62,7 +64,7 @@ The defaults below are those of `.env.example` and `docker-compose.yml`.
 | Variable | Default | Description |
 |---|---|---|
 | `FRONTEND_PORT` | `8080` | `frontend` port published on the host |
-| `AUTH_MODE` | `disabled` | `enabled`: verify players with the [User Service](../user-service.md). `disabled`: no verification, `user_data` comes from the Game Client |
+| `AUTH_MODE` | `disabled` | `enabled`: verify players with the [User Service](../user-service.md). `disabled`: no verification, `user_data` comes from the Game Client; for trying things out only |
 | `USER_SERVICE_SECRET` | empty | Bearer token for the User Service, required with auth; set on frontend and admin |
 | `USER_SERVICE_AUTHENTICATE_URL` | empty | Full URL to authenticate a player (`POST`), required with auth; set on frontend and admin |
 | `USER_SERVICE_STATUS_URL` | empty | Full URL to check one player (`POST`), required with auth; set on frontend and admin |
@@ -94,7 +96,7 @@ The defaults below are those of `.env.example` and `docker-compose.yml`.
 | `ADMIN_WEB_DIR` | empty when running Go directly | Directory with the React build, e.g. `internal/admin/web/dist`. The Docker image sets `/app/admin-ui` |
 | `ADMIN_API_ADVERTISED_URL` | the address the Admin page is opened on | HTTP(S) address Game Logic Servers can reach. The **Registration Keys** tab builds the five copyable URLs from it |
 | `ADMIN_INIT_USER` | `admin` | Username of the first root account |
-| `ADMIN_INIT_PASSWORD` | `change_me_admin_password` | Password of the first root account, at least 8 characters |
+| `ADMIN_INIT_PASSWORD` | none, required | Password of the first root account, at least 8 characters |
 | `ADMIN_SESSION_TTL_MIN` | `720` | Admin session lifetime in minutes, extended while in use |
 | `ADMIN_COOKIE_SECURE` | `false` | Set `true` when the Admin page is served over HTTPS |
 | `ADMIN_LOGIN_MAX_FAILURES` | `5` | Failed sign-ins allowed within `ADMIN_LOGIN_WINDOW_SEC` |
@@ -128,4 +130,4 @@ The first root account is created only when no Admin account exists. Changing `A
 - `REDIS_DB` must be `0`.
 - With `AUTH_MODE=enabled`, set the six `USER_SERVICE_*_URL` variables and `USER_SERVICE_SECRET`. See the [User Service contract](../user-service.md).
 - `ADMIN_INIT_PASSWORD` must have at least 8 characters.
-- In `.env.example`, the comments for `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above. With an empty value, Docker Compose would keep a same-line comment as part of the value.
+- In `.env.example`, the comments for the passwords, `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above. With an empty value, Docker Compose would keep a same-line comment as part of the value.

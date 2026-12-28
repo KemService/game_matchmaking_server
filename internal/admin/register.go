@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 func (a *API) registrationRateLimited(w http.ResponseWriter, r *http.Request) bool {

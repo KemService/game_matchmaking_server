@@ -6,10 +6,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
+	"github.com/KemService/game_matchmaking_server/internal/games"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/lobby"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/teammatch"
 )
 
 // Luồng phòng giống Custom Match: trưởng đội bắt đầu, mọi người ready, rồi mới

@@ -6,7 +6,7 @@
 
 PostgreSQL holds durable data. The schema is created by [`migrations/001_init.sql`](../../migrations/001_init.sql). `admin` runs migrations on start when `DB_MIGRATE_ON_START=true`, which is the default and set by Docker Compose.
 
-If your database applied `001_init` from before the Game Logic Server state schema was merged into it, initialise a new database for the current schema.
+During the beta, schema changes are made in `001_init.sql` itself. An existing database has already applied `001_init`, so it does not receive them: recreate it when the [changelog](../../CHANGELOG.md) says so. See [Upgrade](../getting-started/operations.md#upgrade).
 
 | Table | Content |
 |---|---|

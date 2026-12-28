@@ -12,6 +12,9 @@
 - **Không tự chế ngược đặc tả:** Không thêm cơ chế gia hạn/heartbeat định kỳ từ Game Logic Server.
 - **An toàn runtime (Go):** Mọi lời gọi mạng/DB/Redis phải có `context.Context` kèm timeout; không bỏ qua lỗi im lặng (`_ = ...`).
 
+## Phiên bản & schema
+- Chưa có bản chính thức (bản beta không tính; bản chính thức đầu tiên là `1.1.0`): đổi schema bằng cách sửa thẳng `migrations/001_init.sql`, không thêm file, và ghi thay đổi vào `CHANGELOG.md`. Từ `1.1.0` trở đi không sửa migration cũ, thêm file đánh số tiếp theo.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

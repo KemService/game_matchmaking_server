@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
 )
 
 const (

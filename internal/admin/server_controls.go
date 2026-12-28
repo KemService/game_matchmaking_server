@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/servers"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
 )
 
 func (a *API) handleLifecycle(action string) http.HandlerFunc {

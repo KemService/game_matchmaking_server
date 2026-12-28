@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/servers"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 type gameServerResponse struct {

@@ -5,15 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/teammatch"
 	"net/http"
 	"strings"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/games"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 type gameResponse struct {

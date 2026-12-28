@@ -17,12 +17,12 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/games"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/registry"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/teammatch"
 )
 
 type Team = matchmaking.Team

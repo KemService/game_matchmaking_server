@@ -5,9 +5,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/games"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 // modeItem là một mode trả cho client: mode_id để gửi lại server, display_name để hiển thị.

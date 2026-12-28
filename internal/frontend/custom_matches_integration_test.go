@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/director"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/director"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
 )

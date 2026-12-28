@@ -4,7 +4,7 @@
 
 ## Upgrading
 
-1. Read the changes in `migrations/`. Back up PostgreSQL.
+1. Read the [changelog](../../CHANGELOG.md): it says whether the database must be recreated. Back up PostgreSQL.
 2. Update `admin` first so migrations run.
 3. Update `mmf` and `director`.
 4. Update `frontend` one instance at a time.
@@ -63,7 +63,7 @@ PostgreSQL supports TLS through `sslmode` in `DATABASE_URL`.
 - [ ] `AUTH_MODE=enabled` if client data must not be trusted.
 - [ ] `REGISTRATION_ALLOWED_CONTROL_CIDRS` set on `admin`, `frontend` and `director`.
 - [ ] `ADMIN_COOKIE_SECURE=true` when Admin is served over HTTPS.
-- [ ] `OM_CORE_IMAGE` pinned to a tag or digest.
+- [ ] `OM_CORE_IMAGE` pinned by digest.
 - [ ] `maxclients`, `ulimit` and `max_connections` sized for expected load.
 - [ ] NTP runs on every host.
 - [ ] PostgreSQL restore rehearsed and each component's failure tried.

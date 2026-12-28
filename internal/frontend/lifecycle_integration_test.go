@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/director"
-	"github.com/KemNetServices/game_matchmaking_server/internal/openmatch"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
-	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/director"
+	"github.com/KemService/game_matchmaking_server/internal/openmatch"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/tickets"
 	"github.com/coder/websocket"
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 )

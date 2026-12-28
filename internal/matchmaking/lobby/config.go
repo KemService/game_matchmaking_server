@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"math"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
 )
 
 type Config struct {

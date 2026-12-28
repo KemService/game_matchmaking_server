@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/alicebob/miniredis/v2"
 )
 

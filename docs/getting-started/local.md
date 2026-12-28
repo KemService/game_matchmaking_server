@@ -23,12 +23,12 @@
    Copy-Item .env.example .env
    ```
 
-2. Edit `.env` and change:
+2. Edit `.env` and set:
 
-   - `POSTGRES_PASSWORD`
+   - `POSTGRES_PASSWORD`, letters and digits only because it is placed in a URL
    - `REDIS_PASSWORD`
    - `ADMIN_INIT_PASSWORD`, at least 8 characters
-   - With auth, the `USER_SERVICE_*_URL` variables and `USER_SERVICE_SECRET` for your User Service (see the [contract](../user-service.md#configuration)).
+   - To authenticate players, `AUTH_MODE=enabled` with the `USER_SERVICE_*_URL` variables and `USER_SERVICE_SECRET` for your User Service (see the [contract](../user-service.md#configuration)).
 
    Never commit `.env`.
 
@@ -56,7 +56,7 @@
    docker compose logs -f director
    ```
 
-`AUTH_MODE=disabled` by default, so you can test matchmaking without a User Service.
+`AUTH_MODE=disabled` by default, so you can test matchmaking without a User Service. In this mode players are not verified and `user_data` is whatever the client sends: do not expose it to real players.
 
 When upgrading from a Compose file with `admin-api` or `admin-web` containers, run `docker compose up -d --build --remove-orphans` to remove them and move the Admin port to `admin`.
 

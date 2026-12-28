@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
 )
 
 // maxHealthBytes giới hạn body đọc từ healthz của user_service.

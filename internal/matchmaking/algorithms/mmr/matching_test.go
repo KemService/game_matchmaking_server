@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
 )
 
 func TestWaitAndBotThresholds(t *testing.T) {

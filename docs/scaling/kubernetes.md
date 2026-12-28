@@ -53,9 +53,9 @@ metadata:
   namespace: matchmaking
 type: Opaque
 stringData:
-  REDIS_PASSWORD: "change_me"
-  DATABASE_URL: "postgres://mm_user:change_me@postgres.internal.example.com:5432/matchmaking?sslmode=require"
-  ADMIN_INIT_PASSWORD: "change_me_admin"
+  REDIS_PASSWORD: "<redis_password>"
+  DATABASE_URL: "postgres://mm_user:<postgres_password>@postgres.internal.example.com:5432/matchmaking?sslmode=require"
+  ADMIN_INIT_PASSWORD: "<admin_password>"
 ```
 
 Never commit real Secrets to Git. Add other [environment variables](../configuration/environment.md) to the ConfigMap when you need non-default values.
@@ -83,7 +83,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532 }
       containers:
         - name: frontend
-          image: registry.example.com/mm/frontend:1.0.0
+          image: registry.example.com/mm/frontend:1.0.0-beta
           envFrom:
             - configMapRef: { name: mm-config }
             - secretRef: { name: mm-secret }
@@ -140,7 +140,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532 }
       containers:
         - name: director
-          image: registry.example.com/mm/director:1.0.0
+          image: registry.example.com/mm/director:1.0.0-beta
           envFrom:
             - configMapRef: { name: mm-config }
             - secretRef: { name: mm-secret }
@@ -166,7 +166,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532 }
       containers:
         - name: mmf
-          image: registry.example.com/mm/mmf:1.0.0
+          image: registry.example.com/mm/mmf:1.0.0-beta
           envFrom:
             - configMapRef: { name: mm-config }
             - secretRef: { name: mm-secret }
@@ -206,7 +206,7 @@ spec:
       containers:
         - name: om-core
           # Pin by digest in production
-          image: us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest
+          image: us-docker.pkg.dev/open-match-public-images/open-match2/om-core@sha256:57003077dae638801826138332f5793364fe13995de78b4475c8951e17e37e54
           env:
             - { name: OM_GRPC_PORT, value: "50581" }
             - { name: OM_REDIS_WRITE_HOST, value: redis.internal.example.com }
@@ -259,7 +259,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65532 }
       containers:
         - name: admin
-          image: registry.example.com/mm/admin:1.0.0
+          image: registry.example.com/mm/admin:1.0.0-beta
           envFrom:
             - configMapRef: { name: mm-config }
             - secretRef: { name: mm-secret }

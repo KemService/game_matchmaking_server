@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/director"
-	"github.com/KemNetServices/game_matchmaking_server/internal/games"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/director"
+	"github.com/KemService/game_matchmaking_server/internal/games"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/redis/go-redis/v9"
 )
 

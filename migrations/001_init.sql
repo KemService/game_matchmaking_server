@@ -55,7 +55,7 @@ CREATE TRIGGER admin_users_sync_is_active_trg
 -- ---------------------------------------------------------------------------
 CREATE TABLE games (
     game_id      TEXT PRIMARY KEY,
-    game_code    TEXT NOT NULL,                  -- gửi tới user_service khi xác thực người chơi; không cần duy nhất
+    game_code    TEXT NOT NULL,                  -- gửi tới user_service và do Game Client gửi lên; chữ thường và duy nhất
     name         TEXT NOT NULL,
     description  TEXT NOT NULL DEFAULT '',
     status       TEXT NOT NULL DEFAULT 'enabled',
@@ -66,10 +66,12 @@ CREATE TABLE games (
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT games_game_id_format CHECK (game_id ~ '^[a-z0-9][a-z0-9_-]{1,63}$'),
     CONSTRAINT games_game_code_length CHECK (char_length(btrim(game_code)) BETWEEN 1 AND 255),
+    CONSTRAINT games_game_code_lowercase CHECK (game_code = lower(game_code)),
     CONSTRAINT games_name_length CHECK (char_length(name) BETWEEN 1 AND 100),
     CONSTRAINT games_status_check CHECK (status IN ('enabled', 'disabled')),
     CONSTRAINT games_modes_is_array CHECK (jsonb_typeof(modes_json) = 'array')
 );
+CREATE UNIQUE INDEX games_game_code_uq ON games (game_code);
 CREATE INDEX games_status_idx ON games (status);
 
 -- ---------------------------------------------------------------------------

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchfunction"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/matchfunction"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/config"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/config"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 // Run only against disposable PostgreSQL and Redis instances.

@@ -82,6 +82,7 @@ game_matchmaking_server/
 │   ├── 001_init.sql       # PostgreSQL schema
 │   └── embed.go           # Embeds migrations into the admin binary
 ├── docs/                  # Documentation
+├── CHANGELOG.md           # Changes in each version
 ├── .env.example           # Sample environment variables
 ├── Dockerfile             # Builds frontend, admin, mmf, director
 ├── docker-compose.yml

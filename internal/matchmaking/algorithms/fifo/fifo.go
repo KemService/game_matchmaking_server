@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
 )
 
 func (m matcher) Match(tickets []matchmaking.Ticket, params matchmaking.Params) []matchmaking.Match {

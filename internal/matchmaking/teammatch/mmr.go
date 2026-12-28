@@ -5,9 +5,9 @@ import (
 	"math"
 	"sort"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/lobby"
 )
 
 func bound(n float64) *float64 { return &n }

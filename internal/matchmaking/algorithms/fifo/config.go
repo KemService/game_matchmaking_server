@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/lobby"
 )
 
 const ID = "fifo"

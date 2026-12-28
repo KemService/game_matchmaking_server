@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/KemNetServices/game_matchmaking_server/migrations"
+	"github.com/KemService/game_matchmaking_server/migrations"
 )
 
 // migrationLockID là khóa advisory dùng chung cho mọi instance chạy migration.

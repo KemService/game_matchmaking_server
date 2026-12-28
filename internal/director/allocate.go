@@ -16,11 +16,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/servers"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 const (

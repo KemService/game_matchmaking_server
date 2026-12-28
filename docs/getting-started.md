@@ -16,3 +16,4 @@ Run Matchmaking Server and check its services.
 - [Architecture and containers](getting-started/architecture.md)
 - [Operation and deployment](getting-started/operations.md)
 - [Scaling and multi-host deployment](scaling.md)
+- [Development and testing](development.md)

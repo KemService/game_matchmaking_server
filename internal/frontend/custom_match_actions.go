@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/director"
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/director"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
 )
 
 func (c *conn) updateCustomMatch(ctx context.Context, msg ClientMessage, fields map[string]json.RawMessage, user string) error {

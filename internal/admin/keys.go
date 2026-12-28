@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/ids"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/ids"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
 )
 
 type registrationKeyResponse struct {

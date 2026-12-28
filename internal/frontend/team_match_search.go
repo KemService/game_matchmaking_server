@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/tickets"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/tickets"
 )
 
 func (a *activeTicket) tagTeam(args map[string]string) {

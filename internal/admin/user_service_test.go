@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/config"
+	"github.com/KemService/game_matchmaking_server/internal/config"
 )
 
 func TestCheckUserService(t *testing.T) {

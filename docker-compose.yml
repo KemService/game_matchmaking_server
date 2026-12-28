@@ -10,19 +10,19 @@ x-common-env: &common-env
   LOG_LEVEL: ${LOG_LEVEL:-info}
   REDIS_ADDR: redis:6379
   REDIS_USERNAME: ${REDIS_USERNAME:-default}
-  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
   REDIS_DB: ${REDIS_DB:-0}
-  DATABASE_URL: postgres://${POSTGRES_USER:-mm_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-matchmaking}?sslmode=disable
+  DATABASE_URL: postgres://${POSTGRES_USER:-mm_user}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-matchmaking}?sslmode=disable
   DEFAULT_REGION: ${DEFAULT_REGION:-ap-southeast}
   CONFIG_RESYNC_INTERVAL_SEC: ${CONFIG_RESYNC_INTERVAL_SEC:-30}
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-matchmaking}
       POSTGRES_USER: ${POSTGRES_USER:-mm_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./migrations:/docker-entrypoint-initdb.d:ro
@@ -35,9 +35,9 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.12-alpine
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     command: ['sh', '-c', 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
     volumes:
       - redis_store:/data
@@ -50,17 +50,17 @@ services:
     restart: unless-stopped
 
   om-core:
-    image: ${OM_CORE_IMAGE:-us-docker.pkg.dev/open-match-public-images/open-match2/om-core:latest}
+    image: ${OM_CORE_IMAGE:-us-docker.pkg.dev/open-match-public-images/open-match2/om-core@sha256:57003077dae638801826138332f5793364fe13995de78b4475c8951e17e37e54}
     environment:
       OM_GRPC_PORT: "50581"
       OM_REDIS_WRITE_HOST: redis
       OM_REDIS_WRITE_PORT: "6379"
       OM_REDIS_WRITE_USER: ${REDIS_USERNAME:-default}
-      OM_REDIS_WRITE_PASSWORD: ${REDIS_PASSWORD}
+      OM_REDIS_WRITE_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
       OM_REDIS_READ_HOST: redis
       OM_REDIS_READ_PORT: "6379"
       OM_REDIS_READ_USER: ${REDIS_USERNAME:-default}
-      OM_REDIS_READ_PASSWORD: ${REDIS_PASSWORD}
+      OM_REDIS_READ_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
       OM_OTEL_SIDECAR: "false"
       OM_CACHE_TICKET_TTL_MS: ${OM_CACHE_TICKET_TTL_MS:-3600000}
       OM_LOGGING_LEVEL: ${LOG_LEVEL:-info}
@@ -93,7 +93,7 @@ services:
       USER_SERVICE_MAX_RESPONSE_KB: ${USER_SERVICE_MAX_RESPONSE_KB:-2048}
       ADMIN_API_ADVERTISED_URL: ${ADMIN_API_ADVERTISED_URL:-}
       ADMIN_INIT_USER: ${ADMIN_INIT_USER:-admin}
-      ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD}
+      ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD:?set ADMIN_INIT_PASSWORD in .env}
       ADMIN_SESSION_TTL_MIN: ${ADMIN_SESSION_TTL_MIN:-720}
       ADMIN_COOKIE_SECURE: ${ADMIN_COOKIE_SECURE:-false}
       ADMIN_LOGIN_MAX_FAILURES: ${ADMIN_LOGIN_MAX_FAILURES:-5}

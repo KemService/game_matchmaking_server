@@ -46,6 +46,32 @@ docker compose ps
 
 Internal ports are not published. `docker compose ps` shows container health checks.
 
+## Upgrade
+
+1. Read the [changelog](../../CHANGELOG.md) for the new version. It says whether the database must be recreated.
+2. Back up PostgreSQL:
+
+   ```sh
+   docker compose exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" -f /tmp/matchmaking.dump'
+   docker compose cp postgres:/tmp/matchmaking.dump matchmaking.dump
+   ```
+
+3. Get the new source and compare `.env.example` with your `.env`:
+
+   ```sh
+   git fetch --tags
+   git checkout <tag>
+   ```
+
+4. Only if the changelog says to recreate the database: `docker compose down -v`. This deletes all PostgreSQL and Redis data, so games, Registration Keys and servers must be set up again.
+5. Start the new version:
+
+   ```sh
+   docker compose up -d --build --remove-orphans
+   ```
+
+With several hosts, see also [Scaling: upgrading](../scaling/operations.md#upgrading).
+
 ## Build
 
 Build and check the Go services:
@@ -54,6 +80,8 @@ Build and check the Go services:
 go build ./...
 go vet ./...
 ```
+
+To run the tests, see [Development](../development.md).
 
 Build the Admin page:
 
@@ -81,8 +109,8 @@ npm run build
 - `OM_CACHE_TICKET_TTL_MS` defaults to `3600000` (1 hour). `frontend` sets a ticket's `expiration_time` to now plus `TICKET_STATE_TTL_SEC` (900 seconds). `om-core` rejects `CreateTicket` beyond `now + OM_CACHE_TICKET_TTL_MS`, so this limit must be at least `TICKET_STATE_TTL_SEC * 1000`.
 - `director` sends the MMF address to `om-core` with a `host` like `http://mmf`. `om-core` parses it with `url.Parse("<host>:<port>")`; with plain `mmf`, `mmf` is read as the scheme and `om-core` reports `Failed to connect to MMF`. The `http://` form matches the Open Match 2 API examples and keeps gRPC without TLS.
 - `mmf` stops reading the request stream after `num_chunks` chunks. `om-core` does not close its sending side, so waiting for EOF would hang `InvokeMatchmakingFunctions` until timeout.
-- In `.env.example`, the comments for `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above: Docker Compose keeps a same-line comment when the value is empty, and `admin` would stop on an invalid CIDR.
-- `OM_CORE_IMAGE` defaults to `latest`. Pin a tag or digest in production.
+- In `.env.example`, the comments for the passwords, `USER_SERVICE_SECRET` and `REGISTRATION_ALLOWED_CONTROL_CIDRS` are on the line above: Docker Compose keeps a same-line comment when the value is empty, and `admin` would stop on an invalid CIDR.
+- `OM_CORE_IMAGE` is pinned by digest because upstream publishes only the `latest` tag.
 
 ## Multiple instances or hosts
 

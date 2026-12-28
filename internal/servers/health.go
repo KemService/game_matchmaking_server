@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
 )
 
 const maxHealthBody = 64 << 10

@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/registry"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/registry"
 	"io"
 	"log/slog"
 	"net"
@@ -18,12 +18,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
-	"github.com/KemNetServices/game_matchmaking_server/internal/config"
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/auth"
+	"github.com/KemService/game_matchmaking_server/internal/config"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/servers"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 const (

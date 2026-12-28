@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/lobby"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchmaking/teammatch"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/lobby"
+	"github.com/KemService/game_matchmaking_server/internal/matchmaking/teammatch"
 )
 
 type TeamMatchMode struct {

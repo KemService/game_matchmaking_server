@@ -14,13 +14,13 @@ import (
 	"github.com/googleforgames/open-match2/v2/pkg/pb"
 	"google.golang.org/grpc"
 
-	"github.com/KemNetServices/game_matchmaking_server/internal/config"
-	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
-	"github.com/KemNetServices/game_matchmaking_server/internal/httpx"
-	"github.com/KemNetServices/game_matchmaking_server/internal/logging"
-	"github.com/KemNetServices/game_matchmaking_server/internal/matchfunction"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/postgres"
-	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
+	"github.com/KemService/game_matchmaking_server/internal/config"
+	"github.com/KemService/game_matchmaking_server/internal/configcache"
+	"github.com/KemService/game_matchmaking_server/internal/httpx"
+	"github.com/KemService/game_matchmaking_server/internal/logging"
+	"github.com/KemService/game_matchmaking_server/internal/matchfunction"
+	"github.com/KemService/game_matchmaking_server/internal/storage/postgres"
+	"github.com/KemService/game_matchmaking_server/internal/storage/redisstore"
 )
 
 func main() {

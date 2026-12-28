@@ -2,7 +2,7 @@ package admin
 
 import (
 	"encoding/json"
-	"github.com/KemNetServices/game_matchmaking_server/internal/servers"
+	"github.com/KemService/game_matchmaking_server/internal/servers"
 	"io"
 	"net/http"
 	"net/http/httptest"
