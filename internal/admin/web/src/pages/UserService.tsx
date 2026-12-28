@@ -4,7 +4,7 @@ import { api, errorMessage } from '../api/client'
 import type { UserServiceConfig, UserServiceHealth } from '../api/types'
 import { CopyURL } from '../components/CopyURL'
 import { ErrorMessage, formatTime } from '../components/Feedback'
-import { Badge, Facts, Loading, Notice, PageHeader } from '../components/ui'
+import { Badge, Facts, Loading, Modal, Notice, PageHeader } from '../components/ui'
 
 export function UserService() {
   const [config, setConfig] = useState<UserServiceConfig>()
@@ -12,6 +12,7 @@ export function UserService() {
   const [health, setHealth] = useState<UserServiceHealth>()
   const [checkError, setCheckError] = useState('')
   const [checking, setChecking] = useState(false)
+  const [showResult, setShowResult] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -24,6 +25,7 @@ export function UserService() {
   }, [])
 
   async function check() {
+    setShowResult(true)
     setChecking(true)
     setCheckError('')
     setHealth(undefined)
@@ -44,20 +46,6 @@ export function UserService() {
         </button>
       </PageHeader>
       <ErrorMessage message={loadError} />
-      <ErrorMessage message={checkError} />
-      {health && (
-        <section className="panel section" aria-label="Health check result">
-          <Facts items={[
-            ['Status', <Badge tone={health.healthy ? 'ok' : 'bad'}>{health.healthy ? 'Healthy' : 'Unhealthy'}</Badge>],
-            ['HTTP status', health.status_code || '—'],
-            ['Latency', `${health.latency_ms} ms`],
-            ['Checked at', formatTime(health.checked_at)],
-          ]} />
-          {!health.healthy && (
-            <Notice tone="bad">{[health.error_code, health.error].filter(Boolean).join(': ')}</Notice>
-          )}
-        </section>
-      )}
       {!config ? !loadError && <Loading /> : (
         <>
           {!config.auth_enabled && (
@@ -83,6 +71,29 @@ export function UserService() {
             ))}
           </section>
         </>
+      )}
+      {showResult && (
+        <Modal title={<strong>Account Service status</strong>} onClose={() => setShowResult(false)}>
+          {checking && <p role="status">Checking…</p>}
+          <ErrorMessage message={checkError} />
+          {health && (
+            <>
+              <Facts items={[
+                ['Status', <Badge tone={health.healthy ? 'ok' : 'bad'}>{health.healthy ? 'Healthy' : 'Unhealthy'}</Badge>],
+                ['HTTP status', health.status_code || '—'],
+                ['Latency', `${health.latency_ms} ms`],
+                ['Checked at', formatTime(health.checked_at)],
+              ]} />
+              {!health.healthy && (
+                <Notice tone="bad">{[health.error_code, health.error].filter(Boolean).join(': ')}</Notice>
+              )}
+            </>
+          )}
+          <div className="actions actions-end">
+            <button type="button" className="button primary" disabled={checking} onClick={check}>Check again</button>
+            <button type="button" className="button" onClick={() => setShowResult(false)}>Close</button>
+          </div>
+        </Modal>
       )}
     </>
   )
