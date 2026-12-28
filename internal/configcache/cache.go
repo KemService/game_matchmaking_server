@@ -55,6 +55,7 @@ type Cache struct {
 
 	mu      sync.RWMutex
 	games   map[string]Game
+	codes   map[string]string // game_code -> game_id
 	servers map[string]redisstore.ServerConfig
 	version int64
 	loaded  bool
@@ -235,6 +236,10 @@ func (c *Cache) Reload(ctx context.Context) error {
 			UpdatedAt: g.UpdatedAt,
 		}
 	}
+	codes := make(map[string]string, len(gameMap))
+	for id, g := range gameMap {
+		codes[g.GameCode] = id
+	}
 	serverMap := make(map[string]redisstore.ServerConfig, len(redisServers))
 	for _, s := range redisServers {
 		serverMap[s.ServerID] = s
@@ -242,6 +247,7 @@ func (c *Cache) Reload(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.games = gameMap
+	c.codes = codes
 	c.servers = serverMap
 	c.version = version
 	c.loaded = true
@@ -273,6 +279,17 @@ func (c *Cache) Game(gameID string) (Game, bool) {
 	}
 	g.Modes = append([]games.Mode(nil), g.Modes...)
 	return g, true
+}
+
+// GameByCode trả về game theo game_code, so khớp chính xác (phân biệt hoa thường).
+func (c *Cache) GameByCode(code string) (Game, bool) {
+	c.mu.RLock()
+	id, ok := c.codes[code]
+	c.mu.RUnlock()
+	if !ok {
+		return Game{}, false
+	}
+	return c.Game(id)
 }
 
 // Games trả về toàn bộ game, sắp theo game_id.

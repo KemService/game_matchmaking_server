@@ -102,6 +102,8 @@ func readTestRaw(ctx context.Context, ws *websocket.Conn) ([]byte, error) {
 					out["type"] = "authenticated"
 				case "LIST_CUSTOM_MATCHES":
 					out["type"] = "custom_match_list"
+				case "LIST_SOLO_MATCH_MODES", "LIST_TEAM_MATCH_MODES", "LIST_CUSTOM_MATCH_MODES":
+					out["type"] = "mode_list"
 				default:
 					return nil, fmt.Errorf("unexpected response data for %s", strings.ToLower(response.Action))
 				}

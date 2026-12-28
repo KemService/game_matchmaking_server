@@ -79,4 +79,4 @@ Failure:
 
 ## Notes
 
-This command takes no `game_id`.
+This command takes no `game_code`.

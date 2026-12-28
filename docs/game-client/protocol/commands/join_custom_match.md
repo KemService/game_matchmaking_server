@@ -10,7 +10,7 @@ Join a public room by ID, or any room by invite code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `custom_match_id` | string | Exactly one of these two | A public room's ID from the list |
 | `invite_code` | string | Exactly one of these two | [Room invite code](../../invite-codes.md), starts with `C` |
 | `user_data` | object | No | Auth disabled only |
@@ -25,7 +25,7 @@ Frame `0x51 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "invite_code": "C00AK7M2"
   }
 }
@@ -66,7 +66,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",

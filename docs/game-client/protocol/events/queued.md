@@ -11,7 +11,7 @@
 | Field | Type | Description |
 |---|---|---|
 | `ticket_id` | string | Your ticket |
-| `game_id` | string | Game |
+| `game_code` | string | Game code |
 | `mode` | string | Queue mode. For a team, the linked Solo Match mode |
 | `region` | string | Queue region |
 | `max_wait_sec` | integer | Wait limit in seconds when queued; 0 means no limit. An operator can change it for waiting tickets |
@@ -25,7 +25,7 @@ Frame `0x60 00 00` followed by:
 {
   "data": {
     "ticket_id": "tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW",
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "duel",
     "region": "ap-southeast",
     "max_wait_sec": 60,

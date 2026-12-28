@@ -10,7 +10,7 @@ Remove a member from the team.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `member_id` | string | Yes | Another member's `member_id` |
 
 Any other field in `data` is rejected with `INVALID_REQUEST`.
@@ -23,7 +23,7 @@ Frame `0x4A 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "member_id": "usr_1002"
   }
 }
@@ -74,7 +74,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "waiting",

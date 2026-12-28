@@ -10,7 +10,7 @@
 
 | Field | Type | Description |
 |---|---|---|
-| `game_id` | string | Game |
+| `game_code` | string | Game code |
 | `mode` | string | Team Match mode |
 | `region` | string | Region |
 | `state` | string | `waiting`, `ready`, `searching` or `in_match` |
@@ -35,7 +35,7 @@ Waiting:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "waiting",
@@ -69,7 +69,7 @@ Ready check, as a member sees it:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "ready",
@@ -102,7 +102,7 @@ Search failed to start:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "waiting",

@@ -228,7 +228,7 @@ func (c *conn) teamMatchError(err error) {
 }
 
 func (c *conn) handleTeamMatch(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !fieldsAreStrings(fields, "game_id", "mode", "region", "invite_code", "ready_id", "member_id") || msg.GameID == "" || len(msg.GameID) > 128 {
+	if !fieldsAreStrings(fields, "mode", "region", "invite_code", "ready_id", "member_id") || msg.GameID == "" || len(msg.GameID) > 128 {
 		c.teamMatchError(teamMatchFailure(CodeInvalidRequest))
 		return
 	}

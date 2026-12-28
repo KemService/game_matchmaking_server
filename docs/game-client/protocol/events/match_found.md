@@ -13,7 +13,7 @@
 | `ticket_id` | string | Solo and Team Match only |
 | `custom_match_id` | string | Custom Match only |
 | `match_id` | string | The match |
-| `game_id` | string | Game |
+| `game_code` | string | Game code |
 | `mode` | string | Mode of the match |
 | `region` | string | Region |
 | `server_id` | string | Game Logic Server that accepted the match |
@@ -35,7 +35,7 @@ Solo Match or Team Match:
   "data": {
     "ticket_id": "tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW",
     "match_id": "m_01JFG8W0ABCDEF0123456789AB",
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "duel",
     "region": "ap-southeast",
     "server_id": "srv_01jfg8x1a2b3c4d5e6f7g8h9jk",
@@ -67,7 +67,7 @@ Custom Match:
   "data": {
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "match_id": "m_01JFG8W0ABCDEF0123456789AB",
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "duel",
     "region": "ap-southeast",
     "server_id": "srv_01jfg8x1a2b3c4d5e6f7g8h9jk",

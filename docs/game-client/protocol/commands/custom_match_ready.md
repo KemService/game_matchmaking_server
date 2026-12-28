@@ -10,7 +10,7 @@ Answer the ready check.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `custom_match_id` | string | Yes | ID of the room you are in |
 | `ready_id` | string | Yes | From `custom_match_updated` |
 | `ready` | boolean | Yes | `true` to accept, `false` to decline |
@@ -25,7 +25,7 @@ Frame `0x5A 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "ready_id": "m_01JFG8W7MNPQRSTVWXYZ012345",
     "ready": true
@@ -68,7 +68,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",
@@ -104,7 +104,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",

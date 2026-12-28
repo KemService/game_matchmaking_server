@@ -78,7 +78,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 		}
 	}()
 	authenticate(t, ctx, ws, "")
-	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"}}`, gameID))); err != nil {
+	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_code":%q,"mode":"duel","user_data":{"mmr":1500,"user_id":"forged"}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := readTestRaw(ctx, ws)
@@ -138,7 +138,7 @@ func TestSearchOutlivesTicketTTL(t *testing.T) {
 	if _, err := store.Get(ctx, queued.TicketID); !errors.Is(err, tickets.ErrNotFound) {
 		t.Fatalf("ticket still exists: %v", err)
 	}
-	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_id":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
+	if err := writeTestCommand(ctx, ws, []byte(fmt.Sprintf(`{"type":"find_solo_match","game_code":%q,"mode":"duel","user_data":{"mmr":1500}}`, gameID))); err != nil {
 		t.Fatal(err)
 	}
 	raw, err = readTestRaw(ctx, ws)

@@ -30,7 +30,8 @@ const (
 type ClientMessage struct {
 	Type        string
 	AccessToken string
-	GameID      string
+	GameCode    string // mã client gửi
+	GameID      string // id nội bộ, tra từ GameCode
 	Mode        string
 	Region      string
 	TicketID    string
@@ -85,7 +86,7 @@ func stringField(fields map[string]json.RawMessage, name string) (string, bool, 
 func newClientMessage(name string, fields map[string]json.RawMessage) ClientMessage {
 	msg := ClientMessage{Type: name}
 	msg.AccessToken, _, _ = stringField(fields, "access_token")
-	msg.GameID, _, _ = stringField(fields, "game_id")
+	msg.GameCode, _, _ = stringField(fields, "game_code")
 	msg.Mode, _, _ = stringField(fields, "mode")
 	msg.Region, _, _ = stringField(fields, "region")
 	var present bool

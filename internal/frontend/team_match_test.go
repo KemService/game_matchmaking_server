@@ -68,7 +68,7 @@ func TestTeamMatchAcrossFrontends(t *testing.T) {
 	}
 	send := func(ws *websocket.Conn, m map[string]any) {
 		t.Helper()
-		m["game_id"] = "game"
+		m["game_code"] = "game"
 		if err := writeTestCommand(ctx, ws, m); err != nil {
 			t.Fatal(err)
 		}

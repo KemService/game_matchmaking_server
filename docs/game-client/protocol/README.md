@@ -70,7 +70,7 @@ ws.onmessage = ({ data }) => {
 // With authentication enabled: send(0x32, { access_token: "<access_token>" })
 ws.onopen = () => send(0x32, {});
 // After the response to authenticate succeeds:
-// send(0x40, { game_id: "<game_id>", mode: "duel", user_data: { mmr: 1200 } });
+// send(0x40, { game_code: "<game_code>", mode: "duel", user_data: { mmr: 1200 } });
 ```
 
 ## Commands
@@ -78,7 +78,7 @@ ws.onopen = () => send(0x32, {});
 Payload:
 
 ```json
-{ "request_id": 1, "data": { "game_id": "<game_id>" } }
+{ "request_id": 1, "data": { "game_code": "<game_code>" } }
 ```
 
 Rules, all enforced with `INVALID_REQUEST`:
@@ -101,6 +101,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 |---|---|---|
 | `0x40` | [`find_solo_match`](commands/find_solo_match.md) | Enter the queue |
 | `0x41` | [`cancel_solo_match`](commands/cancel_solo_match.md) | Leave the queue |
+| `0x4B` | [`list_solo_match_modes`](commands/list_solo_match_modes.md) | List modes |
 
 ### Team Match
 
@@ -115,6 +116,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 | `0x48` | [`rotate_team_match_code`](commands/rotate_team_match_code.md) | New invite code |
 | `0x49` | [`team_match_return`](commands/team_match_return.md) | Back from a match |
 | `0x4A` | [`kick_team_match_member`](commands/kick_team_match_member.md) | Remove a member |
+| `0x4C` | [`list_team_match_modes`](commands/list_team_match_modes.md) | List modes |
 
 ### Custom Match
 
@@ -132,6 +134,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 | `0x59` | [`start_custom_match`](commands/start_custom_match.md) | Start the ready check |
 | `0x5A` | [`custom_match_ready`](commands/custom_match_ready.md) | Answer the ready check |
 | `0x5B` | [`custom_match_return`](commands/custom_match_return.md) | Back from a match |
+| `0x5C` | [`list_custom_match_modes`](commands/list_custom_match_modes.md) | List modes |
 
 ## Response (`0x06`)
 
@@ -153,7 +156,7 @@ Rules, all enforced with `INVALID_REQUEST`:
 | `success` | boolean | Whether the command was accepted |
 | `error_code` | string or null | [Error code](../../error-codes.md) on failure |
 | `error_message` | string or null | Human-readable text on failure |
-| `data` | object or null | Only [`authenticate`](commands/authenticate.md) and [`list_custom_matches`](commands/list_custom_matches.md) return data |
+| `data` | object or null | Only [`authenticate`](commands/authenticate.md), [`list_custom_matches`](commands/list_custom_matches.md) and the `list_*_modes` commands return data |
 
 A protocol error:
 

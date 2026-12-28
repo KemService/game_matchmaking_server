@@ -46,6 +46,8 @@ var commandOpcodes = map[byte]string{
 	0x48: "rotate_team_match_code",
 	0x49: "team_match_return",
 	0x4A: "kick_team_match_member",
+	0x4B: "list_solo_match_modes",
+	0x4C: "list_team_match_modes",
 
 	0x50: "create_custom_match",
 	0x51: "join_custom_match",
@@ -59,37 +61,42 @@ var commandOpcodes = map[byte]string{
 	0x59: "start_custom_match",
 	0x5A: "custom_match_ready",
 	0x5B: "custom_match_return",
+	0x5C: "list_custom_match_modes",
 }
 
 // commandFields là các trường được phép trong data của mỗi lệnh.
 var commandFields = map[string][]string{
 	"authenticate": {"access_token"},
 
-	"find_solo_match":   {"game_id", "mode", "region", "user_data"},
+	"find_solo_match":   {"game_code", "mode", "region", "user_data"},
 	"cancel_solo_match": {"ticket_id"},
 
-	"create_team_match":      {"game_id", "mode", "region", "user_data"},
-	"join_team_match":        {"game_id", "invite_code", "user_data"},
-	"leave_team_match":       {"game_id"},
-	"find_team_match":        {"game_id"},
-	"cancel_team_match":      {"game_id"},
-	"team_match_ready":       {"game_id", "ready_id", "ready"},
-	"rotate_team_match_code": {"game_id"},
-	"team_match_return":      {"game_id"},
-	"kick_team_match_member": {"game_id", "member_id"},
+	"list_solo_match_modes":   {"game_code"},
+	"list_team_match_modes":   {"game_code"},
+	"list_custom_match_modes": {"game_code"},
 
-	"create_custom_match":      {"game_id", "mode", "region", "public", "user_data"},
-	"join_custom_match":        {"game_id", "custom_match_id", "invite_code", "user_data"},
-	"list_custom_matches":      {"game_id", "page", "page_size"},
-	"leave_custom_match":       {"game_id", "custom_match_id"},
-	"kick_custom_match_member": {"game_id", "custom_match_id", "member_id"},
-	"rotate_custom_match_code": {"game_id", "custom_match_id"},
-	"change_custom_match_team": {"game_id", "custom_match_id", "team"},
-	"add_custom_match_bot":     {"game_id", "custom_match_id", "team"},
-	"remove_custom_match_bot":  {"game_id", "custom_match_id", "member_id"},
-	"start_custom_match":       {"game_id", "custom_match_id"},
-	"custom_match_ready":       {"game_id", "custom_match_id", "ready_id", "ready"},
-	"custom_match_return":      {"game_id", "custom_match_id"},
+	"create_team_match":      {"game_code", "mode", "region", "user_data"},
+	"join_team_match":        {"game_code", "invite_code", "user_data"},
+	"leave_team_match":       {"game_code"},
+	"find_team_match":        {"game_code"},
+	"cancel_team_match":      {"game_code"},
+	"team_match_ready":       {"game_code", "ready_id", "ready"},
+	"rotate_team_match_code": {"game_code"},
+	"team_match_return":      {"game_code"},
+	"kick_team_match_member": {"game_code", "member_id"},
+
+	"create_custom_match":      {"game_code", "mode", "region", "public", "user_data"},
+	"join_custom_match":        {"game_code", "custom_match_id", "invite_code", "user_data"},
+	"list_custom_matches":      {"game_code", "page", "page_size"},
+	"leave_custom_match":       {"game_code", "custom_match_id"},
+	"kick_custom_match_member": {"game_code", "custom_match_id", "member_id"},
+	"rotate_custom_match_code": {"game_code", "custom_match_id"},
+	"change_custom_match_team": {"game_code", "custom_match_id", "team"},
+	"add_custom_match_bot":     {"game_code", "custom_match_id", "team"},
+	"remove_custom_match_bot":  {"game_code", "custom_match_id", "member_id"},
+	"start_custom_match":       {"game_code", "custom_match_id"},
+	"custom_match_ready":       {"game_code", "custom_match_id", "ready_id", "ready"},
+	"custom_match_return":      {"game_code", "custom_match_id"},
 }
 
 // eventOpcodes ánh xạ tên sự kiện sang opcode server.

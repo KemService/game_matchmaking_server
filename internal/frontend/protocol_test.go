@@ -17,7 +17,7 @@ func TestDecodeCommand(t *testing.T) {
 		name, frame, code string
 		requestID         uint32
 	}{
-		{name: "ok", frame: find + `{"request_id":7,"extra":1,"data":{"game_id":"g"}}`, requestID: 7},
+		{name: "ok", frame: find + `{"request_id":7,"extra":1,"data":{"game_code":"g"}}`, requestID: 7},
 		{name: "short", frame: "\x40\x00", code: CodeInvalidFrame},
 		{name: "unknown opcode", frame: "\x99\x00\x00{}", code: CodeInvalidFrame},
 		{name: "peer id", frame: "\x40\x00\x01" + `{"request_id":7,"data":{}}`, code: CodeInvalidFrame, requestID: 7},

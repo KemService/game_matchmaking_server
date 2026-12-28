@@ -283,7 +283,7 @@ export function GameForm({
     if (errors.length > 0) return revealError(errors)
 
     const body: GameInput = {
-      game_code: gameCode.trim(),
+      game_code: gameCode.trim().toLowerCase(),
       name: name.trim(),
       description,
       status,
@@ -311,7 +311,8 @@ export function GameForm({
         </label>
         <label>
           Game code
-          <input value={gameCode} onChange={(e) => setGameCode(e.target.value)} maxLength={255} />
+          <input value={gameCode} onChange={(e) => setGameCode(e.target.value.toLowerCase())} maxLength={255} />
+          <small>Unique, stored in lower case. Game Clients and the User Service use this code.</small>
         </label>
         <label>
           Status

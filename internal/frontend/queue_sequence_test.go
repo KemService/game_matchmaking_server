@@ -62,7 +62,7 @@ func TestQueueSequenceOnAdmissionAndReplacement(t *testing.T) {
 			}
 		})
 		authenticate(t, ctx, ws, "")
-		if err := writeTestCommand(ctx, ws, map[string]any{"type": "find_solo_match", "game_id": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
+		if err := writeTestCommand(ctx, ws, map[string]any{"type": "find_solo_match", "game_code": "game", "mode": mode, "user_data": json.RawMessage("{}")}); err != nil {
 			t.Fatal(err)
 		}
 		var queued struct {

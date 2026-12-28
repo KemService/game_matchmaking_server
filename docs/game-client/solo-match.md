@@ -27,6 +27,7 @@ sequenceDiagram
 
 | Step | Page |
 |---|---|
+| Choose a mode | [`list_solo_match_modes`](protocol/commands/list_solo_match_modes.md) |
 | Start searching | [`find_solo_match`](protocol/commands/find_solo_match.md) |
 | Ticket queued | [`queued`](protocol/events/queued.md) |
 | Stop searching | [`cancel_solo_match`](protocol/commands/cancel_solo_match.md), [`canceled`](protocol/events/canceled.md) |

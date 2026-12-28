@@ -419,7 +419,7 @@ func (c *conn) subscribeCustomMatches(ctx context.Context) error {
 }
 
 func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMessage) {
-	if !fieldsAreStrings(fields, "game_id", "mode", "region", "custom_match_id", "invite_code", "member_id", "ready_id") ||
+	if !fieldsAreStrings(fields, "mode", "region", "custom_match_id", "invite_code", "member_id", "ready_id") ||
 		strings.TrimSpace(msg.GameID) == "" || len(msg.GameID) > 128 {
 		c.customMatchFailure(customMatchError("INVALID_REQUEST"))
 		return
@@ -464,7 +464,7 @@ func (c *conn) handleCustomMatch(msg ClientMessage, fields map[string]json.RawMe
 
 	switch msg.Type {
 	case "list_custom_matches":
-		err = c.listCustomMatches(ctx, msg.GameID, fields)
+		err = c.listCustomMatches(ctx, msg, fields)
 	case "create_custom_match", "join_custom_match":
 		err = c.enterCustomMatch(ctx, msg, fields, modes, user)
 	default:
@@ -505,7 +505,7 @@ func customMatchBool(fields map[string]json.RawMessage, name string, fallback bo
 	}
 }
 
-func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[string]json.RawMessage) error {
+func (c *conn) listCustomMatches(ctx context.Context, msg ClientMessage, fields map[string]json.RawMessage) error {
 	page, err := customMatchInt(fields, "page", 1)
 	if err != nil {
 		return err
@@ -514,7 +514,7 @@ func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[st
 	if err != nil || size > 100 || page > 1000000 {
 		return customMatchError("INVALID_REQUEST")
 	}
-	rooms, err := readCustomMatches(ctx, c.server.redis.Client(), game)
+	rooms, err := readCustomMatches(ctx, c.server.redis.Client(), msg.GameID)
 	if err != nil {
 		return err
 	}
@@ -534,7 +534,7 @@ func (c *conn) listCustomMatches(ctx context.Context, game string, fields map[st
 		}
 		total++
 	}
-	c.customMatchReply(map[string]any{"game_id": game, "page": page, "page_size": size, "total": total, "items": items})
+	c.customMatchReply(map[string]any{"game_code": msg.GameCode, "page": page, "page_size": size, "total": total, "items": items})
 	return nil
 }
 

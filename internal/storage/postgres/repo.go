@@ -737,6 +737,11 @@ func IsPrimaryKeyConflict(err error, table string) bool {
 	return errors.Is(err, ErrConflict) && strings.Contains(err.Error(), table+"_pkey")
 }
 
+// IsGameCodeConflict cho biết lỗi có phải do game_code đã thuộc về game khác hay không.
+func IsGameCodeConflict(err error) bool {
+	return errors.Is(err, ErrConflict) && strings.Contains(err.Error(), "games_game_code_uq")
+}
+
 // GetGameServer lấy máy chủ theo server_id.
 func (r *Repo) GetGameServer(ctx context.Context, serverID string) (*GameServer, error) {
 	ctx, cancel := withTimeout(ctx, defaultTimeout)

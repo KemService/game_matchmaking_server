@@ -39,6 +39,7 @@ sequenceDiagram
 
 | Command | Leader | Member |
 |---|---|---|
+| [`list_team_match_modes`](protocol/commands/list_team_match_modes.md) | Yes | Yes |
 | [`create_team_match`](protocol/commands/create_team_match.md) | Becomes leader | – |
 | [`join_team_match`](protocol/commands/join_team_match.md) | – | Yes |
 | [`find_team_match`](protocol/commands/find_team_match.md) | Yes | No |

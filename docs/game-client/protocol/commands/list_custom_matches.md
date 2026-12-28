@@ -10,7 +10,7 @@ List public rooms that are waiting for players.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `page` | integer | No | From 1, default 1, at most 1000000 |
 | `page_size` | integer | No | From 1 to 100, default 20 |
 
@@ -24,7 +24,7 @@ Frame `0x52 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "page": 1,
     "page_size": 20
   }
@@ -43,7 +43,7 @@ Success (`0x06`):
   "error_code": null,
   "error_message": null,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "page": 1,
     "page_size": 20,
     "total": 1,
@@ -82,11 +82,11 @@ None.
 | `error_code` | Cause |
 |---|---|
 | `CUSTOM_MATCH_DISABLED` | Game disabled or no Custom Match mode |
-| `GAME_NOT_FOUND` | Unknown `game_id` |
+| `GAME_NOT_FOUND` | Unknown `game_code` |
 | `TEAM_MATCH_BUSY` | You are in a team |
 
 `INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
 
 ## Notes
 
-This is the only command whose response carries `data`. `member_count` includes bots.
+`member_count` includes bots.

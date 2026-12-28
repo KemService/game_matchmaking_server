@@ -14,7 +14,7 @@ A code is 8 to 18 ASCII letters and digits. The first character tells you which 
 For a single "enter code" box: trim the input, check the characters, upper-case it, then choose the command by its first character.
 
 ```json
-{"request_id":3,"data":{"game_id":"<game_id>","invite_code":"C00AK7M2"}}
+{"request_id":3,"data":{"game_code":"<game_code>","invite_code":"C00AK7M2"}}
 ```
 
-The server accepts either case. Always send `game_id` with the code: codes are per game. A rotated code stops working at once, and old-format codes are no longer valid. Public rooms can also be joined by `custom_match_id`.
+The server accepts either case. Always send `game_code` with the invite code: codes are per game. A rotated code stops working at once, and old-format codes are no longer valid. Public rooms can also be joined by `custom_match_id`.

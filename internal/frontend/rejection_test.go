@@ -5,17 +5,31 @@ import (
 	"encoding/json"
 	"github.com/KemNetServices/game_matchmaking_server/internal/auth"
 	"github.com/KemNetServices/game_matchmaking_server/internal/config"
+	"github.com/KemNetServices/game_matchmaking_server/internal/configcache"
+	"github.com/KemNetServices/game_matchmaking_server/internal/storage/redisstore"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/coder/websocket"
 )
 
 func TestFindSoloMatchRejection(t *testing.T) {
-	server := NewServer(nil, nil, nil, nil, nil, Options{}, nil)
+	// Game "g" phải có thật để lệnh đi qua bước tra game_code tới bước kiểm tra field.
+	redis := miniredis.RunT(t)
+	store := redisstore.New(redisstore.Options{Addr: redis.Addr()})
+	defer store.Close()
+	if _, err := store.SetGameConfig(t.Context(), redisstore.GameConfig{GameID: "g", Status: "enabled", Modes: json.RawMessage(`[]`)}); err != nil {
+		t.Fatal(err)
+	}
+	cache := configcache.New(store, nil, time.Second, nil)
+	if err := cache.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(nil, nil, cache, nil, nil, Options{}, nil)
 	srv := httptest.NewServer(http.HandlerFunc(server.handleWS))
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -26,7 +40,7 @@ func TestFindSoloMatchRejection(t *testing.T) {
 	}
 	defer ws.CloseNow()
 	authenticate(t, ctx, ws, "")
-	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_id":"g","mode":2}`, `{"type":"find_solo_match","game_id":"g","mode":"m"}`} {
+	for _, req := range []string{`{"type":"find_solo_match"}`, `{"type":"find_solo_match","game_code":"g","mode":2}`, `{"type":"find_solo_match","game_code":"g","mode":"m"}`} {
 		if err := writeTestCommand(ctx, ws, []byte(req)); err != nil {
 			t.Fatal(err)
 		}

@@ -89,7 +89,8 @@ func (a *API) parseGameBody(w http.ResponseWriter, obj map[string]json.RawMessag
 		validationError(w, "game_code", "game_code is required")
 		return g, false
 	}
-	code = strings.TrimSpace(code)
+	// Lưu chữ thường; Game Client và user_service dùng đúng mã đã lưu.
+	code = strings.ToLower(strings.TrimSpace(code))
 	if !ok || runeLen(code) < 1 || runeLen(code) > 255 {
 		validationError(w, "game_code", "game_code must be a string with length between 1 and 255")
 		return g, false
@@ -216,6 +217,10 @@ func (a *API) handleListGames(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, listResponse{Items: out, Page: pageNum, PageSize: pageSize, Total: total})
 }
 
+func gameCodeConflict(w http.ResponseWriter) {
+	writeError(w, http.StatusConflict, "CONFLICT", "game_code already exists", nil)
+}
+
 func (a *API) handleCreateGame(w http.ResponseWriter, r *http.Request) {
 	obj, ok := decodeObject(w, r, "INVALID_JSON")
 	if !ok {
@@ -242,6 +247,10 @@ func (a *API) handleCreateGame(w http.ResponseWriter, r *http.Request) {
 		if postgres.IsPrimaryKeyConflict(err, "games") {
 			created = nil
 			continue
+		}
+		if postgres.IsGameCodeConflict(err) {
+			gameCodeConflict(w)
+			return
 		}
 		a.internalError(w, r, "create game", err)
 		return
@@ -302,6 +311,10 @@ func (a *API) handleUpdateGame(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, postgres.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "game not found", nil)
+			return
+		}
+		if postgres.IsGameCodeConflict(err) {
+			gameCodeConflict(w)
 			return
 		}
 		a.internalError(w, r, "update game", err)

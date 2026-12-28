@@ -47,6 +47,7 @@ These can be returned by any command.
 | `INVALID_TOKEN` | The User Service rejected the access token, or the sign-in session has ended | Sign in or refresh with your account system, then reconnect | Closed with `1008` |
 | `USER_BANNED` | The User Service reports a banned account | Show the message; do not reconnect | Closed with `1008` |
 | `ACCOUNT_ARCHIVED` | The account was deleted or is waiting for deletion | Do not reconnect with this account | Closed with `1008` |
+| `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match is case-sensitive and codes are lower case | Check the game code on the Admin page | Stays open |
 | `RATE_LIMITED` | Too many requests from the IP address (`RATE_LIMIT_IP_PER_MIN`, default 60) or from the player (`RATE_LIMIT_USER_PER_MIN`, default 10) | Back off for a minute | Stays open |
 | `INTERNAL_ERROR` | User Service, Open Match, Redis or another internal failure | Retry with backoff | Stays open |
 
@@ -55,7 +56,7 @@ These can be returned by any command.
 | Code | When | What to do |
 |---|---|---|
 | `ALREADY_IN_QUEUE` | This connection, or another connection of the same player, already has a ticket (or is in a Custom Match room) for this game | Cancel or finish the current flow first |
-| `GAME_NOT_FOUND` | Unknown `game_id` | Check the `game_id` from the Admin page |
+| `GAME_NOT_FOUND` | Unknown `game_code` | Check the game code on the Admin page |
 | `GAME_DISABLED` | The game is disabled or deleted, at request time or while queued | Tell the player the game is unavailable |
 | `INVALID_MODE` | The mode does not exist or is disabled, at request time or while queued | Refresh your mode list |
 | `TICKET_NOT_FOUND` | [`cancel_solo_match`](game-client/protocol/commands/cancel_solo_match.md) with no queued ticket, a different `ticket_id`, or after a match was already found | Ignore if you have already received `match_found` |
@@ -66,7 +67,7 @@ These can be returned by any command.
 
 | Code | When |
 |---|---|
-| `GAME_NOT_FOUND` | Unknown `game_id` |
+| `GAME_NOT_FOUND` | Unknown `game_code` |
 | `CUSTOM_MATCH_DISABLED` | The game is disabled or has no Custom Match mode (`list`, `create`, `join`, `start`, `ready`) |
 | `INVALID_MODE` | `create_custom_match` with an unknown or disabled mode |
 | `ALREADY_WAITING` | You are already in a room or queued, and tried to create or join |
@@ -93,7 +94,7 @@ Sent in `custom_match_start_failed`:
 
 | Code | When |
 |---|---|
-| `GAME_DISABLED` | The game is disabled (an unknown `game_id` on create/join also returns this) |
+| `GAME_DISABLED` | The game is disabled (an unknown `game_code` returns `GAME_NOT_FOUND`) |
 | `INVALID_MODE` | The Team Match mode, or the Solo Match mode it links to, is unknown or disabled |
 | `ALREADY_WAITING` | Create or join while already in a team, a room or a queue |
 | `TEAM_MATCH_BUSY` | The team is in a ready check or searching; or you sent a Solo Match or Custom Match command while in a team |
@@ -139,7 +140,8 @@ Returned to a Game Logic Server by `/api/internal/servers/*`. Body:
 | 404 | `GAME_NOT_FOUND` | register | The key's game no longer exists |
 | 404 | `NOT_FOUND` | any | Wrong path or method |
 | 409 | `CONFLICT` | register | `health_url` or `accept_url` is already used by another server |
-| 429 | `RATE_LIMITED` | register, online, offline, deregister; match-end with a bad secret | Over `REGISTRATION_RATE_LIMIT_IP_PER_MIN` (default 30). Retry after a minute |
+| 429 | `GAME_NOT_FOUND` | A command with a `game_code` that no game has. The match is case-sensitive and codes are lower case | Check the game code on the Admin page | Stays open |
+| `RATE_LIMITED` | register, online, offline, deregister; match-end with a bad secret | Over `REGISTRATION_RATE_LIMIT_IP_PER_MIN` (default 30). Retry after a minute |
 | 500 | `INTERNAL_ERROR` | any | Retry with backoff |
 
 ## Game Logic Server responses

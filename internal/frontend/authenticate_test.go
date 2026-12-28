@@ -27,7 +27,7 @@ type tokenClient struct {
 
 func (c tokenClient) send(body map[string]any) {
 	c.t.Helper()
-	body["game_id"] = "game"
+	body["game_code"] = "game"
 	if err := writeTestCommand(c.ctx, c.ws, body); err != nil {
 		c.t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ sequenceDiagram
 | [`remove_custom_match_bot`](protocol/commands/remove_custom_match_bot.md) | Yes | No | `waiting` |
 | [`rotate_custom_match_code`](protocol/commands/rotate_custom_match_code.md) | Yes | No | `waiting` |
 
-Entry commands: [`create_custom_match`](protocol/commands/create_custom_match.md), [`join_custom_match`](protocol/commands/join_custom_match.md), [`list_custom_matches`](protocol/commands/list_custom_matches.md).
+Entry commands: [`list_custom_match_modes`](protocol/commands/list_custom_match_modes.md), [`create_custom_match`](protocol/commands/create_custom_match.md), [`join_custom_match`](protocol/commands/join_custom_match.md), [`list_custom_matches`](protocol/commands/list_custom_matches.md).
 
 Events: [`custom_match_updated`](protocol/events/custom_match_updated.md), [`custom_match_invite`](protocol/events/custom_match_invite.md), [`custom_match_left`](protocol/events/custom_match_left.md), [`custom_match_start_failed`](protocol/events/custom_match_start_failed.md), [`match_found`](protocol/events/match_found.md).
 

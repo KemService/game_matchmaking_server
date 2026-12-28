@@ -10,7 +10,7 @@
 
 | Field | Type | Description |
 |---|---|---|
-| `game_id` | string | Game |
+| `game_code` | string | Game code |
 | `custom_match_id` | string | Room |
 | `mode` | string | Mode |
 | `region` | string | Region |
@@ -32,7 +32,7 @@ Waiting:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",
@@ -68,7 +68,7 @@ Ready check:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",
@@ -104,7 +104,7 @@ In a match:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "custom_match_id": "m_01JFG8W0ABCDEF0123456789AB",
     "mode": "duel",
     "region": "ap-southeast",

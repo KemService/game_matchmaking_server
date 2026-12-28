@@ -10,7 +10,7 @@ Join a team with its invite code.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `invite_code` | string | Yes | [Team invite code](../../invite-codes.md), starts with `T`; case-insensitive |
 | `user_data` | object | No | Auth disabled only |
 
@@ -24,7 +24,7 @@ Frame `0x43 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "invite_code": "T003Q9XB"
   }
 }
@@ -65,7 +65,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "waiting",
@@ -103,7 +103,8 @@ Failure:
 | `TEAM_MATCH_IN_PROGRESS` | The team is in a match |
 | `TEAM_MATCH_ALREADY_JOINED` | This player is already in the team |
 | `ALREADY_WAITING` | You are already in a team, a room or a queue |
-| `GAME_DISABLED` | Game unknown or disabled |
+| `GAME_DISABLED` | Game disabled |
+| `GAME_NOT_FOUND` | Unknown `game_code` |
 | `INVALID_MODE` | The team's mode is no longer available |
 
 `INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

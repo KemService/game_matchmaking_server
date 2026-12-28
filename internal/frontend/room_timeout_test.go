@@ -81,7 +81,7 @@ func (h *roomHarness) dial() *websocket.Conn {
 
 func (h *roomHarness) send(ws *websocket.Conn, body map[string]any) {
 	h.t.Helper()
-	body["game_id"] = "game"
+	body["game_code"] = "game"
 	if err := writeTestCommand(h.ctx, ws, body); err != nil {
 		h.t.Fatal(err)
 	}

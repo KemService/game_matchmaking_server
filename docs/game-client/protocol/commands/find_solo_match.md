@@ -10,7 +10,7 @@ Put the player in the matchmaking queue.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Solo Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` (`ap-southeast`). Format `^[a-z0-9][a-z0-9-]{0,63}$` |
 | `user_data` | object | When auth is disabled | Matchmaking data, for example `{"mmr":1200}`. Ignored when auth is enabled |
@@ -27,7 +27,7 @@ Frame `0x40 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "duel",
     "region": "ap-southeast"
   }
@@ -70,7 +70,7 @@ Failure:
 {
   "data": {
     "ticket_id": "tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW",
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "duel",
     "region": "ap-southeast",
     "max_wait_sec": 60,
@@ -88,10 +88,10 @@ Failure:
 | `error_code` | Cause |
 |---|---|
 | `ALREADY_IN_QUEUE` | This connection or this player already has a ticket or a room for the game |
-| `GAME_NOT_FOUND` | Unknown `game_id` |
+| `GAME_NOT_FOUND` | Unknown `game_code` |
 | `GAME_DISABLED` | The game is disabled |
 | `INVALID_MODE` | Unknown or disabled mode |
 | `TEAM_MATCH_BUSY` | You are in a team |
-| `INVALID_REQUEST` | Missing `game_id` or `mode`, bad `region`, or missing `user_data` (auth disabled) |
+| `INVALID_REQUEST` | Missing `game_code` or `mode`, bad `region`, or missing `user_data` (auth disabled) |
 
 `INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

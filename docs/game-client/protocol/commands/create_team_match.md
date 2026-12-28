@@ -10,7 +10,7 @@ Create a team and become its leader.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `game_id` | string | Yes | Game ID from the Admin page, at most 128 characters |
+| `game_code` | string | Yes | Game code from the Admin page, lower case (case-sensitive), at most 255 characters |
 | `mode` | string | Yes | `mode_id` of an enabled Team Match mode |
 | `region` | string | No | Default `DEFAULT_REGION` |
 | `user_data` | object | No | Auth disabled only, for example `{"mmr":1200}` |
@@ -25,7 +25,7 @@ Frame `0x42 00 00` followed by:
 {
   "request_id": 1,
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast"
   }
@@ -77,7 +77,7 @@ Failure:
 ```json
 {
   "data": {
-    "game_id": "game_01jfg8v2q3k4m5n6p7r8s9t0vw",
+    "game_code": "chess",
     "mode": "squad",
     "region": "ap-southeast",
     "state": "waiting",
@@ -106,7 +106,8 @@ Failure:
 | `error_code` | Cause |
 |---|---|
 | `ALREADY_WAITING` | Already in a team, a room or a queue |
-| `GAME_DISABLED` | Game unknown or disabled |
+| `GAME_DISABLED` | Game disabled |
+| `GAME_NOT_FOUND` | Unknown `game_code` |
 | `INVALID_MODE` | Unknown or disabled Team Match mode, or its Solo Match mode is disabled |
 
 `INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).

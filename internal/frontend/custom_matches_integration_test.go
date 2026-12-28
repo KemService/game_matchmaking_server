@@ -124,7 +124,7 @@ func TestCustomMatchReadyAndBotAcrossFrontends(t *testing.T) {
 	authenticate(t, ctx, guest, "guest")
 	send := func(ws *websocket.Conn, body map[string]any) {
 		t.Helper()
-		body["game_id"] = "game"
+		body["game_code"] = "game"
 		if err := writeTestCommand(ctx, ws, body); err != nil {
 			t.Fatal(err)
 		}

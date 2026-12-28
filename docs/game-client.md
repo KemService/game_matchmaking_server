@@ -13,13 +13,13 @@ With `AUTH_MODE=disabled` and a `duel` mode, run two clients:
 3. Send [`find_solo_match`](game-client/protocol/commands/find_solo_match.md) (opcode `0x40`):
 
    ```json
-   {"request_id":2,"data":{"game_id":"<game_id>","mode":"duel","user_data":{"mmr":1200}}}
+   {"request_id":2,"data":{"game_code":"<game_code>","mode":"duel","user_data":{"mmr":1200}}}
    ```
 
 4. Receive [`queued`](game-client/protocol/events/queued.md) and the Response:
 
    ```json
-   {"data":{"ticket_id":"tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW","game_id":"<game_id>","mode":"duel","region":"ap-southeast","max_wait_sec":60,"queued_at":1797825600}}
+   {"data":{"ticket_id":"tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW","game_code":"<game_code>","mode":"duel","region":"ap-southeast","max_wait_sec":60,"queued_at":1797825600}}
    ```
 
 5. When both clients are queued, receive [`match_found`](game-client/protocol/events/match_found.md).

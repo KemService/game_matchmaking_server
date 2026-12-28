@@ -30,7 +30,7 @@ flowchart LR
 
 An operator prepares these on the Admin page:
 
-1. A **game**, which produces the `game_id` your client sends. See [games and modes](admin/games-and-modes.md).
+1. A **game**, whose `game_code` your client sends. See [games and modes](admin/games-and-modes.md).
 2. One or more **modes** (`mode_id`) for Solo Match, Team Match or Custom Match.
 3. A **Registration Key** (`mm_reg_...`) for your Game Logic Server. See [servers and keys](admin/servers-and-keys.md).
 4. If `AUTH_MODE=enabled`, the game's `game_code` and a running [User Service](user-service.md).
@@ -86,7 +86,8 @@ On success `error_code` is an empty string. On failure `success` is `false` and 
 
 | ID | Example |
 |---|---|
-| `game_id` | `game_01jfg8v2q3k4m5n6p7r8s9t0vw` |
+| `game_code` (Game Client) | `chess` (lower case, unique) |
+| `game_id` (Game Logic Server, Admin) | `game_01jfg8v2q3k4m5n6p7r8s9t0vw` |
 | `user_id` with auth disabled | `anon_01jfg8v2q3k4m5n6p7r8s9t0vw` (new for each connection) |
 | `ticket_id` | `tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW` |
 | `match_id`, `custom_match_id` | `m_01JFG8W0ABCDEF0123456789AB` |

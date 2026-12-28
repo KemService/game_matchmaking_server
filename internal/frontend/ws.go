@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -405,11 +406,40 @@ func (c *conn) writeJSON(v any) error {
 }
 
 func (c *conn) writeEvent(event []byte) error {
+	event, err := c.publicEvent(event)
+	if err != nil {
+		return err
+	}
 	frame, err := encodeEvent(event)
 	if err != nil {
 		return err
 	}
 	return c.writeFrame(frame)
+}
+
+// publicEvent thay game_id nội bộ bằng game_code trước khi gửi cho client.
+func (c *conn) publicEvent(event []byte) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(event, &fields); err != nil {
+		return nil, fmt.Errorf("decode event: %w", err)
+	}
+	raw, present := fields["game_id"]
+	if !present {
+		return event, nil
+	}
+	var id string
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return nil, fmt.Errorf("decode event game_id: %w", err)
+	}
+	delete(fields, "game_id")
+	if game, found := c.server.cache.Game(id); found {
+		code, err := json.Marshal(game.GameCode)
+		if err != nil {
+			return nil, fmt.Errorf("encode event game_code: %w", err)
+		}
+		fields["game_code"] = code
+	}
+	return json.Marshal(fields)
 }
 
 func (c *conn) writeFrame(frame []byte) error {
@@ -547,7 +577,12 @@ func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessag
 		c.sendError(CodeNotAuthenticated, "authenticate first")
 		return
 	}
+	if slices.Contains(commandFields[msg.Type], "game_code") && !c.resolveGame(&msg, fields) {
+		return
+	}
 	switch msg.Type {
+	case "list_solo_match_modes", "list_team_match_modes", "list_custom_match_modes":
+		c.handleListModes(msg)
 	case "create_team_match", "join_team_match", "leave_team_match", "find_team_match", "cancel_team_match", "team_match_ready", "rotate_team_match_code", "team_match_return", "kick_team_match_member":
 		c.handleTeamMatch(msg, fields)
 	case "create_custom_match", "join_custom_match", "list_custom_matches", "leave_custom_match", "kick_custom_match_member", "rotate_custom_match_code", "change_custom_match_team", "add_custom_match_bot", "remove_custom_match_bot", "start_custom_match", "custom_match_ready", "custom_match_return":
@@ -572,18 +607,33 @@ func (c *conn) handleCommand(msg ClientMessage, fields map[string]json.RawMessag
 	}
 }
 
+// resolveGame đổi game_code client gửi thành game_id dùng bên trong.
+func (c *conn) resolveGame(msg *ClientMessage, fields map[string]json.RawMessage) bool {
+	if !fieldsAreStrings(fields, "game_code") || strings.TrimSpace(msg.GameCode) == "" || len(msg.GameCode) > 255 {
+		c.sendError(CodeInvalidRequest, "game_code is required")
+		return false
+	}
+	game, found := c.server.cache.GameByCode(msg.GameCode)
+	if !found {
+		c.sendError(CodeGameNotFound, "game not found")
+		return false
+	}
+	msg.GameID = game.GameID
+	return true
+}
+
 func opContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 10*time.Second)
 }
 
 func (c *conn) handleFindSoloMatch(msg ClientMessage, fields map[string]json.RawMessage) {
 	// 1. Payload.
-	if !fieldsAreStrings(fields, "game_id", "mode", "region") {
-		c.sendError(CodeInvalidRequest, "game_id, mode and region must be strings")
+	if !fieldsAreStrings(fields, "mode", "region") {
+		c.sendError(CodeInvalidRequest, "mode and region must be strings")
 		return
 	}
 	if strings.TrimSpace(msg.GameID) == "" || strings.TrimSpace(msg.Mode) == "" {
-		c.sendError(CodeInvalidRequest, "find_solo_match requires game_id and mode")
+		c.sendError(CodeInvalidRequest, "find_solo_match requires game_code and mode")
 		return
 	}
 	s := c.server
