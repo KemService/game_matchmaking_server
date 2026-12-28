@@ -254,17 +254,52 @@ func TestTeamMatchSearchChecksStatus(t *testing.T) {
 	}
 }
 
+// Người ready cuối cùng bắt đầu lượt tìm và nhận lỗi trong Response, người khác chỉ
+// thấy start_error, nên test ép thứ tự ready thay vì để hai kết nối chạy đua.
 func TestTeamMatchDisconnectsRefusedMember(t *testing.T) {
-	verifier := &testRoomAuth{}
-	dial, _ := tokenTestServer(t, verifier, testCustomMatchAllocator{})
-	host, guest := dial("host"), dial("guest")
-	id := openTeamReady(host, guest)
-	verifier.refuse.Store("guest", auth.ErrUserBanned)
-	guest.send(map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true})
-	host.send(map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true})
-	guest.expectClosed()
-	host.expectError("TEAM_MATCH_CONDITIONS_NOT_MET")
-	for len(host.receive("team_match_updated")["members"].([]any)) != 1 {
+	for name, hostLast := range map[string]bool{"host ready last": true, "refused member ready last": false} {
+		t.Run(name, func(t *testing.T) {
+			verifier := &testRoomAuth{}
+			dial, _ := tokenTestServer(t, verifier, testCustomMatchAllocator{})
+			host, guest := dial("host"), dial("guest")
+			id := openTeamReady(host, guest)
+			verifier.refuse.Store("guest", auth.ErrUserBanned)
+			ready := map[string]any{"type": "team_match_ready", "ready_id": id, "ready": true}
+			first, last, firstIndex := host, guest, 0
+			if hostLast {
+				first, last, firstIndex = guest, host, 1
+			}
+			first.send(ready)
+			for {
+				// Sự kiện cũ còn trong hàng đợi của host có thể chỉ có một thành viên.
+				members := last.receive("team_match_updated")["members"].([]any)
+				if len(members) == 2 && members[firstIndex].(map[string]any)["ready"] == true {
+					break
+				}
+			}
+			last.send(ready)
+			guest.expectClosed()
+
+			// Response lỗi và sự kiện phòng do hai goroutine gửi, thứ tự không cố định.
+			gotError, gotRoom := !hostLast, false
+			for !gotError || !gotRoom {
+				var body map[string]any
+				if err := readTestMessage(host.ctx, host.ws, &body); err != nil {
+					t.Fatal(err)
+				}
+				switch body["type"] {
+				case "error":
+					if !hostLast || body["code"] != "TEAM_MATCH_CONDITIONS_NOT_MET" {
+						t.Fatalf("unexpected error: %v", body["code"])
+					}
+					gotError = true
+				case "team_match_updated":
+					if len(body["members"].([]any)) == 1 && body["start_error"] == "TEAM_MATCH_CONDITIONS_NOT_MET" {
+						gotRoom = true
+					}
+				}
+			}
+		})
 	}
 }
 
