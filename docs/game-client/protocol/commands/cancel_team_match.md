@@ -1,0 +1,112 @@
+# `cancel_team_match` (`0x46`)
+
+[← Protocol](../README.md) · [Error codes](../../../error-codes.md)
+
+Cancel the open ready check, or the running search.
+
+**Who and when:** Any team member.
+
+## Fields in `data`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `game_code` | string | Yes | Game code from the Admin page, case-insensitive, at most 255 characters |
+
+Any other field in `data` is rejected with `INVALID_REQUEST`.
+
+## Request
+
+Frame `0x46 00 00` followed by:
+
+```json
+{
+  "request_id": 1,
+  "data": {
+    "game_code": "chess"
+  }
+}
+```
+
+## Response
+
+Success (`0x06`):
+
+```json
+{
+  "request_id": 1,
+  "action": "CANCEL_TEAM_MATCH",
+  "success": true,
+  "error_code": null,
+  "error_message": null,
+  "data": null
+}
+```
+
+Failure:
+
+```json
+{
+  "request_id": 1,
+  "action": "CANCEL_TEAM_MATCH",
+  "success": false,
+  "error_code": "TEAM_MATCH_BUSY",
+  "error_message": "Team Match request rejected",
+  "data": null
+}
+```
+
+## Events
+
+**[`team_match_updated`](../events/team_match_updated.md)** to every member. The team is `waiting` again.
+
+```json
+{
+  "data": {
+    "game_code": "chess",
+    "mode": "squad",
+    "region": "ap-southeast",
+    "state": "waiting",
+    "members": [
+      {
+        "member_id": "usr_1001",
+        "ready": false,
+        "away": false
+      },
+      {
+        "member_id": "usr_1002",
+        "ready": false,
+        "away": false
+      }
+    ],
+    "you_index": 0,
+    "leader_index": 0,
+    "searching": false,
+    "in_match": false,
+    "ready_id": "",
+    "ready_deadline": 0,
+    "expires_at": 1797826200000,
+    "return_by": 0,
+    "invite_code": "T003Q9XB"
+  }
+}
+```
+
+**[`canceled`](../events/canceled.md)** to every member who had received `queued`.
+
+```json
+{
+  "data": {
+    "ticket_id": "tkt_01JFG8V2Q3K4M5N6P7R8S9T0VW",
+    "reason": "team_match_canceled"
+  }
+}
+```
+
+## Errors
+
+| `error_code` | Cause |
+|---|---|
+| `TEAM_MATCH_BUSY` | The match is already being allocated; wait for the result |
+| `TEAM_MATCH_UNAVAILABLE` | You are not in a team of this game |
+
+`INVALID_REQUEST`, `NOT_AUTHENTICATED`, `RATE_LIMITED` and `INTERNAL_ERROR` are described in [general errors](../../../error-codes.md#websocket-general).
